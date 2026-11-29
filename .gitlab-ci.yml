@@ -168,7 +168,7 @@ x-fossa:
 # Free (SEOR-tzxuisnf).
 x-renovate:
   extends: .schedule-job
-  image: renovate/renovate:44
+  image: renovate/renovate:45
   variables:
     FLEET_JOB_SCHEDULE: deep-check
     RENOVATE_PLATFORM: gitlab

@@ -203,6 +203,29 @@ test_that("a printed refusal keeps the URL's host and path, not its userinfo", {
   expect_no_match(paste(out, collapse = "\n"), "alice", fixed = TRUE)
 })
 
+# §2.2's print rule (SSRF-cihouhkl): a refusal or failure prints its URL with
+# the query withheld and no fragment; the `url` field keeps the query.
+test_that("a printed refusal or failure withholds the URL's query", {
+  url <- "https://internal.example/cb?code=SECRET123#frag"
+  outcomes <- list(
+    refusal = new_ssrf_refusal("loopback", hop = 1, url = url),
+    failure = new_ssrf_failure("timeout", hop = 2, url = url)
+  )
+  for (name in names(outcomes)) {
+    o <- outcomes[[name]]
+    expect_match(o$url, "?code=SECRET123", fixed = TRUE, label = name)
+    shown <- c(format(o), capture.output(print(o)))
+    expect_false(any(grepl("SECRET123", shown, fixed = TRUE)), label = name)
+    expect_false(any(grepl("frag", shown, fixed = TRUE)), label = name)
+    expect_match(
+      shown,
+      "^  url: https://internal\\.example/cb\\?<query withheld>$",
+      all = FALSE,
+      label = name
+    )
+  }
+})
+
 test_that("a URL rurl cannot parse is withheld whole", {
   f <- new_ssrf_failure(
     "protocol-error",
@@ -222,7 +245,7 @@ test_that("the rendering still names the predicate, address and hop", {
   expect_match(out, "^  address: 127\\.0\\.0\\.1$", all = FALSE)
   expect_match(
     out,
-    "^  url: https://<redacted>@internal\\.example/path\\?q=1$",
+    "^  url: https://<redacted>@internal\\.example/path\\?<query withheld>$",
     all = FALSE
   )
   expect_match(out, "^    gate: 1a$", all = FALSE)

@@ -9,8 +9,8 @@
 # detail but `check`. Its `url` has no userinfo or fragment, and no query
 # unless the caller asked for it with record_query = "include_sensitive";
 # even then the format() of a record or a chain result withholds the query
-# text, and the builder's errors quote no value (§2.2's print rule). A
-# binding and an outcome still print their URL's query until SSRF-cihouhkl.
+# text, with withhold_query() (R/outcome.R), as every ssrfr print method
+# does, and the builder's errors quote no value (§2.2's print rule).
 
 # The values of `record_query`, the default first.
 record_query_choices <- c("omit", "include_sensitive")
@@ -29,7 +29,8 @@ hop_record_fields <- c(
   "result",
   "code",
   "cause",
-  "check"
+  "check",
+  "accept_encoding"
 )
 
 #' Record one hop for an operator's log
@@ -96,6 +97,11 @@ hop_record_fields <- c(
 #'     \item{`code`}{The refusal's reason code; `NA` otherwise.}
 #'     \item{`cause`}{The failure's cause; `NA` otherwise.}
 #'     \item{`check`}{The outcome's `detail$check`; `NA` when it has none.}
+#'     \item{`accept_encoding`}{The `Accept-Encoding` value [ssrf_fetch()]
+#'       asked libcurl to send for the hop's request, kept once its
+#'       connection opened: what `ssrfr` asked for, not proof of what reached
+#'       the wire. `NA` exactly when `pin_used` is: when no connection
+#'       opened, and without a binding.}
 #'   }
 #'   A pair that does not belong together is an error of class
 #'   `ssrfr_error_invalid_argument`: an outcome that is not a response,
@@ -260,6 +266,7 @@ hop_record_prepared <- function(outcome, kind, record_query) {
     status = NA_integer_,
     redirect = NULL,
     downgrade = NA,
+    accept_encoding = NA_character_,
     outcome = outcome,
     kind = kind
   )
@@ -271,6 +278,9 @@ hop_record_fetched <- function(binding, outcome, kind, record_query) {
   origin <- binding$origin
   status <- state$status
   pin <- state$pin_used
+  # The value kept with the pin when the connection opened (R/fetch.R),
+  # never recomputed from the session's libcurl capabilities.
+  sent <- state$accept_encoding
   new_hop_record(
     hop = as.integer(binding$hop),
     url = record_url(binding$url, record_query),
@@ -289,6 +299,7 @@ hop_record_fetched <- function(binding, outcome, kind, record_query) {
     status = if (length(status) == 1L) as.integer(status) else NA_integer_,
     redirect = binding$redirect,
     downgrade = isTRUE(binding$downgrade),
+    accept_encoding = if (is_string(sent)) sent else NA_character_,
     outcome = outcome,
     kind = kind
   )
@@ -309,6 +320,7 @@ new_hop_record <- function(
   status,
   redirect,
   downgrade,
+  accept_encoding,
   outcome,
   kind
 ) {
@@ -327,7 +339,8 @@ new_hop_record <- function(
       result = kind,
       code = if (kind == "refusal") outcome$code else NA_character_,
       cause = if (kind == "failure") outcome$cause else NA_character_,
-      check = if (is_string(check)) check else NA_character_
+      check = if (is_string(check)) check else NA_character_,
+      accept_encoding = accept_encoding
     ),
     class = "ssrfr_hop_record"
   )
@@ -364,13 +377,6 @@ record_url <- function(url, record_query) {
   )
 }
 
-# A URL as ssrfr prints it in a record or chain result: any fragment
-# dropped and any query replaced by a marker, so neither print method shows
-# their text (§2.2's print rule). An outcome's URL can keep its fragment.
-withhold_query <- function(url) {
-  sub("\\?.*$", "?<query withheld>", sub("#.*$", "", url))
-}
-
 #' @export
 format.ssrfr_hop_record <- function(x, ...) {
   line <- function(label, value) {
@@ -398,15 +404,15 @@ format.ssrfr_hop_record <- function(x, ...) {
     line("pin", x$pin_used),
     if (length(x$attempts)) paste0("  attempts: ", toString(x$attempts)),
     line("downgrade", x$downgrade),
-    format_ssrfr_binding_redirect(x$redirect)
+    format_ssrfr_binding_redirect(x$redirect),
+    line("accept-encoding", x$accept_encoding)
   )
 }
 
 #' @export
 format.ssrfr_chain_result <- function(x, ...) {
+  # The result's own format() already withholds its URL's query (§2.2).
   result <- format(x$result)
-  url_line <- startsWith(result, "  url: ")
-  result[url_line] <- withhold_query(result[url_line])
   hops <- vapply(
     x$chain,
     function(record) {

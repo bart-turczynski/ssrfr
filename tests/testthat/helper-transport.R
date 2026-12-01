@@ -648,6 +648,27 @@ local_counting_server <- function(response, env = parent.frame()) {
 
 # --- tripwires (r-binding.md §7, Rules) --------------------------------------
 
+# A function's top-level statement as written. covr instruments every
+# statement as `if (TRUE) { covr:::count("<key>"); <statement> }`, so a check
+# that reads a body's calls finds none of them under coverage (SSRF-wuvaatqw).
+# This returns the statement inside that wrapper, and any other call as is.
+# covr's counter, covr:::count(), is built rather than written, so the tests
+# name no package ssrfr does not suggest (R CMD check scans tests/).
+covr_counter <- call(":::", as.name("covr"), as.name("count"))
+
+uncovr <- function(call) {
+  wrapped <- is.call(call) &&
+    identical(call[[1L]], quote(`if`)) &&
+    length(call) == 3L &&
+    isTRUE(call[[2L]]) &&
+    is.call(call[[3L]]) &&
+    identical(call[[3L]][[1L]], quote(`{`)) &&
+    length(call[[3L]]) == 3L &&
+    is.call(call[[3L]][[2L]]) &&
+    identical(call[[3L]][[2L]][[1L]], covr_counter)
+  if (wrapped) call[[3L]][[3L]] else call
+}
+
 # The functions named in call position anywhere in `expr`, nested closures
 # included, with `pkg::fun` reduced to `fun`.
 call_heads <- function(expr) {

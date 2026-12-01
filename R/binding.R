@@ -10,8 +10,10 @@
 # with locked bindings: opacity is ergonomic, not enforceable (§2.4). Its
 # `state` records what fetching it did: fetchability, spent on entry to
 # ssrf_fetch() (§2.5), and the transport-observed facts (status, Location,
-# the pin used, each attempt). A redirect hop (R/redirect.R) is prepared
-# from the previous, spent binding, which stays referenceable (§2.5, §2.6).
+# the pin used, each attempt), with the Accept-Encoding the transport asked
+# libcurl to send on the pinned connection (§6.8). A redirect hop
+# (R/redirect.R) is prepared from the previous, spent binding, which stays
+# referenceable (§2.5, §2.6).
 
 # Seconds elapsed since `start`, a value of proc.time()[["elapsed"]].
 elapsed_since <- function(start) {
@@ -109,8 +111,9 @@ now <- function() {
 #' hop that failed can be prepared again from the same binding.
 #'
 #' The binding is single-use: [ssrf_fetch()] spends it on entry. It prints
-#' without userinfo, header values or the body, and holds the policy by value,
-#' so a later change to the policy object does not reach it.
+#' without userinfo, header values or the body, the query of its URL shown as
+#' `?<query withheld>` (`$url` keeps it). It holds the policy by value, so a
+#' later change to the policy object does not reach it.
 #'
 #' @param url The URL, a single string: an absolute URL on a first hop; on a
 #'   redirect hop, the `Location` value `from` recorded,
@@ -466,6 +469,7 @@ new_binding_state <- function(spent) {
       location_count = NULL,
       outcome = NULL,
       pin_used = NULL,
+      accept_encoding = NULL,
       attempts = character(),
       elapsed = spent
     ),
@@ -525,7 +529,7 @@ format.ssrfr_binding <- function(x, ...) {
       ":",
       origin$port
     ),
-    paste0("  url: ", redact_url(x$url)),
+    paste0("  url: ", withhold_query(redact_url(x$url))),
     paste0("  validated: ", toString(x$validated)),
     paste0("  pin: ", default_if_null(state$pin_used, x$pin)),
     format_ssrfr_binding_request(x$request),

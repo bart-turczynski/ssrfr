@@ -108,7 +108,13 @@ test_that("outcomes on a redirect hop record the resolved URL", {
     expect_identical(out$url, redact_url(want), label = label)
     expect_false(grepl("withheld", out$url, fixed = TRUE), label = label)
     shown <- paste(format(out), collapse = "\n")
-    expect_match(shown, paste0("url: ", out$url), fixed = TRUE, label = label)
+    # §2.2: the print withholds the query that the field keeps.
+    expect_match(
+      shown,
+      paste0("url: ", withhold_query(out$url)),
+      fixed = TRUE,
+      label = label
+    )
   }
   # A refusal ssrf_prepare_hop() returns.
   b <- from_location("//denied.example.invalid/x")

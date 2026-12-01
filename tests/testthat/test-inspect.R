@@ -669,6 +669,21 @@ test_that("an inspection prints its facts without userinfo", {
   expect_match(clean, "none at L0", fixed = TRUE)
 })
 
+# §2.2's print rule (SSRF-cihouhkl): an inspection prints its URL with the
+# query withheld and no fragment; the `url` field keeps the query.
+test_that("an inspection prints its URL with the query withheld", {
+  res <- ssrf_inspect_url("http://10.0.0.1/cb?code=SECRET123#frag")
+  expect_match(res$url, "?code=SECRET123", fixed = TRUE)
+  shown <- c(format(res), capture.output(print(res)))
+  expect_false(any(grepl("SECRET123", shown, fixed = TRUE)))
+  expect_false(any(grepl("frag", shown, fixed = TRUE)))
+  expect_match(
+    shown,
+    "^  url: http://10\\.0\\.0\\.1/cb\\?<query withheld>$",
+    all = FALSE
+  )
+})
+
 test_that("a malformed argument is an invalid-argument error", {
   cls <- "ssrfr_error_invalid_argument"
   expect_error(ssrf_inspect_url(NA_character_), class = cls)

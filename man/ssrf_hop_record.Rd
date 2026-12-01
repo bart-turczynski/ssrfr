@@ -48,6 +48,11 @@ without a binding.}
 \item{\code{code}}{The refusal's reason code; \code{NA} otherwise.}
 \item{\code{cause}}{The failure's cause; \code{NA} otherwise.}
 \item{\code{check}}{The outcome's \code{detail$check}; \code{NA} when it has none.}
+\item{\code{accept_encoding}}{The \code{Accept-Encoding} value \code{\link[=ssrf_fetch]{ssrf_fetch()}}
+asked libcurl to send for the hop's request, kept once its
+connection opened: what \code{ssrfr} asked for, not proof of what reached
+the wire. \code{NA} exactly when \code{pin_used} is: when no connection
+opened, and without a binding.}
 }
 A pair that does not belong together is an error of class
 \code{ssrfr_error_invalid_argument}: an outcome that is not a response,

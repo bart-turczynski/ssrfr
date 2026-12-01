@@ -217,6 +217,26 @@ test_that("a binding carries the identity, the plan and the validated set", {
   expect_identical(b$origin$port, 443L)
 })
 
+# §2.2's print rule (SSRF-cihouhkl): a binding prints its URL with the query
+# withheld; `url` keeps the query, since the fetch requests the full URL.
+test_that("a printed binding withholds the URL's query", {
+  mock_answers("93.184.216.34")
+  b <- ssrf_prepare_hop(
+    "https://example.com/cb?code=SECRET123#frag",
+    ssrf_policy(),
+    request = list()
+  )
+  expect_identical(b$url, "https://example.com/cb?code=SECRET123")
+  shown <- c(format(b), capture.output(print(b)))
+  expect_false(any(grepl("SECRET123", shown, fixed = TRUE)))
+  expect_false(any(grepl("frag", shown, fixed = TRUE)))
+  expect_match(
+    shown,
+    "^  url: https://example\\.com/cb\\?<query withheld>$",
+    all = FALSE
+  )
+})
+
 # REQ-057 (§0 S4, §2.3, §6.2): a refusal and a binding for a U-label URL carry
 # the A-label host the decision used. The input is built with intToUtf8(): a
 # "\u" escape parsed in a C-locale session is unmarked and refuses as `parse`.
@@ -348,6 +368,7 @@ state_fields <- c(
   "location_count",
   "outcome",
   "pin_used",
+  "accept_encoding",
   "attempts",
   "elapsed"
 )
@@ -373,6 +394,7 @@ test_that("a caller cannot write the binding's state, but a fetch does", {
   expect_error(b$state <- new.env())
   expect_true(b$state$fetchable)
   expect_null(b$state$status)
+  expect_null(b$state$accept_encoding)
   expect_setequal(ls(b$state, all.names = TRUE), state_fields)
 
   r <- ssrf_fetch(b)
@@ -382,6 +404,10 @@ test_that("a caller cannot write the binding's state, but a fetch does", {
   expect_identical(b$state$status, 200L)
   expect_identical(b$state$outcome, "response")
   expect_identical(b$state$pin_used, "127.0.0.1")
+  expect_identical(
+    b$state$accept_encoding,
+    accept_encoding_value(session_curl_capabilities())
+  )
   expect_identical(b$state$attempts, "127.0.0.1 connected")
   expect_identical(b$state$location_count, 0L)
   expect_null(b$state$location)

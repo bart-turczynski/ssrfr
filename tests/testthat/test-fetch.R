@@ -733,6 +733,13 @@ test_that("failover reaches the listener after a dead address", {
   b <- attr(r, "binding")
   expect_match(b$state$attempts[[1L]], "^::1 connect-(failed|timeout)$")
   expect_identical(b$state$attempts[[2L]], "127.0.0.1 connected")
+  # The connection that opened after the failover keeps the Accept-Encoding,
+  # with its pin (§6.8, SSRF-odvnbocc).
+  expect_identical(b$state$pin_used, "127.0.0.1")
+  expect_identical(
+    ssrf_hop_record(b, r)$accept_encoding,
+    accept_encoding_value(session_curl_capabilities())
+  )
   tries <- grep("^Trying ", trace$lines, value = TRUE)
   expect_length(tries, 2L)
   expect_match(tries[[1L]], paste0("^Trying \\[?::1\\]?:", port))
@@ -759,6 +766,9 @@ test_that("a spent total_timeout makes no attempt", {
   expect_identical(r$detail$step, 10L)
   expect_null(r$detail$attempts)
   expect_identical(b$state$attempts, character())
+  # No request was handed to libcurl, so none recorded an Accept-Encoding.
+  expect_null(b$state$accept_encoding)
+  expect_identical(ssrf_hop_record(b, r)$accept_encoding, NA_character_)
   expect_false(connection_arrives(listener$socket, 1))
 })
 
@@ -1248,6 +1258,8 @@ test_that("a failing transport wrapper fails closed, never an R error", {
       expect_s3_class(r, "ssrfr_failure")
       expect_identical(r$cause, "pin-mismatch", label = mode)
       expect_identical(r$detail$check, "no-transfer", label = mode)
+      # No connection opened, so no Accept-Encoding is kept (§6.8).
+      expect_null(b$state$accept_encoding, label = mode)
     })
   }
 })

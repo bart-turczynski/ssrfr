@@ -35,8 +35,8 @@ Imports:
 Suggests:
     callr,
     httpuv,
+    jsonlite,
     knitr,
-    oysteR,
     pkgload,
     processx,
     rmarkdown,

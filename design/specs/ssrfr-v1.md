@@ -57,6 +57,8 @@ the 2026-11-11 amendment to §5.3, the opt-in `allow_downgrade`
 `allow_provider_endpoints` (`SSRF-ntxhdswq`, ADR 0008). **Ratified
 2026-11-19:** the 2026-11-17 hop record (§2.2, §2.5, §6.1, §6.8; §8 item 35,
 `SSRF-lejbcwtz`), with the maintainer's revision of the query rule.
+**Ratified 2026-12-01:** the hop record's `accept_encoding` field (§6.8; §8
+item 36, `SSRF-odvnbocc`).
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -1649,6 +1651,7 @@ of a field in a record built without a binding.
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
 | `attempts` | character | each connection attempt as the address and how it ended (`state$attempts`); `character(0)` when none was made | `character(0)` |
+| `accept_encoding` | string | the `Accept-Encoding` value the transport handed libcurl for the hop (`state$accept_encoding`), kept at dispatch, below; `NA_character_` when the hop was never dispatched. *Added 2026-12-01* (`SSRF-odvnbocc`) | `NA_character_` |
 | `status` | integer | the transport-observed status the binding records (§2.3), including that of a `redirect-limit` refusal or a `decoded-bytes` failure (§6.6); `NA_integer_` when none | `NA_integer_` |
 | `redirect` | list or `NULL` | the binding's redirect record (§2.5): `from_hop`, `status`, `cross_origin`, `method` (named `from`, `to`), `body_dropped`, `dropped` (lowercase field names only); `NULL` on a first hop | `NULL` |
 | `downgrade` | logical | the binding's `downgrade` (§2.5): `TRUE` when the hop was an `https` to `http` redirect that `allow_downgrade` admitted (§5.3), `FALSE` otherwise | `NA` |
@@ -1661,6 +1664,24 @@ There is no `Location` field. A followed redirect's target is the next hop's
 `url`, resolved once, by `ssrf_prepare_hop()` (§3.2), so the record needs no
 second resolution that could drift from it; a redirect the caller's loop
 chose not to follow leaves its target on the binding, as `state$location`.
+
+**The `Accept-Encoding` sent.** A caller that records a response's
+`Content-Encoding` needs the request side too, and the transport sets that
+field itself (§5.3, `r-binding.md` §5). The record's `accept_encoding` is the
+value one attempt's libcurl options carried, kept in the binding's
+`state$accept_encoding` at dispatch; the record reads that kept value and
+never recomputes it from the session's libcurl capabilities. A hop is
+dispatched when `ssrf_fetch()` hands an attempt's options to its transport
+wrapper. That is the one rule, whatever follows: a wrapper that fails before
+a transfer (`pin-mismatch` with check `no-transfer`), a connection that never
+opens (`connect-failed`, `connect-timeout`), and a pin mismatch all keep the
+value; failover hands the same value again. A hop is not dispatched when
+`ssrf_prepare_hop()` refused or failed it (no binding), or when `ssrf_fetch()`
+made no attempt because `total_timeout` was already spent (§6.6, step 10):
+its `accept_encoding` is `NA_character_`. The field records what `ssrfr`
+asked libcurl to send, not proof of what reached the wire: on a connection
+that never opened nothing was sent. *Amended 2026-12-01* (the field added;
+§8 item 36, `SSRF-odvnbocc`).
 
 **The query is omitted by default.** An intermediate redirect URL can carry
 a secret in its query, an OAuth `code`, a presigned signature or a
@@ -1688,8 +1709,9 @@ methods of a record and of a chain result follow §2.2's rule for a response:
 no body and no header value. They never show query text, even of a record
 that keeps it: a URL prints with its query replaced by `?<query withheld>`.
 A record shows its hop, result, code or cause and check, status, URL, origin,
-address, pin, attempts, downgrade flag and redirect line, the last as
-`format()` of a binding shows it. A chain result prints its `result` as that
+address, pin, attempts, `Accept-Encoding` sent, downgrade flag and redirect
+line, the last as `format()` of a binding shows it. *Amended 2026-12-01*
+(was without the `Accept-Encoding`; `SSRF-odvnbocc`). A chain result prints its `result` as that
 value's own `format()` does, its URL's query withheld the same way, then one
 line per hop. No error or diagnostic the builder or the helper raises quotes
 a value, so none shows a query either (§2.3).
@@ -1819,6 +1841,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 33 | A 3xx without `Location` once the redirect budget is spent: §2.3 calls it a final response, while §5.3 and §6.5 refuse any 3xx | **closed — ratified** 2026-09-25 by the maintainer: every 3xx refuses as `redirect-limit` once the budget is spent, including under `max_redirects = 0` (§2.3). Raised by the same review — `SSRF-fvtqbanc` |
 | 34 | Whether the string handed to libcurl MUST be printable ASCII, enforced as a `parse` refusal, or whether A-label hosts stay a property of construction only (§4.1, INV-6) | **closed — ratified** 2026-09-29 by the maintainer, with one amendment: the host `curl_parse_url()` returns, the `connect_to` key, MUST be printable ASCII too, since libcurl percent-decodes the host (raised by a research agent, confirmed by a GPT-6 Sol review). The maintainer chose an enforced rule on the whole string over a check of its host component, which would need a third parser, and over a check at the `connect_to` key in L2. The `connect_to` key stays `curl_parse_url()`'s host, verbatim, in `"HOST::IP:"` form. Raised by the Linux transport re-run (item 6) — `SSRF-ljqshjmj` |
 | 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **closed — ratified** 2026-11-19 by the maintainer, after a second opinion that agreed, with one revision: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, the connected address included, so records hold network facts; no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed, its binding fields `NA`; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Revised: a record's URL never holds userinfo or fragment, and omits the query by default, keeping it only under a new `record_query = "include_sensitive"` on both `ssrf_hop_record()` and `ssrf_fetch_chain()`; fetching always uses the full URL, and the print methods of a record and a chain result never show query text. The owner's wider rule, that no `ssrfr` print method, error or diagnostic shows query text, is completed by `SSRF-cihouhkl` (2026-12-01): a binding, a refusal or failure and an inspection print their URL with its query withheld too (§2.2). Implemented 2026-12-01 — `SSRF-lejbcwtz`, `SSRF-cihouhkl` |
+| 36 | How a caller reads the `Accept-Encoding` a given request sent, which `ssrfr`'s transport sets itself (§5.3), so a caller recording a response's `Content-Encoding` can record the request side beside it (raised by `robotstxtr`, `ROBO-rozvglkd`) (§6.8) | **closed — ratified** 2026-12-01 by the owner, option (c), after a second opinion that agreed: an `accept_encoding` field on the hop record, holding the value the transport handed libcurl for that hop, kept in the binding's `state$accept_encoding` at dispatch, as `pin_used` is kept, and never recomputed from the session's capabilities; `NA_character_` for a hop never dispatched, a refusal or failure before dispatch. The documentation says it records what `ssrfr` asked libcurl to send, not proof of the wire. Declined: (a) an exported session accessor, which answers what the transport generally sends, not what a given request sent; (b) request headers on the response, a wider contract than needed; (d) a binding field, which describes the prepared request. Implemented 2026-12-01, with dispatch fixed as the hand-over of an attempt's options to the transport wrapper (§6.8) — `SSRF-odvnbocc` |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -2029,6 +2052,17 @@ From 2026-09-30 they are also logged here:
   fragment, as a record's and a chain result's already did; no condition
   quoted a URL before, and none does now. Fields and fetching are unchanged.
   No reason code, cause or misuse class changes.
+- **2026-12-01** (`SSRF-odvnbocc`): the owner ratified option (c) of §8
+  item 36 and it is implemented. §6.8 adds the record field
+  `accept_encoding`, the `Accept-Encoding` value the transport handed
+  libcurl for the hop, kept in a new binding state field
+  `state$accept_encoding` when `ssrf_fetch()` hands an attempt's options to
+  its transport wrapper, and `NA_character_` for a hop never dispatched:
+  one `ssrf_prepare_hop()` ended, or one whose `total_timeout` was spent
+  before any attempt. A wrapper failure or a connection that never opened
+  still keeps it; it records what `ssrfr` asked libcurl to send, not the
+  wire. A record prints it as `accept-encoding`. `r-binding.md` §5 and §7
+  point to it. No reason code, cause or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

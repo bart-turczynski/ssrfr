@@ -331,6 +331,10 @@ fetch_failure <- function(binding, cause, address, endings, step, ...) {
 attempt_address <- function(binding, address, remaining, capabilities) {
   policy <- binding$policy
   opts <- transport_options(binding, address, remaining(), capabilities)
+  # Dispatch (§6.8): the attempt's options go to the transport wrapper next,
+  # so the Accept-Encoding they ask libcurl to send is kept now, whatever the
+  # wrapper or the wire then does with it. The hop record reads it from here.
+  set_state(binding, accept_encoding = opts$accept_encoding)
   seen <- attempt_address_seen()
   header_check <- attempt_address_header_check(seen, policy, binding)
   transfer <- read_transfer(

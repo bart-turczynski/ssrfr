@@ -10,7 +10,8 @@
 # with locked bindings: opacity is ergonomic, not enforceable (§2.4). Its
 # `state` records what fetching it did: fetchability, spent on entry to
 # ssrf_fetch() (§2.5), and the transport-observed facts (status, Location,
-# the pin used, each attempt). A redirect hop (R/redirect.R) is prepared
+# the pin used, each attempt), with the Accept-Encoding the transport asked
+# libcurl to send (§6.8). A redirect hop (R/redirect.R) is prepared
 # from the previous, spent binding, which stays referenceable (§2.5, §2.6).
 
 # Seconds elapsed since `start`, a value of proc.time()[["elapsed"]].
@@ -467,6 +468,7 @@ new_binding_state <- function(spent) {
       location_count = NULL,
       outcome = NULL,
       pin_used = NULL,
+      accept_encoding = NULL,
       attempts = character(),
       elapsed = spent
     ),

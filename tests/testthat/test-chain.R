@@ -677,6 +677,10 @@ test_that("records = TRUE returns the chain of hop records beside the result", {
     # The connected address: records contain network facts.
     expect_identical(record$pin_used, "127.0.0.1")
     expect_identical(record$attempts, "127.0.0.1 connected")
+    expect_identical(
+      record$accept_encoding,
+      accept_encoding_value(session_curl_capabilities())
+    )
     expect_false(record$downgrade)
   }
   expect_null(chain[[1L]]$redirect)
@@ -741,8 +745,13 @@ test_that("a hop refused at prepare ends the chain with a bare record", {
   expect_identical(last$pin_used, NA_character_)
   expect_identical(last$status, NA_integer_)
   expect_identical(last$attempts, character())
+  expect_identical(last$accept_encoding, NA_character_)
   expect_null(last$redirect)
   expect_identical(last$downgrade, NA)
+  expect_identical(
+    out$chain[[1L]]$accept_encoding,
+    accept_encoding_value(session_curl_capabilities())
+  )
 })
 
 test_that("a failure on a later hop is recorded with its cause and check", {
@@ -766,6 +775,52 @@ test_that("a failure on a later hop is recorded with its cause and check", {
   expect_identical(last$pin_used, NA_character_)
   expect_identical(last$attempts, "127.0.0.1 connect-failed")
   expect_identical(last$origin$port, as.integer(dead))
+  # The request was handed to libcurl, so the value is kept, though no
+  # connection opened to send it (§6.8: what ssrfr asked for, not the wire).
+  expect_identical(
+    last$accept_encoding,
+    accept_encoding_value(session_curl_capabilities())
+  )
+})
+
+# SSRF-odvnbocc: a record's accept_encoding is the field the server received,
+# and it is the value kept when the request was handed to libcurl: a record
+# built after the session's capabilities change still says what was sent.
+test_that("a record's accept_encoding is what the hop sent", {
+  skip_if_no_webfakes()
+  web <- local_test_server()
+  port <- web$get_port()
+  mock_answers("127.0.0.1")
+  policy <- loopback_policy(port)
+  received <- function(response) {
+    lines <- strsplit(body_text(response), "\n", fixed = TRUE)[[1L]]
+    field <- grep("^accept-encoding=", lines, value = TRUE, ignore.case = TRUE)
+    sub("^[^=]*=", "", field)
+  }
+  cache <- curl_capabilities_cache
+  saved <- cache$value
+  withr::defer(assign("value", saved, envir = cache))
+  caps <- session_curl_capabilities()
+  skip_if(is.null(caps), "libcurl's capabilities cannot be read")
+  for (zlib in c(TRUE, FALSE)) {
+    cache$value <- utils::modifyList(caps, list(zlib = zlib))
+    b <- ssrf_prepare_hop(
+      pinned_url(port, "/echo-headers"),
+      policy,
+      request = list()
+    )
+    r <- ssrf_fetch(b)
+    expect_identical(r$status, 200L)
+    rec <- ssrf_hop_record(b, r)
+    expect_identical(rec$accept_encoding, received(r), label = zlib)
+    expect_identical(
+      rec$accept_encoding,
+      if (zlib) "gzip, deflate" else "identity"
+    )
+    # The capabilities change after dispatch; the record does not.
+    cache$value <- utils::modifyList(caps, list(zlib = !zlib))
+    expect_identical(ssrf_hop_record(b, r), rec)
+  }
 })
 
 # §2.5: https -> http -> https under allow_downgrade ends on https, and

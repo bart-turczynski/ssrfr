@@ -1,5 +1,6 @@
 # ssrfr (development version)
 
+* A hop record's new `accept_encoding` field holds the `Accept-Encoding` value `ssrfr` asked libcurl to send for that hop (SSRF-odvnbocc).
 * Printed bindings, refusals, failures and inspections now show a URL's query as `?<query withheld>` and drop its fragment, as hop records already did (SSRF-cihouhkl).
 * `ssrf_fetch_chain(records = TRUE)` also returns a query-omitted record of every hop, and the new `ssrf_hop_record()` builds the same record in a caller's own loop (SSRF-lejbcwtz).
 * A cloud-metadata endpoint is reopened only by the new `ssrf_policy(allow_provider_endpoints = )`; an `allow_ranges` entry equal to one is now an error (SSRF-ntxhdswq).

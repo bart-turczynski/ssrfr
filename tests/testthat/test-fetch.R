@@ -759,6 +759,9 @@ test_that("a spent total_timeout makes no attempt", {
   expect_identical(r$detail$step, 10L)
   expect_null(r$detail$attempts)
   expect_identical(b$state$attempts, character())
+  # No request was handed to libcurl, so none recorded an Accept-Encoding.
+  expect_null(b$state$accept_encoding)
+  expect_identical(ssrf_hop_record(b, r)$accept_encoding, NA_character_)
   expect_false(connection_arrives(listener$socket, 1))
 })
 
@@ -1248,6 +1251,13 @@ test_that("a failing transport wrapper fails closed, never an R error", {
       expect_s3_class(r, "ssrfr_failure")
       expect_identical(r$cause, "pin-mismatch", label = mode)
       expect_identical(r$detail$check, "no-transfer", label = mode)
+      # The options were handed to the transport wrapper: that is dispatch,
+      # whatever the wrapper then did (§6.8).
+      expect_identical(
+        b$state$accept_encoding,
+        accept_encoding_value(session_curl_capabilities()),
+        label = mode
+      )
     })
   }
 })

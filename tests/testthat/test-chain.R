@@ -14,9 +14,9 @@
 # or base R, and none is an ssrfr internal (a copy of `followed_statuses`,
 # say, or a base name ssrfr masks).
 test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
-  # covr instruments a body with calls to its own counter, covr:::count(),
-  # built here so the test names no package it does not suggest.
-  counter <- call(":::", as.name("covr"), as.name("count"))
+  # covr instruments a body with calls to its own counter (covr_counter,
+  # helper-transport.R).
+  counter <- covr_counter
   read_symbols <- function(expr) {
     if (is.name(expr)) {
       return(as.character(expr))

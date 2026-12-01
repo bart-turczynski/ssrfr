@@ -652,6 +652,10 @@ local_counting_server <- function(response, env = parent.frame()) {
 # statement as `if (TRUE) { covr:::count("<key>"); <statement> }`, so a check
 # that reads a body's calls finds none of them under coverage (SSRF-wuvaatqw).
 # This returns the statement inside that wrapper, and any other call as is.
+# covr's counter, covr:::count(), is built rather than written, so the tests
+# name no package ssrfr does not suggest (R CMD check scans tests/).
+covr_counter <- call(":::", as.name("covr"), as.name("count"))
+
 uncovr <- function(call) {
   wrapped <- is.call(call) &&
     identical(call[[1L]], quote(`if`)) &&
@@ -661,7 +665,7 @@ uncovr <- function(call) {
     identical(call[[3L]][[1L]], quote(`{`)) &&
     length(call[[3L]]) == 3L &&
     is.call(call[[3L]][[2L]]) &&
-    identical(call[[3L]][[2L]][[1L]], quote(covr:::count))
+    identical(call[[3L]][[2L]][[1L]], covr_counter)
   if (wrapped) call[[3L]][[3L]] else call
 }
 

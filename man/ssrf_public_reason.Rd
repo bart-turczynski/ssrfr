@@ -30,7 +30,7 @@ A refusal (class \code{ssrfr_refusal}) carries \code{code}, a reason code from
 \code{ssrfr_failure}) carries \code{cause}, from \code{ssrf_vocabulary("causes")}. Both
 also carry \code{hop}, \code{host}, \code{address}, \code{url} (a display form with any userinfo
 redacted) and \code{detail}. Their \code{print()} and \code{format()} methods show no
-userinfo, request header value, body or proxy value.
+userinfo, query text, request header value, body or proxy value.
 }
 \examples{
 # A loopback literal is refused at prepare, before any resolution.

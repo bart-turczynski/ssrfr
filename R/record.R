@@ -9,8 +9,8 @@
 # detail but `check`. Its `url` has no userinfo or fragment, and no query
 # unless the caller asked for it with record_query = "include_sensitive";
 # even then the format() of a record or a chain result withholds the query
-# text, and the builder's errors quote no value (§2.2's print rule). A
-# binding and an outcome still print their URL's query until SSRF-cihouhkl.
+# text, with withhold_query() (R/outcome.R), as every ssrfr print method
+# does, and the builder's errors quote no value (§2.2's print rule).
 
 # The values of `record_query`, the default first.
 record_query_choices <- c("omit", "include_sensitive")
@@ -364,13 +364,6 @@ record_url <- function(url, record_query) {
   )
 }
 
-# A URL as ssrfr prints it in a record or chain result: any fragment
-# dropped and any query replaced by a marker, so neither print method shows
-# their text (§2.2's print rule). An outcome's URL can keep its fragment.
-withhold_query <- function(url) {
-  sub("\\?.*$", "?<query withheld>", sub("#.*$", "", url))
-}
-
 #' @export
 format.ssrfr_hop_record <- function(x, ...) {
   line <- function(label, value) {
@@ -404,9 +397,8 @@ format.ssrfr_hop_record <- function(x, ...) {
 
 #' @export
 format.ssrfr_chain_result <- function(x, ...) {
+  # The result's own format() already withholds its URL's query (§2.2).
   result <- format(x$result)
-  url_line <- startsWith(result, "  url: ")
-  result[url_line] <- withhold_query(result[url_line])
   hops <- vapply(
     x$chain,
     function(record) {

@@ -105,7 +105,8 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 #'       precedence tier, the address category, embedding kind or
 #'       provider-endpoint kind behind a code, or which resolution failure.}
 #'     \item{`layer`}{`"L0"` or `"L1"`, the layer inspected.}
-#'     \item{`url`}{The URL as given, for display, without userinfo.}
+#'     \item{`url`}{The URL as given, for display, without userinfo. The
+#'       inspection prints it with its query as `?<query withheld>`.}
 #'     \item{`scheme`, `host`, `port`}{The scheme, host and effective port
 #'       libcurl reads, or `NA` when the URL did not parse that far.}
 #'     \item{`userinfo`}{Whether the URL carries credentials.}
@@ -223,7 +224,7 @@ format.ssrfr_inspection <- function(x, ...) {
     outcome,
     line("step", x$step),
     if (length(detail)) c("  detail:", detail),
-    line("url", x$url),
+    line("url", withhold_query(x$url)),
     line("scheme", x$scheme),
     line("host", x$host),
     line("host kind", x$host_kind),

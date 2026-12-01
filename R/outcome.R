@@ -6,7 +6,8 @@
 # Both carry the full factual record for the operator (§6.4): the hop index,
 # the host and address involved, the URL in display form, and operator detail.
 # The URL is redacted when the object is built, so no outcome ever holds
-# userinfo (§2.3). format() and print() show operator detail only for the keys
+# userinfo (§2.3); format() and print() show it with its query withheld
+# (§2.2). They show operator detail only for the keys
 # in `display_detail_keys`, facts ssrfr itself derives; every other detail value
 # is withheld from the rendering, so a request-plan header value, a body or a
 # proxy value placed there by mistake never reaches a log line. The detail
@@ -135,6 +136,14 @@ redact_url <- function(url) {
   if (is.na(shown)) "<withheld: not a parseable URL>" else shown
 }
 
+# A URL as every ssrfr print method shows it: any fragment dropped and any
+# query replaced by a marker, so no rendering shows their text (§2.2's print
+# rule). Userinfo is redact_url()'s, applied first where a URL can hold it.
+# The field the URL came from keeps its full value.
+withhold_query <- function(url) {
+  sub("\\?.*$", "?<query withheld>", sub("#.*$", "", url))
+}
+
 #' @export
 format.ssrfr_outcome <- function(x, ...) {
   refusal <- inherits(x, "ssrfr_refusal")
@@ -157,7 +166,7 @@ format.ssrfr_outcome <- function(x, ...) {
     line("hop", as.character(x$hop)),
     line("host", x$host),
     line("address", x$address),
-    line("url", x$url),
+    line("url", withhold_query(x$url)),
     if (length(detail)) c("  detail:", detail)
   )
 }
@@ -180,7 +189,7 @@ format.ssrfr_outcome <- function(x, ...) {
 #' `ssrfr_failure`) carries `cause`, from `ssrf_vocabulary("causes")`. Both
 #' also carry `hop`, `host`, `address`, `url` (a display form with any userinfo
 #' redacted) and `detail`. Their `print()` and `format()` methods show no
-#' userinfo, request header value, body or proxy value.
+#' userinfo, query text, request header value, body or proxy value.
 #'
 #' @param x A refusal or an operational failure.
 #'

@@ -250,6 +250,15 @@ body is attacker-chosen: it can carry terminal control sequences, secrets or
 megabytes, and a printed response ends up in application logs. *Ratified
 2026-09-25* (§8 item 28, `SSRF-cnljaaek`).
 
+No `ssrfr` `print` or `format` method, error, warning, message or diagnostic
+shows a URL's query text. A URL renders with its query replaced by
+`?<query withheld>`, without its fragment, and without userinfo (§2.3); the
+`url` field of a binding, refusal, failure or inspection keeps its full value,
+and fetching always uses the full URL. A query can carry an OAuth `code`, a
+presigned signature or a magic-link token, and printed objects end up in
+application logs. *Ratified 2026-11-19* (§8 item 35), for every rendering
+from 2026-12-01 (`SSRF-cihouhkl`).
+
 **The loop helper.** `ssrf_fetch_chain(url, policy, request)` follows a
 redirect chain for a caller without a loop of its own. It is built only on
 `ssrf_prepare_hop()` and `ssrf_fetch()`, calling them exactly as a caller's
@@ -354,7 +363,8 @@ MUST redact credential-bearing fields, and §2.4's limits on opacity apply with
 more force, not less. The same holds for every refusal,
 operational failure and R condition `ssrfr` produces: none quotes userinfo, a
 request-plan header value or body, or the value of an ambient proxy setting it
-neutralized (INV-10), and a URL in one is rendered without userinfo.
+neutralized (INV-10), and a URL in one is rendered without userinfo and with
+its query withheld (§2.2).
 
 This does not reopen §3.1. A request plan is not URL components; the URL remains a
 single string that `ssrfr` parses.
@@ -1807,7 +1817,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 32 | The reason code when a `raddr` call fails on an address it has already parsed: INV-11 requires refusal, and §6.6's `unresolvable` covers only an answer `raddr` cannot parse | **closed — ratified** 2026-09-25 by the maintainer: `malformed-address`, the existing code for an address that could not be interpreted; no new code (§6.5). Raised by a GPT-6 Sol review of the implementation tickets — `SSRF-ifldwmnc` |
 | 33 | A 3xx without `Location` once the redirect budget is spent: §2.3 calls it a final response, while §5.3 and §6.5 refuse any 3xx | **closed — ratified** 2026-09-25 by the maintainer: every 3xx refuses as `redirect-limit` once the budget is spent, including under `max_redirects = 0` (§2.3). Raised by the same review — `SSRF-fvtqbanc` |
 | 34 | Whether the string handed to libcurl MUST be printable ASCII, enforced as a `parse` refusal, or whether A-label hosts stay a property of construction only (§4.1, INV-6) | **closed — ratified** 2026-09-29 by the maintainer, with one amendment: the host `curl_parse_url()` returns, the `connect_to` key, MUST be printable ASCII too, since libcurl percent-decodes the host (raised by a research agent, confirmed by a GPT-6 Sol review). The maintainer chose an enforced rule on the whole string over a check of its host component, which would need a third parser, and over a check at the `connect_to` key in L2. The `connect_to` key stays `curl_parse_url()`'s host, verbatim, in `"HOST::IP:"` form. Raised by the Linux transport re-run (item 6) — `SSRF-ljqshjmj` |
-| 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **closed — ratified** 2026-11-19 by the maintainer, after a second opinion that agreed, with one revision: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, the connected address included, so records hold network facts; no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed, its binding fields `NA`; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Revised: a record's URL never holds userinfo or fragment, and omits the query by default, keeping it only under a new `record_query = "include_sensitive"` on both `ssrf_hop_record()` and `ssrf_fetch_chain()`; fetching always uses the full URL, and the print methods of a record and a chain result never show query text. The owner's wider rule, that no `ssrfr` print method, error or diagnostic shows query text, is to be completed by `SSRF-cihouhkl`: a binding and a refusal or failure still print their URL with its query. Implemented 2026-12-01 — `SSRF-lejbcwtz` |
+| 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **closed — ratified** 2026-11-19 by the maintainer, after a second opinion that agreed, with one revision: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, the connected address included, so records hold network facts; no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed, its binding fields `NA`; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Revised: a record's URL never holds userinfo or fragment, and omits the query by default, keeping it only under a new `record_query = "include_sensitive"` on both `ssrf_hop_record()` and `ssrf_fetch_chain()`; fetching always uses the full URL, and the print methods of a record and a chain result never show query text. The owner's wider rule, that no `ssrfr` print method, error or diagnostic shows query text, is completed by `SSRF-cihouhkl` (2026-12-01): a binding, a refusal or failure and an inspection print their URL with its query withheld too (§2.2). Implemented 2026-12-01 — `SSRF-lejbcwtz`, `SSRF-cihouhkl` |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -2011,6 +2021,13 @@ From 2026-09-30 they are also logged here:
   `test-record.R` and `test-chain.R` as `r-binding.md` §7 lists. Wording
   only in §2.2, §2.5, §6.1 and §6.8: the declined alternatives are named as
   declined. No reason code, cause or misuse class changes.
+- **2026-12-01** (`SSRF-cihouhkl`): the maintainer's wider query rule is
+  implemented. §2.2 states it for every rendering, and §2.3 points to it:
+  the `print` and `format` methods of a binding, a refusal or failure and an
+  inspection show a URL's query as `?<query withheld>` and drop its
+  fragment, as a record's and a chain result's already did; no condition
+  quoted a URL before, and none does now. Fields and fetching are unchanged.
+  No reason code, cause or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

@@ -1,5 +1,6 @@
 # ssrfr (development version)
 
+* Printed bindings, refusals, failures and inspections now show a URL's query as `?<query withheld>`, as hop records already did; error messages still quote no URL (SSRF-cihouhkl).
 * `ssrf_fetch_chain(records = TRUE)` also returns a query-omitted record of every hop, and the new `ssrf_hop_record()` builds the same record in a caller's own loop (SSRF-lejbcwtz).
 * A cloud-metadata endpoint is reopened only by the new `ssrf_policy(allow_provider_endpoints = )`; an `allow_ranges` entry equal to one is now an error (SSRF-ntxhdswq).
 * `ssrf_policy(allow_downgrade = TRUE)` lets an `https` hop redirect to `http`, which is still refused as `"downgrade"` by default (SSRF-euaruryp).

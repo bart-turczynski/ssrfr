@@ -40,7 +40,8 @@ classification), or \code{NA}.}
 precedence tier, the address category, embedding kind or
 provider-endpoint kind behind a code, or which resolution failure.}
 \item{\code{layer}}{\code{"L0"} or \code{"L1"}, the layer inspected.}
-\item{\code{url}}{The URL as given, for display, without userinfo.}
+\item{\code{url}}{The URL as given, for display, without userinfo. The
+inspection prints it with its query as \verb{?<query withheld>}.}
 \item{\code{scheme}, \code{host}, \code{port}}{The scheme, host and effective port
 libcurl reads, or \code{NA} when the URL did not parse that far.}
 \item{\code{userinfo}}{Whether the URL carries credentials.}

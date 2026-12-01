@@ -258,7 +258,7 @@ test_that("a hop carries exactly the pinned libcurl options", {
   # handle, sets the builder's list, then the trace and progress callbacks.
   # curl::handle_data() cannot read options back (r-binding.md §7, Rules),
   # so the calls themselves are read.
-  calls <- Filter(is.call, as.list(body(dep_curl_transfer)))
+  calls <- Filter(is.call, lapply(as.list(body(dep_curl_transfer)), uncovr))
   is_call_to <- function(call, fun) {
     head <- call[[1L]]
     identical(head, call("::", quote(curl), as.name(fun)))

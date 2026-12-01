@@ -1622,15 +1622,18 @@ test_that("the documented redirect loops end on the chain's final outcome", {
     rmd <- readLines(rmd_file, encoding = "UTF-8")
     section <- rmd[seq(which(rmd == "## Following redirects"), length(rmd))]
     # The section's first chunk calls ssrf_fetch_chain(); the per-hop loop is
-    # the first chunk that runs a `while` loop.
+    # the first chunk that runs a `repeat` loop.
     ends <- which(section == "```")
     chunks <- lapply(which(startsWith(section, "```{r")), function(opens) {
       closes <- ends[ends > opens][[1L]]
       paste(section[seq(opens + 1L, closes - 1L)], collapse = "\n")
     })
-    loops <- Filter(function(code) grepl("while (", code, fixed = TRUE), chunks)
+    loops <- Filter(
+      function(code) grepl("repeat {", code, fixed = TRUE),
+      chunks
+    )
     if (length(loops) == 0L) {
-      stop("the vignette's Following redirects section has no `while` loop")
+      stop("the vignette's Following redirects section has no `repeat` loop")
     }
     codes$vignette <- loops[[1L]]
   }
@@ -1692,11 +1695,19 @@ test_that("the documented redirect loops end on the chain's final outcome", {
       env$policy <- ssrf_policy()
       env$ssrf_prepare_hop <- answer
       env$ssrf_fetch <- answer
+      # Every call that returns an outcome, a refused or failed prepare
+      # included, is recorded once, in order.
+      env$ssrf_hop_record <- function(binding, outcome) outcome
       eval(parse(text = code, keep.source = FALSE), env)
       expect_length(queue$left, 0L)
       final <- script$calls[[length(script$calls)]]
       expect_identical(env$result, final, label = label)
       expect_identical(env$outcome, script$outcome, label = label)
+      outcomes <- Filter(
+        function(x) !inherits(x, "ssrfr_binding"),
+        script$calls
+      )
+      expect_identical(env$records, outcomes, label = label)
     }
   }
   skip_if_not("vignette" %in% names(codes), "the vignette is not installed")

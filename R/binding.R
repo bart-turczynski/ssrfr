@@ -92,8 +92,9 @@ now <- function() {
 #' An `https` hop that redirects to `http` is refused as `"downgrade"`,
 #' unless the policy sets `allow_downgrade = TRUE`.
 #' [ssrf_fetch_chain()] runs this loop for a caller without one of its own,
-#' and returns only the chain's last outcome; a caller that must log every
-#' hop runs the loop in the examples below instead.
+#' and returns the chain's last outcome, with a record of every hop under
+#' `records = TRUE`; a caller with its own loop builds the same records with
+#' [ssrf_hop_record()].
 #'
 #' The chain's budgets are its first hop's: `max_redirects` and
 #' `total_timeout` travel through `from`, with the time the chain has used,
@@ -138,7 +139,8 @@ now <- function() {
 #'       `redirect` records the previous hop and status, whether the hop
 #'       crossed an origin, the method before and after, whether the body
 #'       was dropped and which fields were (by lowercase name); it is `NULL`
-#'       on a first hop.}
+#'       on a first hop. `downgrade` is `TRUE` only for an `https` to `http`
+#'       redirect hop that `allow_downgrade` admitted, `FALSE` otherwise.}
 #'     \item{`ssrfr_refusal`}{The policy refuses the hop; `code` is a reason
 #'       code from `ssrf_vocabulary("reason_codes")`.}
 #'     \item{`ssrfr_failure`}{The hop failed on the wire before a connection:
@@ -176,15 +178,23 @@ now <- function() {
 #' ))
 #'
 #' \dontrun{
-#' # Following a redirect chain: prepare each hop from the previous binding.
+#' # Following a redirect chain: prepare each hop from the previous binding,
+#' # and record every hop for the operator's log.
+#' records <- list()
 #' result <- ssrf_prepare_hop(
 #'   "https://example.com/old",
 #'   policy,
 #'   request = list(headers = c(Authorization = "Bearer secret"))
 #' )
-#' while (inherits(result, "ssrfr_binding")) {
+#' repeat {
+#'   if (!inherits(result, "ssrfr_binding")) {
+#'     # Refused or failed at prepare: there is no binding.
+#'     records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
+#'     break
+#'   }
 #'   binding <- result
 #'   result <- ssrf_fetch(binding)
+#'   records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
 #'   followed <- inherits(result, "ssrfr_response") &&
 #'     result$status %in% c(301, 302, 303, 307, 308) &&
 #'     identical(binding$state$location_count, 1L)
@@ -309,7 +319,21 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
       detail = list(step = 7L, check = "total", limit = "total_timeout")
     ))
   }
-  new_binding(hop, policy, plan, validated, hop_index, spent, redirect)
+  # §2.5: whether this hop is an https to http redirect that allow_downgrade
+  # admitted; parse_hop() refused any other, so the schemes alone decide it.
+  downgrade <- !is.null(from) &&
+    identical(from$origin$scheme, "https") &&
+    identical(hop$scheme, "http")
+  new_binding(
+    hop,
+    policy,
+    plan,
+    validated,
+    hop_index,
+    spent,
+    redirect,
+    downgrade
+  )
 }
 
 # A redirect hop's plan (§2.3): `from`'s plan transformed for the previous
@@ -403,11 +427,13 @@ new_binding <- function(
   validated,
   hop_index,
   spent,
-  redirect = NULL
+  redirect = NULL,
+  downgrade = FALSE
 ) {
   b <- new.env(parent = emptyenv())
   b$hop <- hop_index
   b$redirect <- redirect
+  b$downgrade <- downgrade
   b$url <- hop$wire
   b$origin <- list(scheme = hop$scheme, host = hop$host, port = hop$port)
   b$policy <- policy

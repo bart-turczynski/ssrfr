@@ -4,7 +4,7 @@
 default_if_null <- function(x, default) if (is.null(x)) default else x
 
 # Every ssrfr class prints its format() method, one element per line. The
-# methods share this one function rather than five copies of its body.
+# methods share this one function rather than seven copies of its body.
 print_formatted <- function(x, ...) {
   cat(format(x, ...), sep = "\n")
   invisible(x)
@@ -12,6 +12,12 @@ print_formatted <- function(x, ...) {
 
 #' @export
 print.ssrfr_binding <- print_formatted
+
+#' @export
+print.ssrfr_chain_result <- print_formatted
+
+#' @export
+print.ssrfr_hop_record <- print_formatted
 
 #' @export
 print.ssrfr_inspection <- print_formatted

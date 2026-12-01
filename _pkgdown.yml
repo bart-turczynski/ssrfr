@@ -14,6 +14,7 @@ reference:
       - ssrf_prepare_hop
       - ssrf_fetch
       - ssrf_fetch_chain
+      - ssrf_hop_record
   - title: Inspect a URL
     contents:
       - ssrf_inspect_url

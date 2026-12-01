@@ -59,9 +59,10 @@ variables:
 #   rurl back in the CRAN list, drop RURL_SHA and this item, and consider the
 #   template's t2-floor again.
 # - Only what the check needs is installed: the hard dependencies, the test
-#   and vignette Suggests, and rcmdcheck. oysteR and rosv serve the audits,
-#   whose tests skip without them, so _R_CHECK_FORCE_SUGGESTS_=false lets
-#   --as-cran report them as a NOTE instead of stopping.
+#   and vignette Suggests, and rcmdcheck. rosv serves the OSV audit, whose
+#   test skips without it, so _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran
+#   report it as a NOTE instead of stopping. The OSS Index audit's client
+#   needs curl (an Import) and jsonlite (through rmarkdown).
 # - Vignettes are neither built nor checked, as in pagerankr and punycoder.
 # - No hostile locales are built, so test-locale.R skips its legs here;
 #   t2-locale and the local gate run them.

@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. One is pending: the 2026-11-17 hop record (§2.2, §2.5, §6.1, §6.8; §8 item 35, `SSRF-lejbcwtz`). *Amended 2026-11-17* (was "None remains since §8 item 34 closed on 2026-09-29"). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since §8 item 35 closed on 2026-11-19. *Amended 2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -54,7 +54,9 @@ amendment to §5.0, refusing a host with an empty label as `parse`
 the 2026-11-11 amendment to §5.3, the opt-in `allow_downgrade`
 (`SSRF-euaruryp`). **Ratified 2026-11-16:** the 2026-11-16 amendment to
 §2.3, §5.0 and §5.3, provider endpoints reopened only by
-`allow_provider_endpoints` (`SSRF-ntxhdswq`, ADR 0008).
+`allow_provider_endpoints` (`SSRF-ntxhdswq`, ADR 0008). **Ratified
+2026-11-19:** the 2026-11-17 hop record (§2.2, §2.5, §6.1, §6.8; §8 item 35,
+`SSRF-lejbcwtz`), with the maintainer's revision of the query rule.
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -259,10 +261,12 @@ capability they lack. Its purpose is §9's path of least resistance for plumber
 endpoints, Shiny apps and webhook receivers, which otherwise hand-roll a loop
 or skip the guard. *Ratified 2026-09-25* (§8 item 25, `SSRF-cnljaaek`).
 
-**The chain of hop records.** **[proposed]** The helper returns the chain
+**The chain of hop records.** **[ratified]** The helper returns the chain
 it walked only when the caller asks for it, through one new argument,
-`records`, default `FALSE`: `ssrf_fetch_chain(url, policy, request, records =
-FALSE)`. Under the default the helper returns exactly what it returns today,
+`records`, default `FALSE`, and a second, `record_query`, that only shapes
+the records (§6.8): `ssrf_fetch_chain(url, policy, request, records = FALSE,
+record_query = c("omit", "include_sensitive"))`. Under the default the helper
+returns exactly what it returns today,
 the chain's last outcome with nothing attached, so `identical()`, `str()`,
 `dput()` and `serialize()` see no change. Under `records = TRUE` it returns a
 list of class `ssrfr_chain_result` with two fields: `result`, that same last
@@ -279,19 +283,18 @@ calling it per hop.
 
 This amends three sentences of the ratified paragraph above: "It is built
 only on `ssrf_prepare_hop()` and `ssrf_fetch()`" gains `ssrf_hop_record()`;
-"it takes no argument those two do not" gains the exception of `records`;
-"It returns what the chain's last call returned" gains "or, under `records =
-TRUE`, that value and the chain of hop records". The ratified "The transport
-facts stay on the spent binding (§2.5)" is not amended: no response, refusal
-or failure carries a record, and the records are a separate value the caller
-asked for. *Alternatives, for the maintainer:* the chain as an attribute
-`chain` of the returned value, read by an accessor, rejected because a
-successful response has no public projection, applications hand it on
-(`plumber`'s RDS serializer, `saveRDS()`, `dput()`, `str()`), and every hop's
-pin, attempts and intermediate URLs would travel with it; or no change to the
-helper at all, a caller that wants records running its own loop with
-`ssrf_hop_record()`, which leaves the helper's callers without the chain the
-ticket asks for. *Proposed 2026-11-17* (`SSRF-lejbcwtz`).
+"it takes no argument those two do not" gains the exceptions of `records`
+and `record_query`; "It returns what the chain's last call returned" gains
+"or, under `records = TRUE`, that value and the chain of hop records". The
+ratified "The transport facts stay on the spent binding (§2.5)" is not
+amended: no response, refusal or failure carries a record, and the records
+are a separate value the caller asked for. Two alternatives were declined:
+the chain as an attribute `chain` of the returned value, since a successful
+response has no public projection and applications hand it on (`plumber`'s
+RDS serializer, `saveRDS()`, `dput()`, `str()`) with every hop's pin,
+attempts and intermediate URLs; and no change to the helper, which leaves
+its callers without the chain. *Proposed 2026-11-17, ratified 2026-11-19*
+(§8 item 35, `SSRF-lejbcwtz`).
 
 ### 2.3 What a binding contains, and what enters at `prepare`
 
@@ -537,9 +540,9 @@ and carries no ability to open a connection.
   validated, so using one late is not a bypass. It is a surprise, because the
   host's DNS answer may legitimately have moved since.
 
-**What a spent binding records for its hop record.** **[proposed]** This
-paragraph is the whole of the proposal in §2.5; the list above stays as
-ratified. A binding already holds, from `prepare`, its hop index, the URL it
+**What a spent binding records for its hop record.** **[ratified]** This
+paragraph is the whole of the 2026-11-17 amendment to §2.5; the list above
+is unchanged. A binding already holds, from `prepare`, its hop index, the URL it
 requests, its origin and, on a redirect hop, the record of the redirect that
 led to it: the previous hop, the status, whether the hop crossed an origin,
 the method before and after (a character vector named `from` and `to`),
@@ -551,10 +554,10 @@ these, and one fact no binding records yet: whether the hop was an `https`
 to `http` downgrade that §5.3's `allow_downgrade` admitted. `prepare` sets
 it as a new top-level binding field, the logical `downgrade`: `TRUE` only
 for such a hop, `FALSE` on every other hop, the first included. Without it,
-a chain `https` → `http` → `https` ends on `https` and looks secure.
-*Alternative, for the maintainer:* the flag inside the redirect record,
-where §2.3's other per-redirect facts live, which leaves it `NULL` rather
-than `FALSE` on a first hop. *Proposed 2026-11-17* (`SSRF-lejbcwtz`).
+a chain `https` → `http` → `https` ends on `https` and looks secure. The
+flag inside the redirect record, which would leave it `NULL` rather than
+`FALSE` on a first hop, was declined. *Proposed 2026-11-17, ratified
+2026-11-19* (§8 item 35, `SSRF-lejbcwtz`).
 
 ### 2.6 The chain
 
@@ -1353,7 +1356,7 @@ bump fails, and a bump that leaves the pinned set stale fails. The package versi
 is named alongside, because data stamps do not cover detector logic (`linklint`
 `docs/guarantees.md` A3, A8).
 
-**The hop record's fields are API too.** **[proposed]** Consumers log them
+**The hop record's fields are API too.** **[ratified]** Consumers log them
 (§6.8), so their names, types and meaning are a compatibility surface like
 the codes. A test pins the set of field names at every level: the record's
 own, those of `origin` (`scheme`, `host`, `port`), those of `redirect`
@@ -1363,10 +1366,10 @@ today), and those of the chain result (`result`, `chain`). A name is added
 only with a `NEWS.md` entry, and none is
 renamed or removed but in a major version. The record's code and cause come
 from the domains already versioned here; its check is operator detail as
-§6.6 names it, not a closed domain. *Alternative, for the
-maintainer:* a closed domain of field names with its own version stamp in
-`ssrf_vocabulary()`; a field list is a shape, not a vocabulary a consumer
-branches on. *Proposed 2026-11-17* (`SSRF-lejbcwtz`).
+§6.6 names it, not a closed domain. A closed domain of field names with its
+own version stamp in `ssrf_vocabulary()` was declined: a field list is a
+shape, not a vocabulary a consumer branches on. *Proposed 2026-11-17,
+ratified 2026-11-19* (§8 item 35, `SSRF-lejbcwtz`).
 
 ### 6.2 Two outcome classes **[ratified]**
 
@@ -1584,7 +1587,7 @@ the sibling TypeScript project's `snake_case` (its causes are already
 **deliberate**, to preserve the published values above. *Corrected 2026-09-25*
 (`SSRF-qttneqxp`).
 
-### 6.8 The hop record **[proposed]**
+### 6.8 The hop record **[ratified]**
 
 OWASP Top 10:2021 A10 asks for every accepted and blocked network flow to be
 logged (REQ-073 in the requirement coverage, §7), and an investigation needs
@@ -1596,9 +1599,12 @@ is one standard, operator-side account of a hop, the same whether
 `ssrfr` itself still logs nothing: the record is the data an application's
 log is made from.
 
-**The builder.** `ssrf_hop_record(binding, outcome)` returns the record of one
-hop, a plain list of class `ssrfr_hop_record` that holds no environment and no
-binding. `outcome` is the response, refusal or failure the hop ended with.
+**The builder.** `ssrf_hop_record(binding, outcome, record_query =
+c("omit", "include_sensitive"))` returns the record of one hop, a plain list
+of class `ssrfr_hop_record` that holds no environment and no binding.
+`outcome` is the response, refusal or failure the hop ended with;
+`record_query` decides only whether the record's `url` keeps the query
+(below), and a value other than its two is `ssrfr_error_invalid_argument`.
 Every refusal and failure `ssrfr` builds names its lifecycle step (§12) in
 `detail$step`: 1 to 8 for one `ssrf_prepare_hop()` returned, 9 to 13 for one
 `ssrf_fetch()` returned. `binding` is that hop's binding, or `NULL` exactly
@@ -1627,7 +1633,7 @@ of a field in a record built without a binding.
 | Field | Type | Value | Without a binding |
 |---|---|---|---|
 | `hop` | integer | the hop index, 1 for the first hop | the outcome's `hop` |
-| `url` | string | the hop's URL as scheme, host, port and path only: no userinfo, query or fragment, rendered from `rurl`'s parse of the binding's `url`; `NA_character_` when `rurl` cannot parse it | the same, from the outcome's `url`; `NA_character_` when the outcome withheld it |
+| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the outcome's `url`; `NA_character_` when the outcome withheld it |
 | `origin` | list | `scheme` (string), `host` (string), `port` (integer) of the binding's origin (§2.3) | `list(scheme = NA_character_, host = <the outcome's host>, port = NA_integer_)`, the host as the refusal or failure names it (§6.2), itself `NA_character_` when it names none |
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
@@ -1645,11 +1651,20 @@ There is no `Location` field. A followed redirect's target is the next hop's
 second resolution that could drift from it; a redirect the caller's loop
 chose not to follow leaves its target on the binding, as `state$location`.
 
+**The query is omitted by default.** An intermediate redirect URL can carry
+a secret in its query, an OAuth `code`, a presigned signature or a
+magic-link token, and a record is what consumers are told to log. So a
+record's `url` omits the query unless the caller asks for it with
+`record_query = "include_sensitive"`, on `ssrf_hop_record()` or on
+`ssrf_fetch_chain()`; the choice is the caller's, since debugging a
+query-driven redirect loop needs the query. Fetching always uses the full
+URL (§2.3): `record_query` shapes the record, never the request. The path
+stays, so a secret a server puts in the path reaches the record; that
+residual is the application's to redact, and the documentation calls
+records query-omitted, not free of secrets.
+
 **What a record never holds.** No body, and no response header value. No
-URL query or fragment: an intermediate redirect URL can carry a secret there,
-an OAuth `code`, a presigned signature or a magic-link token, and a record is
-what consumers are told to log. The path stays, so a secret a server puts in
-the path reaches the record; that residual is the application's to redact. No
+fragment or userinfo, and no query but under `"include_sensitive"`. No
 request-plan value: header values, the body and the `carry` nominations stay
 on the binding; only the method before and after a redirect and the names of
 dropped fields appear, in `redirect`. No operator `detail` field but `check`:
@@ -1657,30 +1672,31 @@ the rest stays on the outcome, where §6.4 and the outcome's `format()`
 already govern it. No policy, TLS setting or validated address set; they
 stay readable on the binding (S4).
 
-**Printing.** The `print` and `format` methods of a record and of a chain
-result follow §2.2's rule for a response: no body and no header value. A
-record shows its hop, result, code or cause and check, status, URL, origin,
+**Printing.** Retention and printing are separate. The `print` and `format`
+methods of a record and of a chain result follow §2.2's rule for a response:
+no body and no header value. They never show query text, even of a record
+that keeps it: a URL prints with its query replaced by `?<query withheld>`.
+A record shows its hop, result, code or cause and check, status, URL, origin,
 address, pin, attempts, downgrade flag and redirect line, the last as
 `format()` of a binding shows it. A chain result prints its `result` as that
-value's own `format()` does, then one line per hop.
+value's own `format()` does, its URL's query withheld the same way, then one
+line per hop. No error or diagnostic the builder or the helper raises quotes
+a value, so none shows a query either (§2.3).
 
-**Who sees it.** A record names the predicate, the address, the pin and the
+**Who sees it.** A record holds network facts: it names the predicate, the
+address refused or last attempted, the pin the fetch connected to and the
 hop, so it is operator detail under §6.4 and INV-12, and so is a chain. An
 application that reports a chain's end to an untrusted party passes the final
 outcome alone, a refusal or failure projected with `ssrf_public_reason()`,
 and never a record, the chain, or the chain result.
 
-*Alternatives, for the maintainer:* a `location` field, the followed
-redirect's `Location` resolved against the hop's URL and rendered as `url` is,
-which needs a second resolution in the builder and repeats the next record's
-`url`; the raw `Location`, byte for byte and marked `"bytes"` when it is not
-valid UTF-8 as a response header value is (§2.2), which keeps a relative
-reference but can carry userinfo and a query secret into a log; the query
-kept with its parameter names and its values withheld, which helps tell
-requests apart at the cost of a rendering rule of its own; and leaving
-`address` out, since the ticket's list of facts does not name it, though a
-blocked flow's log is incomplete without the address that was refused.
-*Proposed 2026-11-17* (`SSRF-lejbcwtz`).
+Declined: a `location` field, resolved or raw, which needs a second
+resolution or can carry userinfo and a query secret into a log; the query
+kept with its parameter names and its values withheld; leaving `address` out,
+which leaves a blocked flow's log without the address refused. *Proposed
+2026-11-17, ratified 2026-11-19 with the query rule revised* from always
+omitted to omitted by default and kept on request (§8 item 35,
+`SSRF-lejbcwtz`).
 
 ---
 
@@ -1791,7 +1807,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 32 | The reason code when a `raddr` call fails on an address it has already parsed: INV-11 requires refusal, and §6.6's `unresolvable` covers only an answer `raddr` cannot parse | **closed — ratified** 2026-09-25 by the maintainer: `malformed-address`, the existing code for an address that could not be interpreted; no new code (§6.5). Raised by a GPT-6 Sol review of the implementation tickets — `SSRF-ifldwmnc` |
 | 33 | A 3xx without `Location` once the redirect budget is spent: §2.3 calls it a final response, while §5.3 and §6.5 refuse any 3xx | **closed — ratified** 2026-09-25 by the maintainer: every 3xx refuses as `redirect-limit` once the budget is spent, including under `max_redirects = 0` (§2.3). Raised by the same review — `SSRF-fvtqbanc` |
 | 34 | Whether the string handed to libcurl MUST be printable ASCII, enforced as a `parse` refusal, or whether A-label hosts stay a property of construction only (§4.1, INV-6) | **closed — ratified** 2026-09-29 by the maintainer, with one amendment: the host `curl_parse_url()` returns, the `connect_to` key, MUST be printable ASCII too, since libcurl percent-decodes the host (raised by a research agent, confirmed by a GPT-6 Sol review). The maintainer chose an enforced rule on the whole string over a check of its host component, which would need a third parser, and over a check at the `connect_to` key in L2. The `connect_to` key stays `curl_parse_url()`'s host, verbatim, in `"HOST::IP:"` form. Raised by the Linux transport re-run (item 6) — `SSRF-ljqshjmj` |
-| 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **open — proposed** 2026-11-17, awaiting ratification: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, a URL without userinfo, query or fragment, no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Each passage names its alternative. Code waits on ratification — `SSRF-lejbcwtz` |
+| 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **closed — ratified** 2026-11-19 by the maintainer, after a second opinion that agreed, with one revision: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, the connected address included, so records hold network facts; no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed, its binding fields `NA`; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Revised: a record's URL never holds userinfo or fragment, and omits the query by default, keeping it only under a new `record_query = "include_sensitive"` on both `ssrf_hop_record()` and `ssrf_fetch_chain()`; fetching always uses the full URL, and the print methods of a record and a chain result never show query text. The owner's wider rule, that no `ssrfr` print method, error or diagnostic shows query text, is to be completed by `SSRF-cihouhkl`: a binding and a refusal or failure still print their URL with its query. Implemented 2026-12-01 — `SSRF-lejbcwtz` |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -1962,8 +1978,7 @@ From 2026-09-30 they are also logged here:
   and §8 item 2c point to it. Verdict vectors V0234, V0515, V0523 and V0529
   are superseded by V0561 to V0564, and V0565 pins a broad range around
   `100.100.100.200`. No reason code changes.
-- **2026-11-17** (`SSRF-lejbcwtz`), **[proposed]**, awaiting ratification:
-  §6.8 defines a standard hop record, built by an exported
+- **2026-11-17** (`SSRF-lejbcwtz`), proposed: §6.8 defines a standard hop record, built by an exported
   `ssrf_hop_record(binding, outcome)` from a spent binding and its outcome,
   or from the outcome alone for a hop `ssrf_prepare_hop()` refused or
   failed, as the maintainer asked on 2026-11-11. §2.2 gives
@@ -1976,6 +1991,26 @@ From 2026-09-30 they are also logged here:
   misuse class changes, and §15 is unchanged. REQ-073 stays
   enforced-by-application: the cited item is a firewall-log control
   (§11.2), and `ssrfr` still logs nothing; it supplies the data.
+- **2026-11-19** (`SSRF-lejbcwtz`): the maintainer ratified the 2026-11-17
+  hop record, after a second opinion that agreed: the opt-in `records`
+  (§2.2), the connected-address field, so records hold network facts, and
+  binding-less records, with their binding fields `NA`, for hops refused or
+  failed at prepare (§6.8). One revision: the query, which the proposal
+  always withheld, is omitted by default and kept only under a new
+  `record_query = c("omit", "include_sensitive")` on both
+  `ssrf_hop_record()` and `ssrf_fetch_chain()`, since always withholding it
+  takes the choice from a caller debugging a query-driven redirect loop.
+  Fetching always uses the full URL, paths stay, records are called
+  query-omitted, not free of secrets, and the print methods of a record and
+  a chain result never show query text (§2.2, §6.8). The maintainer's wider
+  rule, that no `ssrfr` print method, error or diagnostic shows query text,
+  is to be completed by `SSRF-cihouhkl`: a binding and a refusal or failure
+  still print their URL with its query. §8 item 35 is closed.
+- **2026-12-01** (`SSRF-lejbcwtz`): the ratified hop record is implemented
+  (`R/record.R`, `R/chain.R`, the binding's `downgrade`), tested in
+  `test-record.R` and `test-chain.R` as `r-binding.md` §7 lists. Wording
+  only in §2.2, §2.5, §6.1 and §6.8: the declined alternatives are named as
+  declined. No reason code, cause or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

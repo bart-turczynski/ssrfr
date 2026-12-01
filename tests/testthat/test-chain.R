@@ -7,11 +7,12 @@
 
 # --- built on the primitives only ---------------------------------------------
 
-# §2.2: the helper is built only on ssrf_prepare_hop() and ssrf_fetch() and
-# takes no argument they do not. Every symbol its body reads, bar its own
-# arguments and locals and the field names after `$`, is one of the two
-# primitives or base R, and none is an ssrfr internal (a copy of
-# `followed_statuses`, say, or a base name ssrfr masks).
+# §2.2: the helper is built only on ssrf_prepare_hop(), ssrf_fetch() and
+# ssrf_hop_record(), and takes no argument they do not but `records` and
+# `record_query` (§8 item 35). Every symbol its body reads, bar its own
+# arguments and locals and the field names after `$`, is one of those three
+# or base R, and none is an ssrfr internal (a copy of `followed_statuses`,
+# say, or a base name ssrfr masks).
 test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
   # covr instruments a body with calls to its own counter, covr:::count(),
   # built here so the test names no package it does not suggest.
@@ -48,7 +49,17 @@ test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
   expect_identical(read_symbols(as.call(list(counter, "k"))), character())
 
   fn <- ssrf_fetch_chain
-  expect_named(formals(fn), c("url", "policy", "request"))
+  # §2.2 as amended by §8 item 35: the two primitives' arguments, and the
+  # opt-in records with its query choice.
+  expect_named(
+    formals(fn),
+    c("url", "policy", "request", "records", "record_query")
+  )
+  expect_false(formals(fn)$records)
+  expect_identical(
+    eval(formals(fn)$record_query),
+    c("omit", "include_sensitive")
+  )
   # §2.2: `request` has no default, as a first hop's plan has none.
   expect_identical(formals(fn)$request, quote(expr = ))
   expect_identical(environment(fn), asNamespace("ssrfr"))
@@ -59,7 +70,10 @@ test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
     c(names(formals(fn)), assigned(body(fn)))
   )
   exports <- getNamespaceExports("ssrfr")
-  expect_setequal(intersect(free, exports), c("ssrf_prepare_hop", "ssrf_fetch"))
+  expect_setequal(
+    intersect(free, exports),
+    c("ssrf_prepare_hop", "ssrf_fetch", "ssrf_hop_record")
+  )
   rest <- setdiff(free, exports)
   internals <- setdiff(ls(asNamespace("ssrfr"), all.names = TRUE), exports)
   expect_identical(intersect(rest, internals), character())
@@ -569,4 +583,227 @@ test_that("the chain applies the status table on the wire", {
       }
     }
   }
+})
+
+# --- hop records (§2.2, §6.8; SSRF-lejbcwtz) ----------------------------------
+
+# Under the default the helper's return is the last outcome itself, with
+# nothing attached; `records` and `record_query` are checked up front.
+test_that("records = FALSE returns the last outcome unchanged", {
+  policy <- ssrf_policy()
+  url <- "http://169.254.169.254/latest/?token=s3cret"
+  plain <- ssrf_fetch_chain(url, policy, request = list())
+  expect_identical(
+    ssrf_fetch_chain(url, policy, list(), records = FALSE),
+    plain
+  )
+  expect_identical(
+    ssrf_fetch_chain(url, policy, list(), record_query = "include_sensitive"),
+    plain
+  )
+  expect_identical(plain, ssrf_prepare_hop(url, policy, request = list()))
+  expect_setequal(names(attributes(plain)), c("names", "class"))
+  for (bad in list(NA, "yes", 1, c(TRUE, TRUE), NULL)) {
+    expect_error(
+      ssrf_fetch_chain(url, policy, list(), records = bad),
+      class = "ssrfr_error_invalid_argument"
+    )
+  }
+  for (bad in list("all", NA_character_, 1, NULL)) {
+    expect_error(
+      ssrf_fetch_chain(url, policy, list(), records = TRUE, record_query = bad),
+      class = "ssrfr_error_invalid_argument"
+    )
+  }
+})
+
+# A three-hop chain: a cross-origin 302, a 301, then a 200 whose URL holds a
+# query secret. Every hop's record matches its binding, and a caller's own
+# loop calling ssrf_hop_record() builds the same records.
+test_that("records = TRUE returns the chain of hop records beside the result", {
+  skip_if_no_webfakes()
+  web <- local_redirect_server()
+  port <- web$get_port()
+  mock_answers("127.0.0.1")
+  policy <- loopback_policy(port)
+  third <- "/echo?token=s3cret"
+  second <- pinned_url(
+    port,
+    paste0("/r/301?to=", utils::URLencode(third, reserved = TRUE)),
+    host = other_host
+  )
+  start <- pinned_url(
+    port,
+    paste0(
+      "/r/302?to=",
+      utils::URLencode(second, reserved = TRUE, repeated = TRUE)
+    )
+  )
+  # A credential and a body: no record holds a request-plan value.
+  request <- list(
+    method = "POST",
+    headers = c(Authorization = "Bearer tok-s3cret"),
+    body = "body-s3cret"
+  )
+  out <- ssrf_fetch_chain(start, policy, request = request, records = TRUE)
+  held <- c(deparse(out$chain), format(out), utils::capture.output(print(out)))
+  for (s in c("tok-s3cret", "body-s3cret", "s3cret")) {
+    expect_false(any(grepl(s, held, fixed = TRUE)), label = s)
+  }
+  expect_identical(
+    out$chain[[2L]]$redirect$method,
+    c(from = "POST", to = "GET")
+  )
+  expect_s3_class(out, "ssrfr_chain_result")
+  expect_s3_class(out$result, "ssrfr_response")
+  expect_identical(out$result$status, 200L)
+  chain <- out$chain
+  expect_length(chain, 3L)
+  expect_identical(vapply(chain, `[[`, integer(1), "hop"), 1:3)
+  expect_identical(
+    vapply(chain, `[[`, integer(1), "status"),
+    c(302L, 301L, 200L)
+  )
+  expect_identical(
+    vapply(chain, `[[`, character(1), "url"),
+    c(
+      pinned_url(port, "/r/302"),
+      pinned_url(port, "/r/301", host = other_host),
+      pinned_url(port, "/echo", host = other_host)
+    )
+  )
+  for (record in chain) {
+    expect_identical(record$result, "response")
+    # The connected address: records contain network facts.
+    expect_identical(record$pin_used, "127.0.0.1")
+    expect_identical(record$attempts, "127.0.0.1 connected")
+    expect_false(record$downgrade)
+  }
+  expect_null(chain[[1L]]$redirect)
+  expect_identical(chain[[2L]]$redirect$status, 302L)
+  expect_true(chain[[2L]]$redirect$cross_origin)
+  expect_identical(chain[[3L]]$redirect$status, 301L)
+  expect_false(chain[[3L]]$redirect$cross_origin)
+
+  # The query is kept only on request; fetching used it either way.
+  kept <- ssrf_fetch_chain(
+    start,
+    policy,
+    request = request,
+    records = TRUE,
+    record_query = "include_sensitive"
+  )
+  expect_identical(
+    kept$chain[[3L]]$url,
+    pinned_url(port, third, host = other_host)
+  )
+  shown <- c(format(kept), utils::capture.output(print(kept)))
+  expect_false(any(grepl("s3cret", shown, fixed = TRUE)))
+
+  # A caller's own loop builds the same records.
+  records <- list()
+  result <- ssrf_prepare_hop(start, policy, request = request)
+  repeat {
+    binding <- result
+    result <- ssrf_fetch(binding)
+    records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
+    if (!identical(binding$state$location_count, 1L)) {
+      break
+    }
+    result <- ssrf_prepare_hop(binding$state$location, policy, from = binding)
+  }
+  expect_identical(records, chain)
+})
+
+test_that("a hop refused at prepare ends the chain with a bare record", {
+  skip_if_no_webfakes()
+  web <- local_redirect_server()
+  port <- web$get_port()
+  mock_answers("127.0.0.1")
+  to <- utils::URLencode("http://10.0.0.5/admin?k=s3cret", reserved = TRUE)
+  out <- ssrf_fetch_chain(
+    pinned_url(port, paste0("/r/302?to=", to)),
+    loopback_policy(port),
+    request = list(),
+    records = TRUE
+  )
+  expect_s3_class(out$result, "ssrfr_refusal")
+  expect_length(out$chain, 2L)
+  expect_identical(out$chain[[2L]], ssrf_hop_record(NULL, out$result))
+  last <- out$chain[[2L]]
+  expect_identical(last$hop, 2L)
+  expect_identical(last$code, "private")
+  expect_identical(last$url, "http://10.0.0.5/admin")
+  expect_identical(
+    last$origin,
+    list(scheme = NA_character_, host = "10.0.0.5", port = NA_integer_)
+  )
+  expect_identical(last$pin_used, NA_character_)
+  expect_identical(last$status, NA_integer_)
+  expect_identical(last$attempts, character())
+  expect_null(last$redirect)
+  expect_identical(last$downgrade, NA)
+})
+
+test_that("a failure on a later hop is recorded with its cause and check", {
+  skip_if_no_webfakes()
+  web <- local_redirect_server()
+  port <- web$get_port()
+  dead <- free_port()
+  mock_answers("127.0.0.1")
+  to <- utils::URLencode(pinned_url(dead, "/gone"), reserved = TRUE)
+  out <- ssrf_fetch_chain(
+    pinned_url(port, paste0("/r/302?to=", to)),
+    loopback_policy(c(port, dead)),
+    request = list(),
+    records = TRUE
+  )
+  expect_identical(out$result$cause, "connect-failed")
+  last <- out$chain[[2L]]
+  expect_identical(last$result, "failure")
+  expect_identical(last$cause, "connect-failed")
+  expect_identical(last$check, "failover-exhausted")
+  expect_identical(last$pin_used, NA_character_)
+  expect_identical(last$attempts, "127.0.0.1 connect-failed")
+  expect_identical(last$origin$port, as.integer(dead))
+})
+
+# §2.5: https -> http -> https under allow_downgrade ends on https, and
+# only the record of hop 2 says it was downgraded.
+test_that("only the downgraded hop of a chain is flagged", {
+  skip_if_no_webfakes()
+  mock_answers("127.0.0.1")
+  plain <- local_redirect_server()
+  hport <- plain$get_port()
+  tls <- local_redirect_server(tls = TRUE)
+  tport <- tls$get_port()
+  local_trust_test_ca()
+  back <- paste0("https://legit.example:", tport, "/echo")
+  down <- paste0(
+    "http://legit.example:",
+    hport,
+    "/r/302?to=",
+    utils::URLencode(back, reserved = TRUE)
+  )
+  start <- paste0(
+    "https://legit.example:",
+    tport,
+    "/r/302?to=",
+    utils::URLencode(down, reserved = TRUE, repeated = TRUE)
+  )
+  out <- ssrf_fetch_chain(
+    start,
+    loopback_policy(c(tport, hport), allow_downgrade = TRUE),
+    request = list(),
+    records = TRUE
+  )
+  expect_identical(out$result$status, 200L)
+  expect_identical(
+    vapply(out$chain, `[[`, logical(1), "downgrade"),
+    c(FALSE, TRUE, FALSE)
+  )
+  expect_identical(
+    vapply(out$chain, function(r) r$origin$scheme, character(1)),
+    c("https", "http", "https")
+  )
 })

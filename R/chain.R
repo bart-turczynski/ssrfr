@@ -36,7 +36,10 @@
 #' where the policy's `allow_ranges` opened them: they are for the
 #' operator, never for an untrusted party. A record's URL omits the query
 #' unless `record_query = "include_sensitive"`; each hop is fetched with
-#' its full URL either way.
+#' its full URL either way. A misuse error raised partway through the
+#' chain, such as a redirect hop's plan that its policy refuses, returns
+#' nothing, so the records of the hops already sent are lost with it; a
+#' caller that must log them runs its own loop with [ssrf_hop_record()].
 #'
 #' @param url The URL of the chain's first hop, a single absolute URL
 #'   string.

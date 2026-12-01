@@ -8,8 +8,9 @@
 # holds no body, no header value, no request-plan value and no operator
 # detail but `check`. Its `url` has no userinfo or fragment, and no query
 # unless the caller asked for it with record_query = "include_sensitive";
-# even then no print method, error or diagnostic of ssrfr shows the query
-# text (§2.2's print rule): format() withholds it.
+# even then the format() of a record or a chain result withholds the query
+# text, and the builder's errors quote no value (§2.2's print rule). A
+# binding and an outcome still print their URL's query until SSRF-cihouhkl.
 
 # The values of `record_query`, the default first.
 record_query_choices <- c("omit", "include_sensitive")
@@ -363,10 +364,11 @@ record_url <- function(url, record_query) {
   )
 }
 
-# A URL as ssrfr prints it in a record or chain result: any query replaced
-# by a marker, so no print method shows its text (§2.2's print rule).
+# A URL as ssrfr prints it in a record or chain result: any fragment
+# dropped and any query replaced by a marker, so neither print method shows
+# their text (§2.2's print rule). An outcome's URL can keep its fragment.
 withhold_query <- function(url) {
-  sub("\\?.*$", "?<query withheld>", url)
+  sub("\\?.*$", "?<query withheld>", sub("#.*$", "", url))
 }
 
 #' @export

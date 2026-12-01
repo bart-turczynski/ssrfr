@@ -80,7 +80,10 @@ facts, every hop's pin, attempts and URL, internal addresses included
 where the policy's \code{allow_ranges} opened them: they are for the
 operator, never for an untrusted party. A record's URL omits the query
 unless \code{record_query = "include_sensitive"}; each hop is fetched with
-its full URL either way.
+its full URL either way. A misuse error raised partway through the
+chain, such as a redirect hop's plan that its policy refuses, returns
+nothing, so the records of the hops already sent are lost with it; a
+caller that must log them runs its own loop with \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}.
 }
 \examples{
 policy <- ssrf_policy()

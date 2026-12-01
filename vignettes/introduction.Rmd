@@ -188,22 +188,28 @@ the loop `ssrf_fetch_chain()` runs. An application that must log every hop,
 as OWASP's "log all accepted and blocked network flows" asks, calls
 `ssrf_fetch_chain(records = TRUE)`, which returns the last outcome as
 `result` and a record of each hop as `chain`, or runs the loop itself and
-records each hop with `ssrf_hop_record()` where the comment marks. A record
+records each hop with `ssrf_hop_record()`, as below. A record
 holds network facts, such as the address each hop connected to, so it is for
 the operator only. Its URL omits the query unless `record_query =
 "include_sensitive"`, and its `print()` never shows one:
 
 ```{r, eval = FALSE}
 policy <- ssrf_policy(max_redirects = 5)
+records <- list()
 result <- ssrf_prepare_hop(
   "https://example.com/start",
   policy,
   request = list(headers = c(Authorization = "Bearer not-shown"))
 )
-while (inherits(result, "ssrfr_binding")) {
+repeat {
+  if (!inherits(result, "ssrfr_binding")) {
+    # Refused or failed at prepare: the hop is recorded without a binding.
+    records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
+    break
+  }
   hop <- result
   result <- ssrf_fetch(hop)
-  # Log this hop here: ssrf_hop_record(hop, result) is its record.
+  records[[length(records) + 1L]] <- ssrf_hop_record(hop, result)
   followed <- inherits(result, "ssrfr_response") &&
     result$status %in% c(301, 302, 303, 307, 308) &&
     identical(hop$state$location_count, 1L)

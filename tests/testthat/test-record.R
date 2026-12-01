@@ -273,6 +273,19 @@ test_that("print and format never show the query, even one a record keeps", {
   expect_match(chained$chain[[1L]]$url, secret, fixed = TRUE)
   shown <- c(format(chained), utils::capture.output(print(chained)))
   expect_false(any(grepl(secret, shown, fixed = TRUE)))
+  # An outcome's URL can keep a fragment; a chain result's print drops it.
+  for (tail in c("#access_token=", "?q=1#access_token=")) {
+    fragment <- ssrf_fetch_chain(
+      paste0("http://10.0.0.1/p", tail, secret),
+      ssrf_policy(),
+      request = list(),
+      records = TRUE,
+      record_query = "include_sensitive"
+    )
+    shown <- c(format(fragment), utils::capture.output(print(fragment)))
+    expect_false(any(grepl(secret, shown, fixed = TRUE)), label = tail)
+    expect_false(any(grepl("access_token", shown, fixed = TRUE)), label = tail)
+  }
   expect_identical(
     format(chained)[c(1:2, length(format(chained)) - 1:0)],
     c(

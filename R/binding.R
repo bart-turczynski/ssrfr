@@ -178,15 +178,23 @@ now <- function() {
 #' ))
 #'
 #' \dontrun{
-#' # Following a redirect chain: prepare each hop from the previous binding.
+#' # Following a redirect chain: prepare each hop from the previous binding,
+#' # and record every hop for the operator's log.
+#' records <- list()
 #' result <- ssrf_prepare_hop(
 #'   "https://example.com/old",
 #'   policy,
 #'   request = list(headers = c(Authorization = "Bearer secret"))
 #' )
-#' while (inherits(result, "ssrfr_binding")) {
+#' repeat {
+#'   if (!inherits(result, "ssrfr_binding")) {
+#'     # Refused or failed at prepare: there is no binding.
+#'     records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
+#'     break
+#'   }
 #'   binding <- result
 #'   result <- ssrf_fetch(binding)
+#'   records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
 #'   followed <- inherits(result, "ssrfr_response") &&
 #'     result$status %in% c(301, 302, 303, 307, 308) &&
 #'     identical(binding$state$location_count, 1L)

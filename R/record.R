@@ -23,14 +23,14 @@ hop_record_fields <- c(
   "address",
   "pin_used",
   "attempts",
-  "accept_encoding",
   "status",
   "redirect",
   "downgrade",
   "result",
   "code",
   "cause",
-  "check"
+  "check",
+  "accept_encoding"
 )
 
 #' Record one hop for an operator's log
@@ -84,12 +84,6 @@ hop_record_fields <- c(
 #'       connection opened.}
 #'     \item{`attempts`}{Each connection attempt, as the address and how it
 #'       ended; empty when none was made.}
-#'     \item{`accept_encoding`}{The `Accept-Encoding` value [ssrf_fetch()]
-#'       asked libcurl to send for the hop, kept when it handed libcurl the
-#'       request: what `ssrfr` asked for, not proof of what reached the wire.
-#'       A hop that got that far keeps it even when no connection then
-#'       opened. `NA` when the request was never handed to libcurl, as for a
-#'       fetch whose time budget was already spent, and without a binding.}
 #'     \item{`status`}{The status the transport observed, an integer; `NA`
 #'       when none.}
 #'     \item{`redirect`}{The binding's record of the redirect that led to
@@ -103,6 +97,11 @@ hop_record_fields <- c(
 #'     \item{`code`}{The refusal's reason code; `NA` otherwise.}
 #'     \item{`cause`}{The failure's cause; `NA` otherwise.}
 #'     \item{`check`}{The outcome's `detail$check`; `NA` when it has none.}
+#'     \item{`accept_encoding`}{The `Accept-Encoding` value [ssrf_fetch()]
+#'       asked libcurl to send for the hop's request, kept once its
+#'       connection opened: what `ssrfr` asked for, not proof of what reached
+#'       the wire. `NA` exactly when `pin_used` is: when no connection
+#'       opened, and without a binding.}
 #'   }
 #'   A pair that does not belong together is an error of class
 #'   `ssrfr_error_invalid_argument`: an outcome that is not a response,
@@ -264,10 +263,10 @@ hop_record_prepared <- function(outcome, kind, record_query) {
     address = outcome_address(outcome),
     pin_used = NA_character_,
     attempts = character(),
-    accept_encoding = NA_character_,
     status = NA_integer_,
     redirect = NULL,
     downgrade = NA,
+    accept_encoding = NA_character_,
     outcome = outcome,
     kind = kind
   )
@@ -279,8 +278,8 @@ hop_record_fetched <- function(binding, outcome, kind, record_query) {
   origin <- binding$origin
   status <- state$status
   pin <- state$pin_used
-  # The value captured at dispatch (R/fetch.R), never recomputed from the
-  # session's libcurl capabilities.
+  # The value kept with the pin when the connection opened (R/fetch.R),
+  # never recomputed from the session's libcurl capabilities.
   sent <- state$accept_encoding
   new_hop_record(
     hop = as.integer(binding$hop),
@@ -297,10 +296,10 @@ hop_record_fetched <- function(binding, outcome, kind, record_query) {
     },
     pin_used = if (is_string(pin)) pin else NA_character_,
     attempts = as.character(state$attempts),
-    accept_encoding = if (is_string(sent)) sent else NA_character_,
     status = if (length(status) == 1L) as.integer(status) else NA_integer_,
     redirect = binding$redirect,
     downgrade = isTRUE(binding$downgrade),
+    accept_encoding = if (is_string(sent)) sent else NA_character_,
     outcome = outcome,
     kind = kind
   )
@@ -318,10 +317,10 @@ new_hop_record <- function(
   address,
   pin_used,
   attempts,
-  accept_encoding,
   status,
   redirect,
   downgrade,
+  accept_encoding,
   outcome,
   kind
 ) {
@@ -334,14 +333,14 @@ new_hop_record <- function(
       address = address,
       pin_used = pin_used,
       attempts = attempts,
-      accept_encoding = accept_encoding,
       status = status,
       redirect = redirect,
       downgrade = downgrade,
       result = kind,
       code = if (kind == "refusal") outcome$code else NA_character_,
       cause = if (kind == "failure") outcome$cause else NA_character_,
-      check = if (is_string(check)) check else NA_character_
+      check = if (is_string(check)) check else NA_character_,
+      accept_encoding = accept_encoding
     ),
     class = "ssrfr_hop_record"
   )
@@ -404,9 +403,9 @@ format.ssrfr_hop_record <- function(x, ...) {
     line("address", x$address),
     line("pin", x$pin_used),
     if (length(x$attempts)) paste0("  attempts: ", toString(x$attempts)),
-    line("accept-encoding", x$accept_encoding),
     line("downgrade", x$downgrade),
-    format_ssrfr_binding_redirect(x$redirect)
+    format_ssrfr_binding_redirect(x$redirect),
+    line("accept-encoding", x$accept_encoding)
   )
 }
 

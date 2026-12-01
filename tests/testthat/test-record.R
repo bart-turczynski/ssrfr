@@ -58,14 +58,14 @@ test_that("a record's field names are pinned at every level", {
       "address",
       "pin_used",
       "attempts",
-      "accept_encoding",
       "status",
       "redirect",
       "downgrade",
       "result",
       "code",
       "cause",
-      "check"
+      "check",
+      "accept_encoding"
     )
   )
   expect_named(rec$origin, c("scheme", "host", "port"))
@@ -146,22 +146,22 @@ test_that("a fetch-side failure records its cause, check and attempts", {
   expect_identical(rec$attempts, endings)
   expect_identical(rec$status, NA_integer_)
   expect_identical(rec$origin$scheme, "http")
-  # A binding whose fetch never handed libcurl a request kept no value.
+  # No connection opened, so no request was sent: no value, as no pin.
   expect_identical(rec$accept_encoding, NA_character_)
 })
 
-# SSRF-odvnbocc: the record reads the Accept-Encoding the fetch kept at
-# dispatch, never the value the session's capabilities would give now. A
-# value ssrfr never sends proves the record copies the binding's state.
+# SSRF-odvnbocc: the record reads the Accept-Encoding the fetch kept when the
+# connection opened, never the value the session's capabilities would give
+# now. A value ssrfr never sends proves the record copies the binding's state.
 test_that("a record's accept_encoding is the value the binding kept", {
   b <- spent_hop()
-  set_state(b, accept_encoding = "kept-at-dispatch")
+  set_state(b, accept_encoding = "kept-on-connect")
   rec <- ssrf_hop_record(b, response_of(200L))
-  expect_identical(rec$accept_encoding, "kept-at-dispatch")
+  expect_identical(rec$accept_encoding, "kept-on-connect")
   local_mocked_bindings(accept_encoding_value = function(capabilities) "now")
   expect_identical(
     ssrf_hop_record(b, response_of(200L))$accept_encoding,
-    "kept-at-dispatch"
+    "kept-on-connect"
   )
 })
 
@@ -184,14 +184,14 @@ test_that("a hop refused or failed at prepare records without a binding", {
       address = "169.254.169.254",
       pin_used = NA_character_,
       attempts = character(),
-      accept_encoding = NA_character_,
       status = NA_integer_,
       redirect = NULL,
       downgrade = NA,
       result = "refusal",
       code = "cloud-metadata",
       cause = NA_character_,
-      check = NA_character_
+      check = NA_character_,
+      accept_encoding = NA_character_
     )
   )
 
@@ -325,8 +325,8 @@ test_that("print and format never show the query, even one a record keeps", {
       "  origin: https://93.184.216.34:443",
       "  pin: 93.184.216.34",
       "  attempts: 93.184.216.34 connected",
-      "  accept-encoding: gzip, deflate",
-      "  downgrade: FALSE"
+      "  downgrade: FALSE",
+      "  accept-encoding: gzip, deflate"
     )
   )
 })

@@ -11,8 +11,9 @@
 # `state` records what fetching it did: fetchability, spent on entry to
 # ssrf_fetch() (§2.5), and the transport-observed facts (status, Location,
 # the pin used, each attempt), with the Accept-Encoding the transport asked
-# libcurl to send (§6.8). A redirect hop (R/redirect.R) is prepared
-# from the previous, spent binding, which stays referenceable (§2.5, §2.6).
+# libcurl to send on the pinned connection (§6.8). A redirect hop
+# (R/redirect.R) is prepared from the previous, spent binding, which stays
+# referenceable (§2.5, §2.6).
 
 # Seconds elapsed since `start`, a value of proc.time()[["elapsed"]].
 elapsed_since <- function(start) {

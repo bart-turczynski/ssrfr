@@ -775,16 +775,12 @@ test_that("a failure on a later hop is recorded with its cause and check", {
   expect_identical(last$pin_used, NA_character_)
   expect_identical(last$attempts, "127.0.0.1 connect-failed")
   expect_identical(last$origin$port, as.integer(dead))
-  # The request was handed to libcurl, so the value is kept, though no
-  # connection opened to send it (§6.8: what ssrfr asked for, not the wire).
-  expect_identical(
-    last$accept_encoding,
-    accept_encoding_value(session_curl_capabilities())
-  )
+  # No connection opened, so no request was sent: no value, as no pin (§6.8).
+  expect_identical(last$accept_encoding, NA_character_)
 })
 
 # SSRF-odvnbocc: a record's accept_encoding is the field the server received,
-# and it is the value kept when the request was handed to libcurl: a record
+# and it is the value kept when the connection opened: a record
 # built after the session's capabilities change still says what was sent.
 test_that("a record's accept_encoding is what the hop sent", {
   skip_if_no_webfakes()

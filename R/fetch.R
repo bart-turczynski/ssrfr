@@ -42,10 +42,11 @@ connected_cause <- function(error) {
 #' call with the same binding is an error of class
 #' `ssrfr_error_spent_binding`, even when the first was interrupted. The
 #' spent binding stays readable: its `state` records the response status,
-#' the `Location` field, the address the connection was pinned to and each
-#' address tried. A recorded status alone does not mean the fetch
-#' succeeded: a size-limit failure and a `"redirect-limit"` refusal record
-#' one too.
+#' the `Location` field, the address the connection was pinned to, the
+#' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
+#' (`accept_encoding`) and each address tried. A recorded status alone does
+#' not mean the fetch succeeded: a size-limit failure and a
+#' `"redirect-limit"` refusal record one too.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be
@@ -260,7 +261,13 @@ guarded_transfer_connected <- function(
   endings,
   remaining
 ) {
-  set_state(binding, pin_used = address)
+  # §6.8: the Accept-Encoding is kept with the pin, once a connection opened
+  # that the request could be sent on; the hop record reads it from here.
+  set_state(
+    binding,
+    pin_used = address,
+    accept_encoding = attempt$accept_encoding
+  )
   # §12 step 13, decided at the status: the binding records the status it
   # observed, and no response, so it is never a `from`.
   if (!is.null(attempt$redirect_limit)) {
@@ -327,14 +334,20 @@ fetch_failure <- function(binding, cause, address, endings, step, ...) {
 # unknown, and `observed_bytes`), `redirect_limit` (the status of a 3xx
 # past the redirect budget, §12 step 13) or `response`; for a pin mismatch,
 # `check` and `callback`. `callback` is every callback that failed, in the
-# order they first did, or NULL when none did.
+# order they first did, or NULL when none did. Every attempt also carries
+# `accept_encoding`, the value its options asked libcurl to send, which
+# guarded_transfer_connected() keeps once the connection opened (§6.8).
 attempt_address <- function(binding, address, remaining, capabilities) {
-  policy <- binding$policy
   opts <- transport_options(binding, address, remaining(), capabilities)
-  # Dispatch (§6.8): the attempt's options go to the transport wrapper next,
-  # so the Accept-Encoding they ask libcurl to send is kept now, whatever the
-  # wrapper or the wire then does with it. The hop record reads it from here.
-  set_state(binding, accept_encoding = opts$accept_encoding)
+  attempt <- attempt_address_transfer(binding, address, remaining, opts)
+  attempt$accept_encoding <- opts$accept_encoding
+  attempt
+}
+
+# The transfer of one attempt with `opts`, and how it ended, as
+# attempt_address() returns it.
+attempt_address_transfer <- function(binding, address, remaining, opts) {
+  policy <- binding$policy
   seen <- attempt_address_seen()
   header_check <- attempt_address_header_check(seen, policy, binding)
   transfer <- read_transfer(

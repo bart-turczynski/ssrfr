@@ -1,9 +1,12 @@
-# The loop helper (ssrfr-v1.md §2.2, §8 item 25): ssrf_fetch_chain() follows
-# a redirect chain for a caller without a loop of its own. It is built only
-# on the public ssrf_prepare_hop() and ssrf_fetch(), calling them exactly as
-# a caller's loop would, and adds no capability they lack (§1.3). Its body
-# reads nothing but those two and base R, not even `followed_statuses`;
-# test-chain.R walks it to hold that line.
+# The loop helper (ssrfr-v1.md §2.2, §8 items 25 and 35): ssrf_fetch_chain()
+# follows a redirect chain for a caller without a loop of its own. It is
+# built only on the public ssrf_prepare_hop(), ssrf_fetch() and, under
+# `records = TRUE`, ssrf_hop_record() (R/record.R), calling them exactly as a
+# caller's loop would, and adds no capability they lack (§1.3). Its body
+# reads nothing but those three and base R, not even `followed_statuses` or
+# abort_ssrfr(); test-chain.R walks it to hold that line. So its own
+# argument checks build their misuse condition with base R, in the shape
+# R/conditions.R gives every other.
 
 #' Follow a redirect chain through the guard
 #'
@@ -25,11 +28,15 @@
 #' `"redirect-limit"`, which ends the chain too; the helper keeps no count
 #' of its own.
 #'
-#' It returns only the last outcome. The bindings of the hops it followed
-#' are not kept, so a caller that must log every hop, as OWASP's "log all
-#' accepted and blocked network flows" asks, runs the per-hop loop shown in
-#' the examples of [ssrf_prepare_hop()] and logs each binding and outcome
-#' itself.
+#' By default it returns only the last outcome. Under `records = TRUE` it
+#' also returns the record of every hop it prepared, as [ssrf_hop_record()]
+#' builds it, so an application can log every hop, as OWASP's "log all
+#' accepted and blocked network flows" asks. The records hold network
+#' facts, every hop's pin, attempts and URL, internal addresses included
+#' where the policy's `allow_ranges` opened them: they are for the
+#' operator, never for an untrusted party. A record's URL omits the query
+#' unless `record_query = "include_sensitive"`; each hop is fetched with
+#' its full URL either way.
 #'
 #' @param url The URL of the chain's first hop, a single absolute URL
 #'   string.
@@ -40,21 +47,34 @@
 #'   under [ssrf_prepare_hop()]; `list()` is a plain `GET`. It has no
 #'   default, as a first hop's plan has none. Later hops inherit it,
 #'   transformed for each redirect.
+#' @param records Whether to return the record of every hop beside the last
+#'   outcome: `FALSE`, the default, or `TRUE`.
+#' @param record_query Whether the records' URLs keep their query, under
+#'   `records = TRUE`: `"omit"`, the default, drops it; `"include_sensitive"`
+#'   keeps it, as [ssrf_hop_record()] describes. A record's `print()` never
+#'   shows a query either way.
 #'
-#' @return What the chain's last call returned, told apart by class: the
-#'   final response, class `ssrfr_response`, as [ssrf_fetch()] describes
-#'   it; the refusal that ended the chain, class `ssrfr_refusal`, such as
-#'   `"redirect-limit"`, `"downgrade"` or an address refusal on any hop; or
-#'   the operational failure that ended it, class `ssrfr_failure`. A
-#'   refusal and a failure name the hop, and the host and address where
-#'   they are known, for the operator; project them with
-#'   [ssrf_public_reason()] before an untrusted party sees them. A misuse,
-#'   such as a request plan that breaks a header rule, is the error
-#'   [ssrf_prepare_hop()] raises.
+#' @return Under the default `records = FALSE`, what the chain's last call
+#'   returned, told apart by class: the final response, class
+#'   `ssrfr_response`, as [ssrf_fetch()] describes it; the refusal that
+#'   ended the chain, class `ssrfr_refusal`, such as `"redirect-limit"`,
+#'   `"downgrade"` or an address refusal on any hop; or the operational
+#'   failure that ended it, class `ssrfr_failure`. A refusal and a failure
+#'   name the hop, and the host and address where they are known, for the
+#'   operator; project them with [ssrf_public_reason()] before an untrusted
+#'   party sees them. A misuse, such as a request plan that breaks a header
+#'   rule, is the error [ssrf_prepare_hop()] raises.
+#'
+#'   Under `records = TRUE`, a list of class `ssrfr_chain_result` with two
+#'   fields: `result`, that same last outcome, and `chain`, the hop records,
+#'   first hop first, one for every hop prepared, each of class
+#'   `ssrfr_hop_record`. Pass on `result` alone, projected with
+#'   [ssrf_public_reason()] where it is a refusal or failure; never the
+#'   chain or the whole list.
 #'
 #' @seealso [ssrf_prepare_hop()] and [ssrf_fetch()], the per-hop primitives
-#'   it is built on, for a caller with its own loop or one that logs every
-#'   hop.
+#'   it is built on, for a caller with its own loop; [ssrf_hop_record()] to
+#'   record each hop of that loop.
 #'
 #' @examples
 #' policy <- ssrf_policy()
@@ -67,6 +87,16 @@
 #' )
 #' refused$code
 #' ssrf_public_reason(refused)
+#'
+#' # The same chain with its record.
+#' traced <- ssrf_fetch_chain(
+#'   "http://169.254.169.254/latest/",
+#'   policy,
+#'   request = list(),
+#'   records = TRUE
+#' )
+#' traced$chain[[1]]$code
+#' traced
 #'
 #' \dontrun{
 #' result <- ssrf_fetch_chain(
@@ -84,11 +114,58 @@
 #' }
 #'
 #' @export
-ssrf_fetch_chain <- function(url, policy, request) {
+ssrf_fetch_chain <- function(
+  url,
+  policy,
+  request,
+  records = FALSE,
+  record_query = c("omit", "include_sensitive")
+) {
+  misuse <- function(message) {
+    stop(errorCondition(
+      message,
+      kind = "invalid_argument",
+      class = c("ssrfr_error_invalid_argument", "ssrfr_error"),
+      call = call("ssrf_fetch_chain")
+    ))
+  }
+  if (!isTRUE(records) && !isFALSE(records)) {
+    misuse("`records` must be TRUE or FALSE.")
+  }
+  choices <- c("omit", "include_sensitive")
+  if (identical(record_query, choices)) {
+    record_query <- choices[[1L]]
+  }
+  if (
+    !is.character(record_query) ||
+      length(record_query) != 1L ||
+      !record_query %in% choices
+  ) {
+    misuse("`record_query` must be \"omit\" or \"include_sensitive\".")
+  }
+  chain <- list()
   result <- ssrf_prepare_hop(url, policy, request = request)
-  while (inherits(result, "ssrfr_binding")) {
+  repeat {
+    if (!inherits(result, "ssrfr_binding")) {
+      # Refused or failed at prepare: the record has no binding (§6.8).
+      if (records) {
+        chain[[length(chain) + 1L]] <- ssrf_hop_record(
+          NULL,
+          result,
+          record_query
+        )
+      }
+      break
+    }
     binding <- result
     result <- ssrf_fetch(binding)
+    if (records) {
+      chain[[length(chain) + 1L]] <- ssrf_hop_record(
+        binding,
+        result,
+        record_query
+      )
+    }
     # §2.3: a followed redirect is a 301, 302, 303, 307 or 308 response with
     # exactly one Location field; anything else ends the chain.
     followed <- inherits(result, "ssrfr_response") &&
@@ -100,5 +177,8 @@ ssrf_fetch_chain <- function(url, policy, request) {
     # §2.6: the Location as the binding recorded it, byte for byte.
     result <- ssrf_prepare_hop(binding$state$location, policy, from = binding)
   }
-  result
+  if (!records) {
+    return(result)
+  }
+  structure(list(result = result, chain = chain), class = "ssrfr_chain_result")
 }

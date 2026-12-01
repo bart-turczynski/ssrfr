@@ -4,7 +4,13 @@
 \alias{ssrf_fetch_chain}
 \title{Follow a redirect chain through the guard}
 \usage{
-ssrf_fetch_chain(url, policy, request)
+ssrf_fetch_chain(
+  url,
+  policy,
+  request,
+  records = FALSE,
+  record_query = c("omit", "include_sensitive")
+)
 }
 \arguments{
 \item{url}{The URL of the chain's first hop, a single absolute URL
@@ -18,18 +24,33 @@ whole chain.}
 under \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}}; \code{list()} is a plain \code{GET}. It has no
 default, as a first hop's plan has none. Later hops inherit it,
 transformed for each redirect.}
+
+\item{records}{Whether to return the record of every hop beside the last
+outcome: \code{FALSE}, the default, or \code{TRUE}.}
+
+\item{record_query}{Whether the records' URLs keep their query, under
+\code{records = TRUE}: \code{"omit"}, the default, drops it; \code{"include_sensitive"}
+keeps it, as \code{\link[=ssrf_hop_record]{ssrf_hop_record()}} describes. A record's \code{print()} never
+shows a query either way.}
 }
 \value{
-What the chain's last call returned, told apart by class: the
-final response, class \code{ssrfr_response}, as \code{\link[=ssrf_fetch]{ssrf_fetch()}} describes
-it; the refusal that ended the chain, class \code{ssrfr_refusal}, such as
-\code{"redirect-limit"}, \code{"downgrade"} or an address refusal on any hop; or
-the operational failure that ended it, class \code{ssrfr_failure}. A
-refusal and a failure name the hop, and the host and address where
-they are known, for the operator; project them with
-\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted party sees them. A misuse,
-such as a request plan that breaks a header rule, is the error
-\code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} raises.
+Under the default \code{records = FALSE}, what the chain's last call
+returned, told apart by class: the final response, class
+\code{ssrfr_response}, as \code{\link[=ssrf_fetch]{ssrf_fetch()}} describes it; the refusal that
+ended the chain, class \code{ssrfr_refusal}, such as \code{"redirect-limit"},
+\code{"downgrade"} or an address refusal on any hop; or the operational
+failure that ended it, class \code{ssrfr_failure}. A refusal and a failure
+name the hop, and the host and address where they are known, for the
+operator; project them with \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted
+party sees them. A misuse, such as a request plan that breaks a header
+rule, is the error \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} raises.
+
+Under \code{records = TRUE}, a list of class \code{ssrfr_chain_result} with two
+fields: \code{result}, that same last outcome, and \code{chain}, the hop records,
+first hop first, one for every hop prepared, each of class
+\code{ssrfr_hop_record}. Pass on \code{result} alone, projected with
+\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} where it is a refusal or failure; never the
+chain or the whole list.
 }
 \description{
 Fetches a URL through the guard and follows its redirects, hop by hop,
@@ -51,11 +72,15 @@ ends the chain and is returned as it is, a \code{304} or a \code{302} without
 \code{"redirect-limit"}, which ends the chain too; the helper keeps no count
 of its own.
 
-It returns only the last outcome. The bindings of the hops it followed
-are not kept, so a caller that must log every hop, as OWASP's "log all
-accepted and blocked network flows" asks, runs the per-hop loop shown in
-the examples of \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} and logs each binding and outcome
-itself.
+By default it returns only the last outcome. Under \code{records = TRUE} it
+also returns the record of every hop it prepared, as \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}
+builds it, so an application can log every hop, as OWASP's "log all
+accepted and blocked network flows" asks. The records hold network
+facts, every hop's pin, attempts and URL, internal addresses included
+where the policy's \code{allow_ranges} opened them: they are for the
+operator, never for an untrusted party. A record's URL omits the query
+unless \code{record_query = "include_sensitive"}; each hop is fetched with
+its full URL either way.
 }
 \examples{
 policy <- ssrf_policy()
@@ -68,6 +93,16 @@ refused <- ssrf_fetch_chain(
 )
 refused$code
 ssrf_public_reason(refused)
+
+# The same chain with its record.
+traced <- ssrf_fetch_chain(
+  "http://169.254.169.254/latest/",
+  policy,
+  request = list(),
+  records = TRUE
+)
+traced$chain[[1]]$code
+traced
 
 \dontrun{
 result <- ssrf_fetch_chain(
@@ -87,6 +122,6 @@ if (inherits(result, "ssrfr_response")) {
 }
 \seealso{
 \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} and \code{\link[=ssrf_fetch]{ssrf_fetch()}}, the per-hop primitives
-it is built on, for a caller with its own loop or one that logs every
-hop.
+it is built on, for a caller with its own loop; \code{\link[=ssrf_hop_record]{ssrf_hop_record()}} to
+record each hop of that loop.
 }

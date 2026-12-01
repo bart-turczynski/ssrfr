@@ -38,7 +38,8 @@ and \code{state}, the facts \code{\link[=ssrf_fetch]{ssrf_fetch()}} records. On 
 \code{redirect} records the previous hop and status, whether the hop
 crossed an origin, the method before and after, whether the body
 was dropped and which fields were (by lowercase name); it is \code{NULL}
-on a first hop.}
+on a first hop. \code{downgrade} is \code{TRUE} only for an \code{https} to \code{http}
+redirect hop that \code{allow_downgrade} admitted, \code{FALSE} otherwise.}
 \item{\code{ssrfr_refusal}}{The policy refuses the hop; \code{code} is a reason
 code from \code{ssrf_vocabulary("reason_codes")}.}
 \item{\code{ssrfr_failure}}{The hop failed on the wire before a connection:
@@ -119,8 +120,9 @@ place in \code{from$request}; a field the redirect dropped is not.
 An \code{https} hop that redirects to \code{http} is refused as \code{"downgrade"},
 unless the policy sets \code{allow_downgrade = TRUE}.
 \code{\link[=ssrf_fetch_chain]{ssrf_fetch_chain()}} runs this loop for a caller without one of its own,
-and returns only the chain's last outcome; a caller that must log every
-hop runs the loop in the examples below instead.
+and returns the chain's last outcome, with a record of every hop under
+\code{records = TRUE}; a caller with its own loop builds the same records with
+\code{\link[=ssrf_hop_record]{ssrf_hop_record()}}.
 
 The chain's budgets are its first hop's: \code{max_redirects} and
 \code{total_timeout} travel through \code{from}, with the time the chain has used,

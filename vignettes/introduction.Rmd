@@ -184,10 +184,14 @@ against the previous hop's URL, and the new URL is checked from the start.
 The request plan is inherited, never restated: a redirect to another origin
 drops the body and every header field the plan did not nominate in `carry`,
 and `Authorization`, `Proxy-Authorization` and `Cookie` never cross. This is
-the loop `ssrf_fetch_chain()` runs. It keeps only the last outcome, so an
-application that must log every hop, as OWASP's "log all accepted and
-blocked network flows" asks, runs the loop itself and logs each hop's
-binding and outcome where the comment marks:
+the loop `ssrf_fetch_chain()` runs. An application that must log every hop,
+as OWASP's "log all accepted and blocked network flows" asks, calls
+`ssrf_fetch_chain(records = TRUE)`, which returns the last outcome as
+`result` and a record of each hop as `chain`, or runs the loop itself and
+records each hop with `ssrf_hop_record()` where the comment marks. A record
+holds network facts, such as the address each hop connected to, so it is for
+the operator only. Its URL omits the query unless `record_query =
+"include_sensitive"`, and its `print()` never shows one:
 
 ```{r, eval = FALSE}
 policy <- ssrf_policy(max_redirects = 5)
@@ -199,7 +203,7 @@ result <- ssrf_prepare_hop(
 while (inherits(result, "ssrfr_binding")) {
   hop <- result
   result <- ssrf_fetch(hop)
-  # Log this hop here: `hop` is its spent binding, `result` its outcome.
+  # Log this hop here: ssrf_hop_record(hop, result) is its record.
   followed <- inherits(result, "ssrfr_response") &&
     result$status %in% c(301, 302, 303, 307, 308) &&
     identical(hop$state$location_count, 1L)

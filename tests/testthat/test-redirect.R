@@ -111,7 +111,7 @@ test_that("outcomes on a redirect hop record the resolved URL", {
     # §2.2: the print withholds the query that the field keeps.
     expect_match(
       shown,
-      paste0("url: ", sub("\\?.*$", "?<query withheld>", out$url)),
+      paste0("url: ", withhold_query(out$url)),
       fixed = TRUE,
       label = label
     )

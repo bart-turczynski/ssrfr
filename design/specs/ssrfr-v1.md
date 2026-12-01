@@ -253,7 +253,7 @@ megabytes, and a printed response ends up in application logs. *Ratified
 No `ssrfr` `print` or `format` method, error, warning, message or diagnostic
 shows a URL's query text. A URL renders with its query replaced by
 `?<query withheld>`, without its fragment, and without userinfo (§2.3); the
-`url` field of a binding, refusal, failure or inspection keeps its full value,
+`url` field of a binding, refusal, failure or inspection keeps its query,
 and fetching always uses the full URL. A query can carry an OAuth `code`, a
 presigned signature or a magic-link token, and printed objects end up in
 application logs. *Ratified 2026-11-19* (§8 item 35), for every rendering
@@ -364,7 +364,8 @@ more force, not less. The same holds for every refusal,
 operational failure and R condition `ssrfr` produces: none quotes userinfo, a
 request-plan header value or body, or the value of an ambient proxy setting it
 neutralized (INV-10), and a URL in one is rendered without userinfo and with
-its query withheld (§2.2).
+its query withheld (§2.2). *Amended 2026-12-01* (was "…rendered without
+userinfo"; `SSRF-cihouhkl`).
 
 This does not reopen §3.1. A request plan is not URL components; the URL remains a
 single string that `ssrfr` parses.

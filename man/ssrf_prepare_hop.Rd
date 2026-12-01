@@ -137,7 +137,7 @@ response is not a followed redirect is an error of class
 hop that failed can be prepared again from the same binding.
 
 The binding is single-use: \code{\link[=ssrf_fetch]{ssrf_fetch()}} spends it on entry. It prints
-without userinfo, header values or the body, its URL's query shown as
+without userinfo, header values or the body, the query of its URL shown as
 \verb{?<query withheld>} (\verb{$url} keeps it). It holds the policy by value, so a
 later change to the policy object does not reach it.
 }

@@ -6,12 +6,16 @@
 # WHY THESE ROWS. The contract this file implements is "every reported
 # advisory has a current, explicit disposition", replacing "the scan reports
 # nothing" (SEOR-fkvlzltx). ssrfr imports `curl` directly, and its hard
-# dependency closure reports six advisories, all against curl 8.1.0, CRAN's
-# current release: four measured 2026-10-18 with live OSS Index credentials,
-# two more dispositioned 2026-10-23. These are the rows below; each says why
-# the advisory does not reach a fetch made through ssrfr. Rows are added only
-# for advisories the audit reports today: rule B fails a row that is not
-# currently reported, so an anticipatory row is stale on arrival.
+# dependency closure reported six advisories against curl 8.1.0: four
+# measured 2026-10-18 with live OSS Index credentials, two more dispositioned
+# 2026-10-23. curl 8.2.0, CRAN's current release, adds CVE-2026-87863
+# (reported by a credentialed audit on 2026-12-02, SEOR-evkkeznp), the
+# seventh. Sonatype does not report it on 8.1.0, so a credentialed audit of a
+# library still on curl 8.1.0 fails rule B on that row. These are the rows
+# below; each says why the advisory does not reach a fetch made through
+# ssrfr. Rows are added only for advisories the audit reports today: rule B
+# fails a row that is not currently reported, so an anticipatory row is stale
+# on arrival.
 #
 # Each row's reason cites its CVE's section in seor's
 # design/oss-index-advisories.md, which holds the libcurl facts shared across
@@ -43,8 +47,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-18924",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-18924.",
       "Beyond R's curl having no push callback, ssrfr's transport pins",
@@ -57,8 +61,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-3783",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-3783.",
       "ssrfr's transport sets netrc = 0 and followlocation = 0",
@@ -71,8 +75,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-86410",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86410.",
       "The flaw is in the curl command-line tool. ssrfr drives libcurl",
@@ -86,8 +90,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87865",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87865.",
       "The SSH key callback cannot be set from R. Independently, ssrfr's",
@@ -100,8 +104,8 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-86414",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86414.",
       "ssrfr can hand libcurl origin credentials: URL userinfo, when a",
@@ -115,14 +119,33 @@ oss_index_allowlist <- list(
   list(
     id = "CVE-2026-87864",
     package = "curl",
-    version_seen = "8.1.0",
-    review = as.Date("2026-12-01"),
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
     reason = paste(
       "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87864.",
       "ssrfr's transport limits protocols and redir_protocols to http,https",
       "(R/transport.R), so libcurl never opens the IMAP transfer an APPEND",
       "needs; it sets neither upload nor crlf, and no caller can set another",
       "curl option. Re-check R/transport.R before renewing this row."
+    )
+  ),
+  list(
+    id = "CVE-2026-87863",
+    package = "curl",
+    version_seen = "8.2.0",
+    review = as.Date("2027-03-01"),
+    reason = paste(
+      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87863.",
+      "The flaw needs an HSTS cache file (CURLOPT_HSTS), which libcurl",
+      "never writes by default. ssrfr reaches curl only through its own",
+      "import (rurl, raddr and pslr do not import curl). Its transport sets",
+      "no hsts or hsts_ctrl and lists both among the options it never sets",
+      "(R/transport.R); dep_curl_transfer() (R/dependencies.R) adds only",
+      "verbose, debugfunction, noprogress and xferinfofunction; a caller's",
+      "request plan holds only method, headers, body and carry",
+      "(check_request(), R/request.R), so no caller can set a curl option;",
+      "R curl 8.2.0 sets none either (curl's handle.c sets none). Re-check",
+      "those files for hsts/hsts_ctrl before renewing this row."
     )
   )
 )

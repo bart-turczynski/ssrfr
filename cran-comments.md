@@ -24,11 +24,14 @@ package on CRAN imports ssrfr.
 
 0 errors | 0 warnings | 1 note
 
-Measured with `R CMD check --as-cran` on a tarball built from a clean export
-of the submitted commit, with the remote incoming checks on against
-https://cloud.r-project.org and every dependency at the version CRAN serves.
+The note is the incoming-feasibility one, with one item: the `BugReports`
+suggestion, explained below.
 
-The note is the incoming-feasibility one, with one item:
+## BugReports
+
+`BugReports:` is `https://gitlab.com/bart-turczynski/ssrfr/-/work_items`. The
+incoming check suggests an `/issues` path instead ("which should likely
+be ..."):
 
 ```
 The BugReports field in DESCRIPTION has
@@ -41,12 +44,13 @@ instead.
 On gitlab.com, `/-/issues` answers 404 to a client that does not ask for
 HTML, `tools::check_url_db()` included, while `/-/work_items` answers 200. On
 2026-10-23 Uwe Ligges called this NOTE a bug in the check for GitLab and
-invited the `/-/work_items` form on the pslr 1.2.2 submission. ssrfr 1.0.0 was
-accepted with it.
+invited the `/-/work_items` form on the pslr 1.2.2 submission
+([seor ADR 0011](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0011-bugreports-names-work-items.md)).
+ssrfr 1.0.0 was accepted with it.
 
 ## Test environments
 
-* local: macOS 26.7.1 (aarch64-apple-darwin), R 4.6.1, `R CMD check --as-cran`
+* local: macOS 26.7.1 (aarch64-apple-darwin), R 4.6.2, `R CMD check --as-cran`
   with remote incoming checks
 * Docker: Linux (aarch64-unknown-linux-gnu), R 4.6.1
 

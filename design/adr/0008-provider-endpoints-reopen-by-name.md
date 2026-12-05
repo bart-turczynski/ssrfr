@@ -45,8 +45,9 @@ opt-in must not reopen metadata, is kept and extended to exact entries.
 ## Consequences
 
 `ssrfr` 1.1.0 changes behavior for a policy with an exact entry for an
-endpoint, which now errors. 1.0.0, still in CRAN's incoming queue, carries
-the old rule; no user depends on it yet.
+endpoint, which now errors. 1.0.0, then still in CRAN's incoming queue,
+carries the old rule; no user depended on it yet. (2026-12-05: CRAN published
+1.0.0 on 2026-11-23 with the old rule, and the change ships in 1.1.0.)
 `robotstxtr` and `sitemapr` can pass their allow ranges through unchanged once
 they require this release. The gate set and the reason codes are unchanged.
 

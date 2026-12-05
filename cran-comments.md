@@ -56,5 +56,5 @@ ssrfr 1.0.0 was accepted with it.
 
 ## Downstream dependencies
 
-None on CRAN. The test suites of `robotstxtr` and `sitemapr`, which will
-import 1.1.0, pass against it.
+None on CRAN. `robotstxtr` 0.3.1, on CRAN, does not import ssrfr; its next
+release will.

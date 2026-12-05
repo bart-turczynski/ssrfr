@@ -12,7 +12,7 @@ abstract: >-
   and every resolved address is classified before the connection is pinned to
   a validated address, so a hostname cannot be rebound between check and
   connect. Refusals carry stable reason codes.
-version: 1.0.0
+version: 1.1.0
 date-released: "2026-11-23"
 doi: 10.5281/zenodo.24539098
 authors:

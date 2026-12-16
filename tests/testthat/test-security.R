@@ -45,8 +45,8 @@
 #
 # So that job now sets OSSINDEX_AUDIT_REQUIRED=true, and under that flag every
 # precondition below becomes a hard failure with a message naming what is
-# missing. The flag is set in `.gitlab-ci.yml` and nowhere else, so no other
-# context changes behavior.
+# missing. The flag is set by fleet-ci's `security-audit` job template (included
+# from `.gitlab-ci.yml`) and nowhere else, so no other context changes behavior.
 #
 # NOTE ON THE LOCAL GATE. `.fleet-ci.yml`'s `exclude_tests` drops this file
 # from the T1 gate, whose test run fails on any skipped test
@@ -82,7 +82,7 @@ test_that("hard dependencies report only allow-listed OSS Index advisories", {
         "are absent, so Sonatype Guide would reject every request with HTTP ",
         "401 and this job would report success having audited nothing. Add ",
         "both as CI/CD variables (project Settings > CI/CD > Variables); the ",
-        "commands are in the `security-audit` job in .gitlab-ci.yml."
+        "commands are in fleet-ci's `security-audit` job template."
       )
     }
     # Deliberately no skip_if_offline() on this path: a network the job cannot

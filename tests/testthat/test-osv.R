@@ -10,8 +10,9 @@
 # returns zero rows when that version is unaffected, so a non-empty result is
 # a genuine advisory against the installed version. It is a network test, so
 # it skips on CRAN, offline, or when rosv is not installed. The `osv-audit`
-# CI job runs it on the weekly dependency-audit schedule; scripts/verify.R's
-# test stage leaves it out, and a plain `R CMD check --as-cran` skips it.
+# CI job runs it on the weekly dependency-audit schedule; `.fleet-ci.yml`'s
+# `exclude_tests` leaves it out of the T1 gate, and a plain
+# `R CMD check --as-cran` skips it.
 #
 # The closure starts from this package's own DESCRIPTION (Depends and
 # Imports), read through system.file(), which pkgload points at the source

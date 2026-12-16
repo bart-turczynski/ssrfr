@@ -144,11 +144,6 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
   caught a web edit, a Renovate MR and a `--no-verify` push. Those runs are
   gone; only the local gate and the pre-push hooks run them, and T2's
   `citation-version` runs `check-citation.py` alone.
-- **`test-security.R`'s offline allow-list tests are out of T1.**
-  `exclude_tests` drops the whole file from the gate's check, so its two
-  offline tests (the allow-list is well formed, the validator rejects
-  non-decisions) run only in `security-audit` (T2, T3). Moving them to a
-  file of their own needs a `tests/` change, a follow-up.
 - **`t2-ascran`, `x-floor` and `t2-locale` apply no NOTE list.** The
   former `verify` failed on any R CMD check NOTE outside its
   `allowed_notes`, on every push. `.fleet-ci.yml`'s `allowed_notes` keeps

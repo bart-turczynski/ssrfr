@@ -869,8 +869,8 @@ differently and MUST be separately testable.
 
 | Gate | Dimension | Source | Refuses when | Tier (§5.0) |
 |---|---|---|---|---|
-| 1a. Outer reachability | address | `raddr` fact | `addr_global_reachability(addr)` is `FALSE` | 4 |
-| 1b. Indeterminate reachability | address | `raddr` fact | the outer address, or any row of `addr_embeddings(addr)`, is `NA` | 1 |
+| 1a. Outer reachability | address | `raddr` fact | outer category is `multicast` or `addr_global_reachability(addr)` is `FALSE` | 4 |
+| 1b. Indeterminate reachability | address | `raddr` fact | reachability is `NA` for a non-multicast outer address or for any embedding | 1 |
 | 1c. Embedded reachability | address | `raddr` fact | any row of `addr_embeddings(addr)` is `FALSE` | 1 |
 | 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table | 4, reopened only by `allow_provider_endpoints` (§5.0) |
 | 3. Range rules | address | caller policy | matches `deny_ranges` | 2 |
@@ -898,11 +898,11 @@ address under a prefix the caller asserts, but v1 exposes no policy field for it
 `ssrfr`'s embedding guarantee is limited to recognized prefixes and MUST be
 documented that way.
 
-**Multicast is not a separate gate.** `raddr` already returns `FALSE` for
-`ff0e::1`, `ff02::1` and `224.0.0.1` **[verified]** (evidence script, block 3), so
-gate 1a refuses it. The former claim that gate 1 missed global-scope multicast
-was wrong. `multicast` remains a reason code (§6.5), and the ratified rule that
-`allow_ranges` overrides multicast (§5.0) is unaffected: it is a tier-4 refusal.
+**Multicast (gate 1a).** The outer `multicast` category determines the
+tier-4 refusal independently of global reachability. For `224.0.0.1` and
+`ff02::1`, `raddr` 0.1.2 reports `FALSE` and development commit `3a93124`
+reports `NA` **[verified]** (SSRF-cfsgypug). Both yield the reason
+`multicast` by default. A caller deny wins over an explicit allow (§5.0).
 
 **Gate 2 covers endpoints no registry can see.** Azure's WireServer
 `168.63.129.16` is a public address, so no IANA predicate refuses it. Endpoints
@@ -981,7 +981,7 @@ dimension.
 
 | Tier | Address dimension | Hostname dimension |
 |---|---|---|
-| **1. Non-overridable** | reachability `NA` (§5.1); reachability `FALSE` derived from an embedded address (§5.2) | — |
+| **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2) | — |
 | **2. Caller deny** | `deny_ranges` | `deny_hosts` |
 | **3. Caller allow** | `allow_ranges` — overrides tier 4 for the matched addresses only | `allow_hosts` — overrides tier 4 for the matched name only |
 | **4. Built-in** | `addr_global_reachability()` is `FALSE`; multicast | the built-in metadata hostname list |
@@ -1018,7 +1018,7 @@ This section is the only statement of precedence. §5.3 and INV-14 refer to it.
   add a rule with no threat behind it and would push an operator with a genuine
   multicast target toward the off switch, which is strictly worse. This is a MUST
   for conforming v1 implementations, not implementation discretion.
-- **Neither allow rule overrides `NA`.** §5.1.
+- **Neither allow rule overrides gate 1b.** §5.1.
 - **`allow_ranges` does not override a refusal derived from an embedded
   address.** `raddr` grades an embedding by the address it extracts, and §5.2
   forbids `ssrfr` from extracting it again, so an allow range can only ever match
@@ -1150,12 +1150,16 @@ at all" (Equinix Metal, IBM VPC). That is wrong for IBM and moot for the sunset 
 justification that holds is in §5, gate 5. The precedence consequence above does
 not depend on it.
 
-### 5.1 `NA` refuses, whatever it means upstream **[ratified]**
+### 5.1 Indeterminate reachability **[ratified]**
 
-`ssrfr` MUST refuse on `NA` regardless of `raddr`'s intent for that value
-(INV-11). There is no path from "we could not determine this" to "proceed."
+`ssrfr` MUST refuse reachability `NA` at tier 1 regardless of its upstream
+meaning, with one exception ratified in SSRF-cfsgypug. When `raddr` positively
+classifies the outer address as `multicast`, gate 1a MUST apply to that outer
+address instead (§5.0). The raw reachability fact remains unchanged. This
+exception never applies to an embedding, a failed reading or a missing
+category (INV-11).
 
-**No allow rule overrides this** (§5.0, tier 1). An allow rule is a statement about
+**No allow rule overrides gate 1b** (§5.0, tier 1). An allow rule is a statement about
 a *known* range or name; it is not a license to permit input the classifier could
 not decode. Reading it as one would reinstate exactly the malformed-literal
 fail-open that ADR 0001 §3 closed.

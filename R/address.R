@@ -174,12 +174,17 @@ address_gates_refuse <- function(read, code, gate, tier) {
   list(finding = finding, facts = read$facts)
 }
 
-# Tier 1 (§5.0): reachability NA, or FALSE or a provider endpoint derived
-# from an embedded address. No rule of the policy reaches it. A refusal, or
-# NULL when tier 1 does not refuse.
+# §5.1: multicast is a determinate outer refusal even when raddr reports
+# NA. Preserve the raw reading in facts and grade embeddings separately.
+outer_reachability <- function(read) {
+  if (read$category == "multicast") FALSE else read$reach
+}
+
+# Tier 1 (§5.0) refuses indeterminate reachability, an unreachable embedding
+# or an embedded provider endpoint. Return NULL when tier 1 passes.
 address_gates_tier1 <- function(read) {
   embeddings <- read$embeddings
-  if (is.na(read$reach) || anyNA(embeddings$reachability)) {
+  if (is.na(outer_reachability(read)) || anyNA(embeddings$reachability)) {
     code <- fact_code(embeddings, read$category, read$endpoints)
     return(address_gates_refuse(read, code, "1b", 1L))
   }
@@ -238,7 +243,7 @@ address_gates_tiers34 <- function(read, policy, obs = NULL) {
   }
 
   # Tier 4: the built-ins, gate 1a.
-  if (allowed || read$reach) {
+  if (allowed || outer_reachability(read)) {
     observe(obs, read$facts$admission <- if (allowed) "range" else "reachable")
     return(list(finding = NULL, facts = read$facts))
   }

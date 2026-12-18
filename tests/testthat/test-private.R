@@ -115,6 +115,15 @@ test_that("known cuts, empty evidence and late deadlines are distinct", {
   expect_false(x$capture$headers$capped)
 })
 
+test_that("a reported status cannot complete an unterminated block", {
+  buffer <- charToRaw("HTTP/1.1 200 OK\r\nX: value\r\n")
+  x <- paired_capture(buffer = buffer, chunks = list())
+  expect_equal(x$diagnostic$value$detail$check, "header")
+  expect_identical(x$capture$headers$bytes, buffer)
+  expect_equal(x$capture$headers$extent, "incomplete")
+  expect_equal(x$capture$failure_prefix$extent, "incomplete")
+})
+
 test_that("opt-ins are independent and no platform reports are qualified", {
   for (options in list(
     list(),
@@ -249,6 +258,27 @@ test_that("both full ceilings bound a many-chunk failure", {
   expect_equal(prefix$extent, "incomplete")
 })
 
+test_that("small private copies allocate independently of source size", {
+  # Materialize both sources before profiling the copy alone. Even a single
+  # hidden concatenation would allocate 2 MiB for the many-chunk source.
+  sources <- list(list(raw(2097152)), rep(list(raw(256)), 8192L))
+  path <- withr::local_tempfile()
+  profile <- capabilities("profmem")
+  for (chunks in sources) {
+    if (profile) {
+      utils::Rprofmem(path, threshold = 65536)
+    }
+    part <- tryCatch(
+      private_copy(chunks, 2097152, 1024, "incomplete"),
+      finally = if (profile) utils::Rprofmem(NULL)
+    )
+    expect_identical(part$bytes, raw(1024))
+    if (profile) {
+      expect_length(grep("^[0-9]", readLines(path)), 0L)
+    }
+  }
+})
+
 test_that("unused defaults and plausible reports are never copied", {
   info <- curl::handle_data(curl::new_handle())
   for (token in list(NULL, "GET", "POST", structure("HEAD", x = "secret"))) {
@@ -360,6 +390,29 @@ test_that("a progress-only header stop cancels before any delivery", {
   expect_equal(x$capture$headers$extent, "incomplete")
   expect_true(x$capture$headers$capped)
   expect_identical(x$capture$failure_prefix$bytes, raw())
+})
+
+test_that("a failed cut keeps only deliveries accepted before the cut", {
+  make_callback <- attempt_address_on_body
+  for (field in c("body", "truncated")) {
+    local({
+      local_mocked_bindings(attempt_address_on_body = function(seen, ...) {
+        accept <- make_callback(seen, ...)
+        function(x, received) {
+          if (!seen$bytes) {
+            return(accept(x, received))
+          }
+          # Interrupt the real callback just before or after storing the cut.
+          lockBinding(field, seen)
+          tryCatch(accept(x, received), error = function(e) FALSE)
+        }
+      })
+      x <- paired_capture(mode = "callback")
+      expect_equal(x$diagnostic$value$detail$check, "callback-error")
+      expect_identical(x$capture$failure_prefix$bytes, charToRaw("ab"))
+      expect_equal(x$capture$failure_prefix$source_bytes, 2)
+    })
+  }
 })
 
 test_that("a failed append cannot inflate source_bytes beyond accepted data", {

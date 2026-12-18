@@ -420,19 +420,22 @@ attempt_address_transfer <- function(
     return(unconnected)
   }
   if (!is.null(private)) {
-    private_headers(private, policy, transfer, seen)
+    private_headers(private, policy, transfer)
   }
   result <- attempt_address_recorded(seen, transfer, binding)
   if (is.null(result)) {
     result <- attempt_address_completed(seen, transfer, policy, binding)
   }
-  if (!is.null(private) && !is.null(result$cause)) {
-    private_prefix(
-      private,
-      policy,
-      seen$body,
-      private_accepted_size(seen, transfer)
-    )
+  if (!is.null(private)) {
+    private_extent(private, transfer, seen)
+    if (!is.null(result$cause)) {
+      private_prefix(
+        private,
+        policy,
+        seen$body,
+        private_accepted_size(seen, transfer)
+      )
+    }
   }
   result
 }
@@ -539,6 +542,8 @@ attempt_address_on_body <- function(
     # the part of that delivery up to the limit, cut at a byte;
     # attempt_address_recorded() decides once libcurl's status is known.
     if (seen$bytes + length(x) > policy$max_response_size) {
+      # Preserve the accepted boundary even if staging the cut fails.
+      seen$before_cut <- seen$bytes
       seen$observed_bytes <- seen$bytes + length(x)
       if (isTRUE(policy$truncate_body) && is_success(final_status_line(seen))) {
         keep <- policy$max_response_size - seen$bytes

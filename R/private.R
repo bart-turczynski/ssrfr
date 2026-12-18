@@ -156,8 +156,24 @@ private_read <- function(expr) {
   tryCatch(force(expr), error = lost, warning = lost, message = lost)
 }
 
-private_headers <- function(private, policy, transfer, seen) {
+private_headers <- function(private, policy, transfer) {
+  if (private$header_bytes > 0) {
+    private$headers <- private_read({
+      buffer <- transfer[["headers"]]
+      if (is.raw(buffer) && !is.object(buffer)) {
+        cap <- min(private$header_bytes, policy$max_header_bytes)
+        private_copy(list(buffer), length(buffer), cap, "unknown")
+      }
+    })
+  }
+}
+
+# Copy before parsing, then reuse the guard's final measurement. A status
+# alone does not establish that the last header block ended.
+private_extent <- function(private, transfer, seen) {
   private$extent <- private_read({
+    blocks <- seen$segments$blocks
+    last <- length(blocks$status)
     if (
       transfer$aborted ||
         length(transfer$failed) ||
@@ -165,18 +181,23 @@ private_headers <- function(private, policy, transfer, seen) {
         !is.null(seen$abort)
     ) {
       "incomplete"
-    } else if (transfer$status >= 200) {
-      "complete"
+    } else if (
+      transfer$status >= 200 &&
+        last &&
+        identical(seen$segmented, transfer$headers) &&
+        blocks$status[[last]] >= 200L
+    ) {
+      if (blocks$complete[[last]]) "complete" else "incomplete"
     } else {
       "unknown"
     }
   })
-  if (private$header_bytes > 0) {
+  if (!is.null(private$headers)) {
     private$headers <- private_read({
-      buffer <- transfer[["headers"]]
-      if (is.raw(buffer) && !is.object(buffer)) {
-        cap <- min(private$header_bytes, policy$max_header_bytes)
-        private_copy(list(buffer), length(buffer), cap, private$extent)
+      if (!is.null(private$extent)) {
+        headers <- private$headers
+        headers$extent <- private$extent
+        headers
       }
     })
   }
@@ -186,6 +207,9 @@ private_headers <- function(private, policy, transfer, seen) {
 # A data callback can fail between advancing the counter and storing a
 # delivery. In that case measure the actual chunks, even beyond the cap.
 private_accepted_size <- function(seen, transfer) {
+  if (!is.null(seen$before_cut)) {
+    return(seen$before_cut)
+  }
   size <- seen$bytes
   if ("data" %in% transfer$failed) {
     size <- 0
@@ -195,13 +219,6 @@ private_accepted_size <- function(seen, transfer) {
       }
       size <- size + length(chunk)
     }
-    if (!is.null(seen$observed_bytes) && !seen$truncated) {
-      # The callback may have stopped while recording a provisional cut.
-      return(NULL)
-    }
-  }
-  if (seen$truncated) {
-    size <- size - length(seen$body[[length(seen$body)]])
   }
   size
 }

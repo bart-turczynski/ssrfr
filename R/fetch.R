@@ -163,7 +163,7 @@ ssrf_fetch <- function(binding) {
   fetch_entry(binding, NULL)
 }
 
-fetch_entry <- function(binding, obs) {
+fetch_entry <- function(binding, obs, private = NULL) {
   if (!inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
@@ -190,7 +190,7 @@ fetch_entry <- function(binding, obs) {
   )
   # A 3xx past the chain's redirect budget comes back as the redirect-limit
   # refusal (§12 step 13), decided in the attempt at its status line.
-  result <- guarded_transfer(binding, started, obs)
+  result <- guarded_transfer(binding, started, obs, private)
   set_state(
     binding,
     outcome = if (inherits(result, "ssrfr_response")) {
@@ -205,7 +205,7 @@ fetch_entry <- function(binding, obs) {
 }
 
 # Steps 9-13 over the validated addresses, in resolver order.
-guarded_transfer <- function(binding, started, obs = NULL) {
+guarded_transfer <- function(binding, started, obs = NULL, private = NULL) {
   budget <- binding$budget$total_timeout - binding$budget$elapsed
   remaining <- function() budget - elapsed_since(started)
   capabilities <- session_curl_capabilities()
@@ -216,7 +216,14 @@ guarded_transfer <- function(binding, started, obs = NULL) {
     return(total_timeout_failure(binding, NA_character_, endings, step = 10L))
   }
   for (address in binding$validated) {
-    attempt <- attempt_address(binding, address, remaining, capabilities, obs)
+    attempt <- attempt_address(
+      binding,
+      address,
+      remaining,
+      capabilities,
+      obs,
+      private
+    )
     observe(obs, finish_attempt(obs, length(endings) + 1L, attempt))
     endings <- c(endings, paste(address, attempt$ending))
     set_state(binding, attempts = endings)
@@ -237,13 +244,27 @@ guarded_transfer <- function(binding, started, obs = NULL) {
       }
       next
     }
-    return(guarded_transfer_connected(
+    result <- guarded_transfer_connected(
       binding,
       attempt,
       address,
       endings,
       remaining
-    ))
+    )
+    if (!is.null(private)) {
+      private$attempt <- length(endings)
+      # Only the last deadline check can turn a validated response into
+      # a failure. Its body includes any now-confirmed 2xx slice.
+      if (!is.null(attempt$response) && inherits(result, "ssrfr_failure")) {
+        private_prefix(
+          private,
+          binding$policy,
+          list(attempt$response$body),
+          length(attempt$response$body)
+        )
+      }
+    }
+    return(result)
   }
   timed_out <- all(endsWith(endings, " connect-timeout"))
   fetch_failure(
@@ -347,10 +368,18 @@ attempt_address <- function(
   address,
   remaining,
   capabilities,
-  obs = NULL
+  obs = NULL,
+  private = NULL
 ) {
   opts <- transport_options(binding, address, remaining(), capabilities)
-  attempt <- attempt_address_transfer(binding, address, remaining, opts, obs)
+  attempt <- attempt_address_transfer(
+    binding,
+    address,
+    remaining,
+    opts,
+    obs,
+    private
+  )
   attempt$accept_encoding <- opts$accept_encoding
   attempt
 }
@@ -362,7 +391,8 @@ attempt_address_transfer <- function(
   address,
   remaining,
   opts,
-  obs = NULL
+  obs = NULL,
+  private = NULL
 ) {
   policy <- binding$policy
   seen <- attempt_address_seen()
@@ -389,11 +419,25 @@ attempt_address_transfer <- function(
   if (!is.null(unconnected)) {
     return(unconnected)
   }
-  recorded <- attempt_address_recorded(seen, transfer, binding)
-  if (!is.null(recorded)) {
-    return(recorded)
+  if (!is.null(private)) {
+    private_headers(private, policy, transfer)
   }
-  attempt_address_completed(seen, transfer, policy, binding)
+  result <- attempt_address_recorded(seen, transfer, binding)
+  if (is.null(result)) {
+    result <- attempt_address_completed(seen, transfer, policy, binding)
+  }
+  if (!is.null(private)) {
+    private_extent(private, transfer, seen)
+    if (!is.null(result$cause)) {
+      private_prefix(
+        private,
+        policy,
+        seen$body,
+        private_accepted_size(seen, transfer)
+      )
+    }
+  }
+  result
 }
 
 # What the callbacks of one attempt record, before any has run.
@@ -498,6 +542,8 @@ attempt_address_on_body <- function(
     # the part of that delivery up to the limit, cut at a byte;
     # attempt_address_recorded() decides once libcurl's status is known.
     if (seen$bytes + length(x) > policy$max_response_size) {
+      # Preserve the accepted boundary even if staging the cut fails.
+      seen$before_cut <- seen$bytes
       seen$observed_bytes <- seen$bytes + length(x)
       if (isTRUE(policy$truncate_body) && is_success(final_status_line(seen))) {
         keep <- policy$max_response_size - seen$bytes

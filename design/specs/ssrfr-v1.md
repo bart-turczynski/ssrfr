@@ -310,6 +310,10 @@ attempts and intermediate URLs; and no change to the helper, which leaves
 its callers without the chain. *Proposed 2026-11-17, ratified 2026-11-19*
 (§8 item 35, `SSRF-lejbcwtz`).
 
+**Private response capture [ratified].** A trusted operator may instead
+spend one binding with `ssrf_fetch_private()` and extract one component
+with `ssrf_extract_sensitive()` (§6.10). *Amended 2026-12-18.*
+
 ### 2.3 What a binding contains, and what enters at `prepare`
 
 **Security identity** — what was authorized:
@@ -1345,6 +1349,12 @@ least 500 KiB; `robotstxtr` needs that first part rather than a refusal.
 *Amended 2026-11-05* (was: every body over the limit fails whole;
 maintainer decision of 2026-11-05, `SSRF-pnzhhlve`).
 
+A size-limit failure still returns no body. Only the separate private
+fetch of §6.10 may retain an explicitly requested copy of a previously
+accepted prefix beside that failure. Its storage is additional to the
+guard's delivery limit. It cannot change which bytes the guard accepts.
+*Amended 2026-12-18.*
+
 `max_url_length` defaults to 8000 octets per hop, RFC 9110 §4.1's
 minimum-support recommendation; no standard sets a maximum. It counts the UTF-8
 octets of the URL string `ssrf_prepare_hop()` receives, before either parser
@@ -1884,6 +1894,220 @@ reachability including embeddings and deny precedence (13–14).
 
 ---
 
+### 6.10 Private evidence from one guarded fetch **[ratified]**
+
+Ratified 2026-12-18 (SSRF-wfrlbgaj, SSRF-jnfjvntj). The result holds
+the §6.9 pair in `diagnostic` and the separate evidence in `capture`.
+
+An operator investigating a failed fetch may need the bytes the guard
+already had when it stopped. A count cannot recover them. Collect only
+what the operator selects for this hop, from the original guarded attempt.
+
+#### One owner and one attempt
+
+- A separate `ssrf_fetch_private(binding, header_bytes = 0,
+  failure_bytes = 0, reports = FALSE)` spends the binding once through
+  the same fetch core as §6.9. Only a trusted operator selects these
+  options. Each byte budget enables only its own sensitive component.
+  Zero disables it. Reports alone never enable content capture.
+- Require one finite whole number per budget, from zero through 65536 bytes for headers
+  and 1048576 bytes for the decoded prefix, and a single nonmissing logical for
+  reports. Reject invalid options before starting the fetch with
+  `ssrfr_error_invalid_argument`, without quoting values. These ceilings
+  bound the extra copy independently of raisable policy limits.
+- Return the unchanged §6.9 pair and a separate private capture in one
+  operator-only result. Keep the pair independently serializable. Neither
+  member of the pair can reach the capture. The unchanged §6.9 observations
+  supply the attempt counts and timings. Never attach capture state to a
+  binding, ordinary outcome, diagnostic, hop record or chain. No shared
+  collector, caller callback, file, live handle or automatic logging.
+- Select only the attempt that passed the existing pin check and reached
+  `guarded_transfer_connected()`. Associate it by original one-based attempt
+  ordinal, even beyond §6.9's row limit. Discard provisional data between
+  attempts. Never substitute an earlier attempt or carry options to a
+  redirect. No attempt, exhausted failover or a deadline before connection
+  yields no selected attempt. On `pin-mismatch`, including missing transfer,
+  missing or malformed evidence and trace failure, discard **all** capture
+  data, including lengths and reports. Expose only a fixed withheld marker
+  alongside the unchanged pair. Never release provisional data on an error.
+
+#### Two independent byte budgets (SSRF-wfrlbgaj)
+
+**Headers.** Take the first bytes of the final raw `info$headers` buffer
+already obtained by `dep_curl_transfer()` in [R/dependencies.R](../../R/dependencies.R).
+Limit the copy to the smaller of `header_bytes` and `max_header_bytes`.
+On a response, refusal or failure, preserve whatever is present in buffer
+order, including informational blocks, duplicates, case, spacing, binary
+octets, partial lines and trailers. Copy before any text conversion or
+normalization. Do not join progress snapshots, reconstruct missing lines
+or promise wire fidelity. For instance, libcurl may reject a second
+`Location` before buffering it.
+
+Only the existing guard measures and parses the full original buffer
+([R/transport.R](../../R/transport.R), [R/fetch.R](../../R/fetch.R)).
+Trailer bytes still count against both header limits as applicable.
+Neither a trailer nor an interim block can supply a redirect, change the
+status or repair an invalid final block. A capture cap can split a line.
+It never limits the guard's input.
+
+**Decoded prefix.** On an operational failure only, take up to the smaller
+of `failure_bytes` and `max_response_size` from the start of the decoded
+chunks already accepted by `attempt_address_on_body()`. Preserve byte order
+without decoding text. A chunk rejected by the header check, deadline,
+callback failure or size check contributes nothing. In particular, exclude
+the entire crossing delivery on an oversize failure, even when space remains.
+If a provisional 2xx cut loses status agreement or fails response validation,
+exclude that provisional slice too. When acceptance cannot be established,
+withhold the uncertain bytes. Never bridge a gap.
+
+A returned response already owns its body, including a confirmed §5.3 cut.
+Do not duplicate it. A `redirect-limit` refusal gets no body prefix. If the
+last deadline check turns an otherwise valid response into a failure, use
+only the accepted prefix under the same cap. No prefix makes a failure
+fetchable, followable or safe to parse as a complete representation.
+
+**What the operator can tell.** For each component distinguish
+source extent from capture loss. Use fixed fields with package-defined
+names and plain scalars. Keep the bytes as an attribute-free raw vector.
+
+| Field | Meaning |
+|---|---|
+| `state` | `disabled`, `not-applicable`, `unavailable` or `available`. Only available has bytes and measured lengths. A known empty source gives `raw(0)` and zero lengths. Missing evidence never supplies a zero. |
+| `source_bytes` | Bytes in the available final header buffer or the proven accepted decoded prefix, before the private cap. Excludes any unconfirmed slice. |
+| `kept_bytes` | Length of the returned raw vector, the smaller of the source length and effective cap. |
+| `capped` | True exactly when the private copy omits source bytes. Equality with the cap alone does not establish loss. |
+| `extent` | `complete` only with evidence of normal completion for that component. Use `incomplete` on a known cut or stop and `unknown` when completion cannot be established. A final header terminator alone cannot establish that all trailers arrived. |
+
+Outside the whole-capture withholding rule, a zero budget gives `disabled`.
+An enabled component with no eligible attempt or outcome gives
+`not-applicable`. For an eligible component, a missing or unreadable
+source or failed copy gives `unavailable`. Only `available` carries
+`capped` and `extent`.
+
+An incomplete source may also be capped. A zero-length accepted prefix
+after a rejected first delivery says nothing about an empty server body.
+Read decoded bytes observed at callback entry and retained by the guard
+from the matching §6.9 row. The exact, lower-bound or unavailable
+qualification applies to the observed count. The retained count can include
+a provisional slice that private extraction must exclude. Neither count
+measures transfer bytes or private storage.
+
+**Allocation and failure.** At most 1114112 bytes of extra payload per call,
+plus fixed metadata. Check lengths before copying. Fill bounded storage
+directly from the existing buffer and accepted chunks. Never concatenate
+the whole body for capture, retain a larger backing object, accumulate
+per-chunk metadata or hold a copy per address. Keep temporary allocations
+bounded by the selected caps as well. This bound excludes the ordinary
+transfer, §6.9 pair and any history the operator separately keeps.
+
+Isolate capture operations from guard operations. On a recoverable capture
+fault, including a warning promoted to an error, discard the affected
+component and mark it unavailable without emitting condition text. Never
+swallow guard errors. Those still propagate without a result. Preserve
+callback returns, cancellation, limit precedence, elapsed accounting and
+all deadline checks. Extra work costs time and can affect a wall-clock
+race. No extra reads, lookups, requests, retries or budget extensions.
+
+#### Reported method and HTTP version (SSRF-jnfjvntj)
+
+With `reports = TRUE`, consider only `method` and `http_version` from the
+selected attempt's **existing final** `curl::handle_data()` reading. Keep
+each independently as a package constant or unavailable. Without a selected
+attempt there is no report. A pin match alone cannot establish that a
+request went out or that an HTTP response arrived.
+
+The [local probe](../evidence/2026-09-24-test-harness-probes.R) lists both
+names even on a fresh handle. That establishes field presence only. This
+contract qualifies **no build** for either report. Before admitting a value,
+require recorded source evidence and reproducible offline fixtures for the
+R curl and libcurl versions, platform, request form and termination path.
+Verify the field's type, mapping, when it becomes meaningful, and how
+unused, failed and canceled handles differ from completed transfers.
+Unverified combinations stay unavailable, including on a successful fetch.
+
+| Private field | Evidence required in addition to build verification |
+|---|---|
+| `reported_method` | Evidence that the handle reports the effective method for this actual request. Initially allow only exact `GET`, `HEAD` and `POST` reports. Exercise method overrides and redirected POST separately. The binding holds the plan. Never fill from it or treat a default GET as evidence. |
+| `reported_http_version` | Evidence that the handle reports the HTTP version used for this response. Require an agreed final response status and a verified mapping to `HTTP/1.0` or `HTTP/1.1`. Never derive the report from a status line, TLS metadata or the option value. |
+
+These are output filters only. Reject missing, ambiguous, malformed,
+attributed, unknown or default-only readings without echoing them.
+Keep planned settings separate. [R/transport.R](../../R/transport.R)
+requests HTTP/1.1. That setting and a reported HTTP/1.1 reveal nothing
+about server HTTP/2 support. No negotiation change or capability probe.
+
+**Transfer counters deferred.** Expose no upload, download or wire totals.
+The existing `attempt_address_progress()` arguments have no established
+contract here for units, direction, framing, compression, resets, missing
+or final samples, cancellation or completion. Do not sample them for this
+feature. No substitution from Content-Length, buffer sizes or decoded
+counts. Never report an unknown transfer count as zero or a lower bound.
+
+#### Extraction and disclosure
+
+Only a deliberate operator action through
+`ssrf_extract_sensitive(result, component)` returns one selected component
+invisibly, with its metadata. Require an exact component name from
+`headers`, `failure_prefix`, `reported_method` and `reported_http_version`.
+No bulk export. Package print, format and structure methods for the wrapper,
+capture and extracted component show fixed labels only. No raw bytes, URL, query, header value or
+reported token in those renderings, warnings, errors, messages or logs.
+Never collect request headers, compressed debug bytes, trace buffers,
+condition text, proxy settings or TLS secrets.
+
+Response bytes can contain cookies, query secrets, echoed credentials,
+control sequences and arbitrary binary data. Extraction provides no access
+control. Generic inspection or serialization of the private
+wrapper can reveal everything. Keep it and any extracted data in restricted
+operator storage with explicit retention and deletion limits. Keep them out
+of logs, public archives and untrusted output. Across a trust boundary use
+only §6.4's `ssrf_public_reason()` for any negative outcome.
+
+#### Required offline acceptance cases
+
+Use paired synthetic inputs and fixed clocks with capture off, each option
+alone and all together. Compare lookup and request counts, target, options,
+callback decisions, cancellations, attempts, elapsed budget, binding state,
+outcome, §6.9 observations and public projection against the corresponding
+existing calls. Verify single use even on a thrown guard error.
+
+For decoded deliveries of 2 then 5 bytes, set `max_response_size = 4`,
+`truncate_body = TRUE`, a private budget of at least 4 and enough redirect
+budget. Assume matching statuses and valid headers.
+
+| Status | Observed (§6.9) | Guard retained | Ordinary outcome | Private failure prefix |
+|---|---|---|---|---|
+| 200 | 7 (lower bound) | 4 | Truncated response, first 4 bytes | Not applicable |
+| 302 | 7 (lower bound) | 2 | `response-too-large`, no follow | First 2 bytes |
+| 404 | 7 (lower bound) | 2 | `response-too-large` | First 2 bytes |
+
+The measured delivery sum is exactly 7 in each case. It is a lower bound
+on the full decoded size. Repeat with a one-byte private budget, expecting
+one capped byte on each failure and unchanged guard counts. With truncation
+off, the 200 follows the same failure rule. Also test a provisional 2xx
+whose reported status disagrees.
+
+- Preserve a 103 followed by duplicate mixed-case fields with non-UTF-8
+  values and trailers. Check a trailer `Location`, malformed or conflicting
+  final `Location`, a header stop, a redirect refusal and a cut mid-field.
+  Compare against the actual buffer supplied by the fixture.
+- Exercise empty and missing buffers, first-delivery rejection, timeout
+  before and after acceptance, callback abort, late deadline, pin mismatch
+  with plausible bytes, failed trace, no transfer and failover to attempt
+  65. Check no stale bytes, ordinal drift or cross-hop retention.
+- Check zero, exact cap, one beyond, invalid budgets and large inputs in
+  many chunks. Measure extra allocation separately from the guard's own
+  buffers. Inject errors and warnings under `options(warn = 2)`. Plant
+  secrets in bytes, attributes and errors. Check renderings and conditions,
+  and compare serialized bindings, ordinary results and diagnostics for
+  added data. Verify deliberate extraction byte for byte.
+- Compare unused handles, successful requests, connection and TLS failures,
+  timeout, abort, compressed and chunked responses, missing fields and
+  misleading defaults. Check each report independently against fixture
+  facts. Document unsupported platforms and confirm counters stay absent.
+
+---
+
 ## 7. Conformance **[ratified]**
 
 Conformance is declared by publishing results against the corpus, not by code
@@ -2218,6 +2442,10 @@ From 2026-09-30 they are also logged here:
 - **2026-12-18** (`SSRF-spredjia`). The maintainer ratified §6.9.
   The two diagnostic variants return observations beside the ordinary
   result. Public projections and §6.8 records are unchanged.
+- **2026-12-18** (`SSRF-wfrlbgaj`, `SSRF-jnfjvntj`). The maintainer
+  ratified §6.10 and the corresponding amendments to §§2.2 and 5.3.
+  The original proposal (SHA-256 prefix `1424d10b`) now has higher
+  private byte ceilings. §§6.1–6.9 remain unchanged.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

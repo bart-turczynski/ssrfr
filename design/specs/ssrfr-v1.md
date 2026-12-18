@@ -1769,8 +1769,9 @@ observations (inventory at d51c053).
 **Preparation.** Preserve only readings already made, including on early
 returns before a binding exists. From R/parse.R retain rurl verdict flags,
 known input and wire diagnostic tokens, IP flag, each parser's safe host
-reading and the agreement check result. Withhold ambiguous or unsafe host
-text (including possible userinfo), retaining disagreement even then.
+reading and the agreement check result. Withhold both host readings unless
+agreement is established and both are safe to retain. Preserve disagreement,
+indeterminate agreement and checks never reached as distinct states.
 Record literal gate facts without a lookup. For names, measure elapsed
 seconds around the existing lookup in R/resolve.R, including errors.
 Keep the absolute DNS question, resolver result category (including error,
@@ -1778,8 +1779,10 @@ empty and unreadable), and answer positions in returned order across both
 families, including duplicates. Preserve readable addresses, family,
 reachability, category, embedding kinds and carried address facts as read,
 and each evaluated gate decision and reason where available, before the
-whole-set verdict discards rejected answers. Mark malformed slots and
-unevaluated checks explicitly. Never complete missing facts by parsing,
+whole-set verdict discards rejected answers. Keep the readability result per slot.
+Distinguish unreadable text (`FALSE`), a failed reading (`NULL`) and a
+check never reached, even when one bad slot prevents classification of all.
+Withhold unverified address text. Never complete missing facts by parsing,
 classifying or resolving again. No TTL or CNAME inference.
 
 **Fetch.** Index rows by actual attempt ordinal in R/fetch.R, including
@@ -1792,7 +1795,13 @@ a later budget failure. No row for an address skipped on deadline.
 Count decoded bytes retained separately from bytes observed through the
 last delivery (including the chunk crossing the cap). Mark the latter
 exact only on known completion, otherwise a lower bound when measured.
-Missing is distinct from a measured zero.
+Missing is distinct from a measured zero. Count each nonempty decoded
+delivery at body callback entry, even when the first header check or a
+deadline rejects it before the guard counts bytes. Use a separate counter.
+Contain observation errors and warnings, including warnings promoted to
+errors, inside the callback around only the observation operation. A failed
+counter makes that measurement unavailable. No diagnostic condition may
+reach the transport's callback failure handler or change a stop decision.
 
 Read only redirect, namelookup, connect, pretransfer, starttransfer and
 total seconds from the existing final handle data in R/dependencies.R,
@@ -1804,7 +1813,18 @@ for every group and missing metric.
 
 **Bounds and failure.** Per call allow at most 64 answer or attempt rows,
 eight embedded readings per address, 32 diagnostic tokens and 255 bytes
-per string. Use fixed scalar fields without nested dependency objects.
+per string. On overflow keep the first 64 rows unless the decisive row
+lies later, in which case keep the first 63 and that row. For DNS use the
+first unreadable slot on an unparseable set, otherwise the first answer
+that refused the set, if any. For fetch use the last actual attempt,
+including on exhaustion or timeout. Preserve original one-based ordinals
+and report the omitted row count. Never accumulate an unbounded trace
+before selecting rows.
+
+Build observations from attribute-free scalar values in fixed fields
+with package-defined names. Never carry input names, classes, other
+attributes or nested dependency objects into them. Map known tokens to
+package constants and mark unknown tokens unavailable.
 Check lengths before copying, omit oversized or invalid text whole and
 keep a completeness flag and omitted counts where known. Continue all
 guard work past these limits. These bound retained observations, excluding
@@ -1832,7 +1852,21 @@ truncation. Compare lookup and request counts, targets, options, endings,
 state, results and projections. Check missing phases, no-attempt paths,
 overflow, injected capture faults, isolated interleaved loops, non-UTF-8
 input and secret sentinels in printing, conditions and serialized ordinary
-results (including bindings, checking for added data). Run the local gate.
+results (including bindings, checking for added data).
+
+- Make answer 65 the sole refusal and, separately, the first unreadable
+  slot. Make attempt 65 succeed after 64 failures. Expect rows 1–63 and
+  65, one omission and identical guard decisions in each paired test.
+- Reject the first delivery on headers and separately on timeout. Check
+  observed versus retained counts. Inject a counter error and a warning
+  under `options(warn = 2)` on otherwise successful and aborted transfers.
+  Assert unchanged callback returns, attempt endings and outcomes.
+- Put secret sentinels in names, classes, custom attributes and unknown
+  tokens. Check serialized observations for leaks. Verify withheld hosts
+  on disagreement and indeterminate agreement, and distinct readability
+  states in one mixed set.
+
+Run the local gate.
 
 Review against §13 covers unchanged parser authority and refusal on
 ambiguity (1–2), decoded classification and wholesale validation (3–4),

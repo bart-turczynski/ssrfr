@@ -365,7 +365,8 @@ dep_curl_transfer_result <- function(outcome, info) {
       dep_curl_multiple_location(outcome$fail),
     status = info$status_code,
     headers = info$headers,
-    connect = unname(info$times[["connect"]])
+    connect = unname(info$times[["connect"]]),
+    times = info$times
   )
 }
 

@@ -66,8 +66,8 @@ new_finding <- function(
 # Classifies one address (canonical text) and applies gates 1-3. Returns a
 # list: `finding`, NULL when no gate refuses, and `facts`, what raddr
 # reported (NULL when raddr failed).
-address_gates <- function(text, policy) {
-  read <- address_gates_read(text)
+address_gates <- function(text, policy, obs = NULL) {
+  read <- address_gates_read(text, obs)
   if (is.null(read)) {
     return(address_gates_malformed(text))
   }
@@ -75,7 +75,7 @@ address_gates <- function(text, policy) {
   if (!is.null(refused)) {
     return(refused)
   }
-  address_gates_policy(read, policy)
+  address_gates_policy(read, policy, obs)
 }
 
 # address_gates()'s `malformed-address` result: gate 1b, tier 1, with the
@@ -97,8 +97,9 @@ address_gates_malformed <- function(text, facts = NULL) {
 # `reach`, `category`, `embeddings`, its own provider `endpoint` (NA when
 # none), the `embedded` provider endpoints, all `endpoints` together, and
 # the `facts` address_gates() returns. NULL when any raddr reading fails.
-address_gates_read <- function(text) {
+address_gates_read <- function(text, obs = NULL) {
   addr <- read_address(text)
+  observe(obs, obs$literal_read <- if (is.null(addr)) NA else TRUE)
   if (is.null(addr)) {
     return(NULL)
   }
@@ -194,12 +195,12 @@ address_gates_tier1 <- function(read) {
 
 # Tiers 2-4 (§5.0) on an address tier 1 passed: the caller's deny ranges,
 # then its allow ranges against the built-ins. A refusal, or the admission.
-address_gates_policy <- function(read, policy) {
+address_gates_policy <- function(read, policy, obs = NULL) {
   refused <- address_gates_tier2(read, policy)
   if (!is.null(refused)) {
     return(refused)
   }
-  address_gates_tiers34(read, policy)
+  address_gates_tiers34(read, policy, obs)
 }
 
 # Tier 2: a caller deny range. A refusal, or NULL when no deny range holds
@@ -217,13 +218,14 @@ address_gates_tier2 <- function(read, policy) {
 
 # Tiers 3 and 4 on an address no deny range holds: a refusal, or the
 # admission.
-address_gates_tiers34 <- function(read, policy) {
+address_gates_tiers34 <- function(read, policy, obs = NULL) {
   endpoint <- read$endpoint
 
   # A provider endpoint (gate 2): only allow_provider_endpoints reopens it at
   # tier 3, never an allow range.
   if (!is.na(endpoint)) {
     if (endpoint %in% policy$allow_provider_endpoints) {
+      observe(obs, read$facts$admission <- "provider")
       return(list(finding = NULL, facts = read$facts))
     }
     return(address_gates_refuse(read, "cloud-metadata", "2", 4L))
@@ -237,6 +239,7 @@ address_gates_tiers34 <- function(read, policy) {
 
   # Tier 4: the built-ins, gate 1a.
   if (allowed || read$reach) {
+    observe(obs, read$facts$admission <- if (allowed) "range" else "reachable")
     return(list(finding = NULL, facts = read$facts))
   }
   code <- fact_code(read$embeddings, read$category, read$endpoints)

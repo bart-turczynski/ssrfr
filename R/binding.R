@@ -221,6 +221,10 @@ now <- function() {
 #'
 #' @export
 ssrf_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
+  prepare_entry(url, policy, request, from, NULL)
+}
+
+prepare_entry <- function(url, policy, request, from, obs) {
   started <- now()
   bad <- function(message) {
     abort_ssrfr("invalid_argument", message, fn = "ssrf_prepare_hop")
@@ -242,7 +246,7 @@ ssrf_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   }
   if (is.null(from)) {
     plan <- check_request(request, policy)
-    return(prepare_hop(enc2utf8(url), policy, plan, started))
+    return(prepare_hop(enc2utf8(url), policy, plan, started, obs = obs))
   }
   check_from(from, policy)
   # §2.6: a redirect goes where the server pointed. `url` is the Location
@@ -266,7 +270,7 @@ ssrf_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
   location <- enc2utf8(from$state$location)
   # §2.3: the inherited plan is never re-supplied; prepare_hop() transforms
   # it for the redirect and checks what the new hop sends.
-  prepare_hop(location, policy, from$request, started, from = from)
+  prepare_hop(location, policy, from$request, started, from = from, obs = obs)
 }
 
 # Steps 1-8 for a hop: a first hop, whose request plan is valid, or, with
@@ -274,7 +278,7 @@ ssrf_prepare_hop <- function(url, policy, request = NULL, from = NULL) {
 # (§3.2) and whose plan is `from`'s, transformed for the previous response
 # (§2.3) once the new origin is known. Returns a refusal, a failure or a
 # binding.
-prepare_hop <- function(url, policy, plan, started, from = NULL) {
+prepare_hop <- function(url, policy, plan, started, from = NULL, obs = NULL) {
   hop_index <- if (is.null(from)) 1L else from$hop + 1L
   # §2.5: the time the chain consumed before this call counts against
   # total_timeout.
@@ -283,7 +287,8 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
     url,
     policy,
     base = from$url,
-    base_scheme = from$origin$scheme
+    base_scheme = from$origin$scheme,
+    obs = obs
   )
   # An outcome records the URL the hop resolved to (§3.2): on a redirect hop,
   # not a Location that may be relative, which would display as withheld.
@@ -296,15 +301,15 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
     redirect <- inherited$redirect
   }
   if (is.null(hop$finding)) {
-    hop$finding <- host_policy(hop, policy)
+    hop$finding <- host_policy(hop, policy, obs)
   }
   validated <- character()
   if (is.null(hop$finding) && hop$host_kind %in% c("ipv4", "ipv6")) {
-    literal <- prepare_hop_literal(hop, policy)
+    literal <- prepare_hop_literal(hop, policy, obs)
     hop$finding <- literal$finding
     validated <- literal$validated
   } else if (is.null(hop$finding)) {
-    resolution <- resolve_hop(hop, policy)
+    resolution <- resolve_hop(hop, policy, obs)
     hop$finding <- resolution$finding
     validated <- resolution$validated
   }
@@ -373,8 +378,8 @@ prepare_hop_redirect <- function(hop, plan, policy, from) {
 # Step 8 for an address literal: gates 1-3 on the address, then its
 # canonical text, the pin target (r-binding.md §2.6). Returns a list:
 # `finding`, carrying the hop's host, or NULL, and `validated`.
-prepare_hop_literal <- function(hop, policy) {
-  gates <- address_gates(hop$address, policy)
+prepare_hop_literal <- function(hop, policy, obs = NULL) {
+  gates <- address_gates(hop$address, policy, obs)
   finding <- gates$finding
   validated <- character()
   if (is.null(finding)) {
@@ -393,6 +398,10 @@ prepare_hop_literal <- function(hop, policy) {
   if (!is.null(finding)) {
     finding$host <- hop$host
   }
+  observe(obs, {
+    gates$finding <- finding
+    obs$literal <- address_row(obs, 1L, hop$address, obs$literal_read, gates)
+  })
   list(finding = finding, validated = validated)
 }
 

@@ -288,7 +288,8 @@ test_that("the transfer wrapper keeps libcurl's Location refusal as a flag", {
         "multiple_location",
         "status",
         "headers",
-        "connect"
+        "connect",
+        "times"
       )
     )
     # Nothing of libcurl's message but the flag leaves the wrapper.

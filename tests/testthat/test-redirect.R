@@ -69,9 +69,9 @@ test_that("a redirect hop parses its own URL, not the previous one again", {
   parsed <- new.env(parent = emptyenv())
   parsed$urls <- character()
   boundary <- parse_boundary
-  local_mocked_bindings(parse_boundary = function(url) {
+  local_mocked_bindings(parse_boundary = function(url, obs = NULL) {
     parsed$urls <- c(parsed$urls, url)
-    boundary(url)
+    boundary(url, obs)
   })
   b2 <- ssrf_prepare_hop(b1$state$location, policy, from = b1)
   expect_s3_class(b2, "ssrfr_binding")

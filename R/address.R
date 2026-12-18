@@ -180,9 +180,8 @@ outer_reachability <- function(read) {
   if (read$category == "multicast") FALSE else read$reach
 }
 
-# Tier 1 (§5.0): indeterminate reachability, or FALSE or a provider endpoint derived
-# from an embedded address. No rule of the policy reaches it. A refusal, or
-# NULL when tier 1 does not refuse.
+# Tier 1 (§5.0) refuses indeterminate reachability, an unreachable embedding
+# or an embedded provider endpoint. Return NULL when tier 1 passes.
 address_gates_tier1 <- function(read) {
   embeddings <- read$embeddings
   if (is.na(outer_reachability(read)) || anyNA(embeddings$reachability)) {

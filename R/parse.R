@@ -57,7 +57,13 @@ default_ports <- c(http = 80L, https = 443L)
 #   name      for a name, its matching form (§5.0)
 #   address   for an address literal, its text without brackets
 # Fields the hop did not reach are NULL.
-parse_hop <- function(url, policy, base = NULL, base_scheme = NULL) {
+parse_hop <- function(
+  url,
+  policy,
+  base = NULL,
+  base_scheme = NULL,
+  obs = NULL
+) {
   hop <- list(received = url, finding = NULL)
 
   # Step 1: the length limit and reference resolution.
@@ -69,7 +75,7 @@ parse_hop <- function(url, policy, base = NULL, base_scheme = NULL) {
   hop$url <- start$url
 
   # Steps 1-2: both parsers, and their agreement.
-  parsed <- parse_boundary(start$url)
+  parsed <- parse_boundary(start$url, obs)
   if (!is.null(parsed$finding)) {
     hop$finding <- parsed$finding
     return(hop)
@@ -145,12 +151,13 @@ parse_hop_policy <- function(hop, policy, base_scheme) {
 # Returns a list: `finding` (a `parse` or `scheme` finding, or NULL) and, when
 # it is NULL, `wire`, `scheme`, `host`, `port`, `userinfo`, `host_kind`,
 # `name` and `address` as parse_hop() describes them.
-parse_boundary <- function(url) {
-  refused <- parse_boundary_verdicts(url)
+parse_boundary <- function(url, obs = NULL) {
+  refused <- parse_boundary_verdicts(url, obs)
   if (!is.null(refused)) {
     return(refused)
   }
   ours <- read_rurl_parse(url)
+  observe(obs, obs$is_ip <- plain_flag(ours$is_ip))
   wire <- read_serialization(url)
   if (is.null(ours) || is.null(wire)) {
     return(parse_boundary_refuse("parse", "syntax"))
@@ -159,7 +166,7 @@ parse_boundary <- function(url) {
   # other `#` is percent-encoded; a host rurl left holding one (RURL-crsrkcoh)
   # is cut short here and then fails the agreement check below.
   wire <- sub("#.*$", "", wire, useBytes = TRUE)
-  refused <- parse_boundary_wire(wire)
+  refused <- parse_boundary_wire(wire, obs)
   if (!is.null(refused)) {
     return(refused)
   }
@@ -168,6 +175,19 @@ parse_boundary <- function(url) {
     return(parse_boundary_refuse("parse", "transport-parse"))
   }
   refused <- parse_boundary_agreement(ours, theirs)
+  observe(obs, {
+    obs$agreement <- if (is.null(refused)) {
+      "agree"
+    } else if (refused$code == "parse") {
+      "disagree"
+    } else {
+      "indeterminate"
+    }
+    if (is.null(refused)) {
+      hosts <- c(obs_text(obs, ours$host), obs_text(obs, theirs$host))
+      if (!anyNA(hosts)) obs$hosts <- hosts
+    }
+  })
   if (!is.null(refused)) {
     return(refused)
   }
@@ -177,11 +197,12 @@ parse_boundary <- function(url) {
 # The checks on the serialization `wire` before libcurl sees it (§5.0, §4.1):
 # a parse_boundary() refusal when its diagnostics cannot be read, a label is
 # empty or it is not printable ASCII; NULL when it may be handed to libcurl.
-parse_boundary_wire <- function(wire) {
+parse_boundary_wire <- function(wire, obs = NULL) {
   # §5.0: UTS #46 mapping deletes ignored code points, so a label holding only
   # those is empty in the serialization alone (`evil.example.­.` becomes
   # `evil.example..`). The wire's diagnostics are read as well as the input's.
   wire_diagnostics <- read_diagnostics(wire)
+  observe(obs, obs$wire <- diagnostic_tokens(obs, wire_diagnostics))
   if (is.null(wire_diagnostics)) {
     return(parse_boundary_refuse("parse", "diagnostics"))
   }
@@ -227,8 +248,16 @@ parse_boundary_refuse <- function(code, check) {
 # refusal when layer 1 fails, layer 2 does not admit, the diagnostics cannot
 # be read, or a label is a false A-label or empty; NULL when the URL passes
 # them.
-parse_boundary_verdicts <- function(url) {
+parse_boundary_verdicts <- function(url, obs = NULL) {
   verdicts <- read_verdicts(url)
+  observe(obs, {
+    obs$syntax <- obs_token(obs, verdicts$layer1, c("pass", "fail"))
+    obs$policy <- obs_token(
+      obs,
+      verdicts$layer2,
+      c("admitted", "admitted-ftp", "rejected", "blocked")
+    )
+  })
   if (is.null(verdicts) || verdicts$layer1 != "pass") {
     return(parse_boundary_refuse("parse", "syntax"))
   }
@@ -239,6 +268,7 @@ parse_boundary_verdicts <- function(url) {
   # A-label, and its input spelling must not stand in for one. rurl's
   # diagnostic is the signal; ssrfr decodes no label itself (§4).
   diagnostics <- read_diagnostics(url)
+  observe(obs, obs$input <- diagnostic_tokens(obs, diagnostics))
   if (is.null(diagnostics)) {
     return(parse_boundary_refuse("parse", "diagnostics"))
   }

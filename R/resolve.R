@@ -47,7 +47,7 @@ new_cause_finding <- function(cause, step, host = NA_character_, ...) {
 #              refusal in resolver order, which refuses the whole set (INV-4)
 #   validated  the answers every gate passed, which alone a connection may
 #              use: every answer when `finding` is NULL, character() otherwise
-resolve_hop <- function(hop, policy) {
+resolve_hop <- function(hop, policy, obs = NULL) {
   out <- list(
     query = absolute_query(hop$host),
     answers = NULL,
@@ -62,11 +62,15 @@ resolve_hop <- function(hop, policy) {
       host = hop$host,
       check = check
     )
+    observe(obs, observe_dns(obs, out, readable))
     out
   }
 
   # Step 7: one resolver call, every answer kept.
+  readable <- NULL
+  observe(obs, obs$start <- proc.time()[[3L]])
   answers <- read_answers(out$query)
+  observe(obs, obs$seconds <- proc.time()[[3L]] - obs$start)
   if (is.null(answers)) {
     return(fail("resolver-error"))
   }
@@ -82,16 +86,18 @@ resolve_hop <- function(hop, policy) {
   # Step 8: gates 1-3 on every answer, each with its embeddings. An answer
   # raddr fails on refuses as `malformed-address` inside address_gates().
   out$addresses <- lapply(answers, function(text) {
-    gates <- address_gates(text, policy)
+    gates <- address_gates(text, policy, obs)
     list(address = text, finding = gates$finding, facts = gates$facts)
   })
   for (record in out$addresses) {
     if (!is.null(record$finding)) {
       out$finding <- record$finding
       out$finding$host <- hop$host
+      observe(obs, observe_dns(obs, out, readable))
       return(out)
     }
   }
+  observe(obs, observe_dns(obs, out, readable))
   out$validated <- answers
   out
 }

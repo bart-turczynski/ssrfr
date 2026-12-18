@@ -218,6 +218,9 @@ discouraged. This is the same design move as `connect_to = "HOST::IP:"`
 
 ### 2.2 Shape
 
+*Amended 2026-12-18* (SSRF-spredjia). §6.9 defines optional private
+diagnostic variants of the two primitives below.
+
 ```
 L0 / L1 inspection            → facts, no security verdict
 ssrf_prepare_hop(url, policy, request = NULL, from = NULL)
@@ -1732,14 +1735,14 @@ which leaves a blocked flow's log without the address refused. *Proposed
 omitted to omitted by default and kept on request (§8 item 35,
 `SSRF-lejbcwtz`).
 
-### 6.9 Private observations for one hop **[proposed]**
+### 6.9 Private observations for one hop **[ratified]**
 
-Draft for maintainer decision, 2026-12-18 (SSRF-spredjia). This would add
+Ratified 2026-12-18 (SSRF-spredjia). This adds
 two opt-in entry points to §2.2. It grants no new permission to fetch.
 
 **Ownership.** In an application's own loop, use
 `ssrf_prepare_hop_diagnostic(url, policy, request = NULL, from = NULL)`
-and, only for a binding, `ssrf_fetch_diagnostic(binding)`. Names are tentative.
+and, only for a binding, `ssrf_fetch_diagnostic(binding)`.
 Each runs the same core once and returns a private pair. Its `value` is the
 ordinary result, including a refusal or failure. Its `observations` describe
 only that call. Pass only the binding value to fetch or as the next
@@ -2208,6 +2211,9 @@ From 2026-09-30 they are also logged here:
   it last, as `accept-encoding`, the one header value a record prints, a
   constant `ssrfr` chose. `r-binding.md` §5 and §7 point to it. No reason
   code, cause or misuse class changes.
+- **2026-12-18** (`SSRF-spredjia`). The maintainer ratified §6.9.
+  The two diagnostic variants return observations beside the ordinary
+  result. Public projections and §6.8 records are unchanged.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

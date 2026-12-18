@@ -160,6 +160,10 @@ connected_cause <- function(error) {
 #'
 #' @export
 ssrf_fetch <- function(binding) {
+  fetch_entry(binding, NULL)
+}
+
+fetch_entry <- function(binding, obs) {
   if (!inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
@@ -186,7 +190,7 @@ ssrf_fetch <- function(binding) {
   )
   # A 3xx past the chain's redirect budget comes back as the redirect-limit
   # refusal (§12 step 13), decided in the attempt at its status line.
-  result <- guarded_transfer(binding, started)
+  result <- guarded_transfer(binding, started, obs)
   set_state(
     binding,
     outcome = if (inherits(result, "ssrfr_response")) {
@@ -201,7 +205,7 @@ ssrf_fetch <- function(binding) {
 }
 
 # Steps 9-13 over the validated addresses, in resolver order.
-guarded_transfer <- function(binding, started) {
+guarded_transfer <- function(binding, started, obs = NULL) {
   budget <- binding$budget$total_timeout - binding$budget$elapsed
   remaining <- function() budget - elapsed_since(started)
   capabilities <- session_curl_capabilities()
@@ -212,7 +216,8 @@ guarded_transfer <- function(binding, started) {
     return(total_timeout_failure(binding, NA_character_, endings, step = 10L))
   }
   for (address in binding$validated) {
-    attempt <- attempt_address(binding, address, remaining, capabilities)
+    attempt <- attempt_address(binding, address, remaining, capabilities, obs)
+    observe(obs, finish_attempt(obs, length(endings) + 1L, attempt))
     endings <- c(endings, paste(address, attempt$ending))
     set_state(binding, attempts = endings)
     if (attempt$ending == "pin-mismatch") {
@@ -337,25 +342,42 @@ fetch_failure <- function(binding, cause, address, endings, step, ...) {
 # order they first did, or NULL when none did. Every attempt also carries
 # `accept_encoding`, the value its options asked libcurl to send, which
 # guarded_transfer_connected() keeps once the connection opened (§6.8).
-attempt_address <- function(binding, address, remaining, capabilities) {
+attempt_address <- function(
+  binding,
+  address,
+  remaining,
+  capabilities,
+  obs = NULL
+) {
   opts <- transport_options(binding, address, remaining(), capabilities)
-  attempt <- attempt_address_transfer(binding, address, remaining, opts)
+  attempt <- attempt_address_transfer(binding, address, remaining, opts, obs)
   attempt$accept_encoding <- opts$accept_encoding
   attempt
 }
 
 # The transfer of one attempt with `opts`, and how it ended, as
 # attempt_address() returns it.
-attempt_address_transfer <- function(binding, address, remaining, opts) {
+attempt_address_transfer <- function(
+  binding,
+  address,
+  remaining,
+  opts,
+  obs = NULL
+) {
   policy <- binding$policy
   seen <- attempt_address_seen()
   header_check <- attempt_address_header_check(seen, policy, binding)
+  observe(obs, {
+    obs$delivery <- 0
+    obs$current <- NULL
+  })
   transfer <- read_transfer(
     opts,
-    attempt_address_on_body(seen, policy, remaining, header_check),
+    attempt_address_on_body(seen, policy, remaining, header_check, obs),
     attempt_address_debug(seen),
     attempt_address_progress(seen, header_check)
   )
+  observe(obs, obs$current <- attempt_metrics(obs, opts, seen, transfer))
   if (is.null(transfer)) {
     return(list(ending = "pin-mismatch", check = "no-transfer"))
   }
@@ -444,10 +466,21 @@ attempt_address_debug <- function(seen) {
 # past the redirect budget, ends the transfer there, before any body byte is
 # counted (§6.6, §12 step 13). `received` is the transport wrapper's header
 # buffer reader.
-attempt_address_on_body <- function(seen, policy, remaining, header_check) {
+attempt_address_on_body <- function(
+  seen,
+  policy,
+  remaining,
+  header_check,
+  obs = NULL
+) {
   function(x, received) {
     if (!length(x)) {
       return(TRUE)
+    }
+    if (!is.null(obs)) {
+      previous <- obs$delivery
+      obs$delivery <- NA_real_
+      observe(obs, obs$delivery <- delivery_total(previous, x))
     }
     seen$body_since_progress <- TRUE
     if (!seen$body_started) {

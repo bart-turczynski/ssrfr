@@ -1732,6 +1732,115 @@ which leaves a blocked flow's log without the address refused. *Proposed
 omitted to omitted by default and kept on request (§8 item 35,
 `SSRF-lejbcwtz`).
 
+### 6.9 Private observations for one hop **[proposed]**
+
+Draft for maintainer decision, 2026-12-18 (SSRF-spredjia). This would add
+two opt-in entry points to §2.2. It grants no new permission to fetch.
+
+**Ownership.** In an application's own loop, use
+`ssrf_prepare_hop_diagnostic(url, policy, request = NULL, from = NULL)`
+and, only for a binding, `ssrf_fetch_diagnostic(binding)`. Names are tentative.
+Each runs the same core once and returns a private pair. Its `value` is the
+ordinary result, including a refusal or failure. Its `observations` describe
+only that call. Pass only the binding value to fetch or as the next
+`from`. Fetch consumes it exactly as before. Either call can be used alone.
+Pair observations by hop in that loop and keep only the calls needed.
+No chain helper change, shared collector, user callback or trace reference
+on any ordinary value, even inside binding state. A collector there would
+travel with serialized bindings. No new response capture.
+
+**Existing evidence.** Read the following in place, without copying it into
+observations (inventory at d51c053).
+
+- The binding (§2.5) gives hop, URL, origin, ordered validated set, first
+  pin, request plan, policy, budget, TLS, redirect and downgrade. State
+  gives lifecycle flags, elapsed time, status, Location and count, outcome,
+  actual pin used, encoding and ordered address/ending strings. An attempted
+  address alone does not establish a connection.
+- Operator outcomes give hop, host, address, redacted URL, code or cause
+  and step-specific detail such as check, callback, limit or observed bytes.
+  Responses give status, headers and decoded body with §5.3 truncation
+  metadata when enabled.
+- §6.8 already joins hop, URL under its query rule, origin, address, pin
+  used, attempts, status, redirect, downgrade, result, code, cause, check
+  and encoding, with missing fields for preparation outcomes. It remains
+  the standard operator record.
+
+**Preparation.** Preserve only readings already made, including on early
+returns before a binding exists. From R/parse.R retain rurl verdict flags,
+known input and wire diagnostic tokens, IP flag, each parser's safe host
+reading and the agreement check result. Withhold ambiguous or unsafe host
+text (including possible userinfo), retaining disagreement even then.
+Record literal gate facts without a lookup. For names, measure elapsed
+seconds around the existing lookup in R/resolve.R, including errors.
+Keep the absolute DNS question, resolver result category (including error,
+empty and unreadable), and answer positions in returned order across both
+families, including duplicates. Preserve readable addresses, family,
+reachability, category, embedding kinds and carried address facts as read,
+and each evaluated gate decision and reason where available, before the
+whole-set verdict discards rejected answers. Mark malformed slots and
+unevaluated checks explicitly. Never complete missing facts by parsing,
+classifying or resolving again. No TTL or CNAME inference.
+
+**Fetch.** Index rows by actual attempt ordinal in R/fetch.R, including
+unsuccessful attempts and callback stops. Never split the state strings to
+recover facts. Record the validated index, applied connect and total
+timeouts in milliseconds, protocol restriction mode, pin check result,
+stop stage, callback, check, limit and normalized failure category where
+known. Keep attempt endings distinct from the final hop outcome, including
+a later budget failure. No row for an address skipped on deadline.
+Count decoded bytes retained separately from bytes observed through the
+last delivery (including the chunk crossing the cap). Mark the latter
+exact only on known completion, otherwise a lower bound when measured.
+Missing is distinct from a measured zero.
+
+Read only redirect, namelookup, connect, pretransfer, starttransfer and
+total seconds from the existing final handle data in R/dependencies.R,
+including on failure when available. Preserve reported zeros without
+claiming the phase completed. Pinned namelookup does not measure upstream
+DNS. Pretransfer does not establish TLS handshake time. Mark handshake
+time unavailable. Distinguish not run, unavailable and omitted by cap
+for every group and missing metric.
+
+**Bounds and failure.** Per call allow at most 64 answer or attempt rows,
+eight embedded readings per address, 32 diagnostic tokens and 255 bytes
+per string. Use fixed scalar fields without nested dependency objects.
+Check lengths before copying, omit oversized or invalid text whole and
+keep a completeness flag and omitted counts where known. Continue all
+guard work past these limits. These bound retained observations, excluding
+the existing result and any history the application chooses to accumulate.
+Recoverable observation errors yield incomplete or unavailable observations
+without emitting condition text. Never catch a guard error as an observation
+error. Existing thrown errors still propagate without a pair. Never retry
+to recover evidence, change callback returns or reset a deadline.
+Measurement costs time and cannot guarantee identical wall-clock races.
+
+**Disclosure.** Both pair and observations are operator-only. Their print,
+format and structure methods show fixed labels and completeness only.
+Never log automatically or provide a public trace export. Generic R
+serialization of the private pair can expose everything in it. Keep it
+private and export only the existing §6.4 projection for negative results.
+Observations exclude URLs, paths, URL queries even under
+`include_sensitive`, credentials, header or body content, proxy values,
+debug buffers and arbitrary condition text. No raw query in package
+printing or errors. §6.8 and public reason codes remain unchanged.
+
+**Ratification tests.** Compare ordinary and diagnostic loops under fixed
+clocks with mixed DNS refusal, parser disagreement, resolver failure,
+failover, blocked redirect, timeout, TLS failure, callback abort and
+truncation. Compare lookup and request counts, targets, options, endings,
+state, results and projections. Check missing phases, no-attempt paths,
+overflow, injected capture faults, isolated interleaved loops, non-UTF-8
+input and secret sentinels in printing, conditions and serialized ordinary
+results (including bindings, checking for added data). Run the local gate.
+
+Review against §13 covers unchanged parser authority and refusal on
+ambiguity (1–2), decoded classification and wholesale validation (3–4),
+single resolution, peer checks and unambiguous CONNECT_TO (5–6), fresh
+hop validation and credential stripping (7–8), TLS and ambient isolation
+(9–10), fail-closed decisions and minimized disclosure (11–12), positive
+reachability including embeddings and deny precedence (13–14).
+
 ---
 
 ## 7. Conformance **[ratified]**

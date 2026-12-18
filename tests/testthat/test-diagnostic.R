@@ -47,6 +47,7 @@ test_that("discard attributes, unknown tokens and unsafe text", {
     list(host = "different.invalid", scheme = "http", port = "80")
   })
   pair <- ssrf_prepare_hop_diagnostic(private_url, ssrf_policy(), list())
+  expect_equal(pair$observations$agreement, "disagree")
   expect_null(pair$observations$hosts)
   expect_private(pair)
 })
@@ -76,6 +77,11 @@ test_that("fetch preserves requests, callback returns and outcomes", {
     row <- rows[[length(rows)]]
     expect_equal(row$times[["namelookup"]], 0)
     expect_true(is.na(row$times[["handshake"]]))
+    if (mode == "cut") {
+      expect_equal(row$check, "decoded-bytes")
+      expect_equal(row$limit, "max_response_size")
+      expect_null(row$cause)
+    }
     if (mode == "failover") {
       expect_equal(row$index, 65L)
       expect_s3_class(got$common$result, "ssrfr_response")
@@ -149,4 +155,85 @@ test_that("no attempt is synthesized after a deadline", {
   pair <- ssrf_fetch_diagnostic(b)
   expect_length(pair$observations$attempts, 0L)
   expect_equal(pair$value$cause, "timeout")
+})
+
+test_that("a failed row leaves the lookup and its other answers intact", {
+  mock_answers(c("8.8.8.8", "127.0.0.1"))
+  original <- address_row
+  local_mocked_bindings(address_row = function(obs, i, ...) {
+    if (i == 1L) {
+      stop("sentinel")
+    }
+    original(obs, i, ...)
+  })
+  pair <- ssrf_prepare_hop_diagnostic(private_url, ssrf_policy(), list())
+  expect_private(pair)
+  obs <- pair$observations
+  expect_false(obs$complete)
+  expect_null(obs$seconds)
+  expect_equal(obs$dns$result, "refused")
+  expect_true(obs$dns$answers[[1]]$unavailable)
+  expect_equal(obs$dns$answers[[2]]$decision, "loopback")
+})
+
+test_that("known readings and indeterminate agreement survive", {
+  prepare <- function(url) {
+    ssrf_prepare_hop_diagnostic(url, ssrf_policy(), list())
+  }
+  expect_equal(
+    prepare("gopher://example.org/")$observations$policy,
+    "rejected-scheme"
+  )
+  obs <- prepare("http://198.18.0.1:80/")$observations
+  expect_true("explicit-default-port" %in% obs$input)
+  expect_equal(obs$literal$category, "benchmarking")
+  local_mocked_bindings(hosts_agree = function(...) NA)
+  pair <- prepare(private_url)
+  expect_equal(pair$observations$agreement, "indeterminate")
+  expect_null(pair$observations$hosts)
+})
+
+test_that("failed literal reads cannot confirm the address", {
+  local_mocked_bindings(dep_raddr_pton = function(...) stop("sentinel"))
+  pair <- ssrf_prepare_hop_diagnostic("http://8.8.8.8/", ssrf_policy(), list())
+  expect_false(pair$observations$complete)
+  expect_true(is.na(pair$observations$literal$readable))
+  expect_true(is.na(pair$observations$literal$address))
+})
+
+test_that("the original redirect reading survives canonicalization", {
+  obs <- new_observations()
+  policy <- ssrf_policy()
+  hop <- parse_hop(
+    "http://0177.0.0.1/",
+    policy,
+    base = private_url,
+    base_scheme = "http",
+    obs = obs
+  )
+  finding <- host_policy(hop, policy, obs)
+  expect_equal(finding$code, "numeric-literal")
+  expect_true(any(obs$received %in% numeric_literal_shapes))
+})
+
+test_that("a binding never serializes the private collector", {
+  marker <- basename(tempfile("diagnostic-only-"))
+  create <- new_observations
+  local_mocked_bindings(
+    new_observations = function() {
+      obs <- create()
+      obs$marker <- marker
+      obs
+    },
+    dep_curl_transfer = function(...) stop("no transfer")
+  )
+  mock_answers("8.8.8.8")
+  prep <- ssrf_prepare_hop_diagnostic(private_url, ssrf_policy(), list())
+  expect_equal(prep$observations$marker, marker)
+  b <- prep$value
+  expect_length(grepRaw(marker, serialize(b, NULL)), 0L)
+  fetched <- ssrf_fetch_diagnostic(b)
+  expect_equal(fetched$observations$marker, marker)
+  expect_length(grepRaw(marker, serialize(b, NULL)), 0L)
+  expect_length(grepRaw(marker, serialize(fetched$value, NULL)), 0L)
 })

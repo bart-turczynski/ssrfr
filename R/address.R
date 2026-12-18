@@ -67,7 +67,7 @@ new_finding <- function(
 # list: `finding`, NULL when no gate refuses, and `facts`, what raddr
 # reported (NULL when raddr failed).
 address_gates <- function(text, policy, obs = NULL) {
-  read <- address_gates_read(text)
+  read <- address_gates_read(text, obs)
   if (is.null(read)) {
     return(address_gates_malformed(text))
   }
@@ -97,8 +97,9 @@ address_gates_malformed <- function(text, facts = NULL) {
 # `reach`, `category`, `embeddings`, its own provider `endpoint` (NA when
 # none), the `embedded` provider endpoints, all `endpoints` together, and
 # the `facts` address_gates() returns. NULL when any raddr reading fails.
-address_gates_read <- function(text) {
+address_gates_read <- function(text, obs = NULL) {
   addr <- read_address(text)
+  observe(obs, obs$literal_read <- if (is.null(addr)) NA else TRUE)
   if (is.null(addr)) {
     return(NULL)
   }

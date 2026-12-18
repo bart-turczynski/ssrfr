@@ -301,7 +301,7 @@ prepare_hop <- function(url, policy, plan, started, from = NULL, obs = NULL) {
     redirect <- inherited$redirect
   }
   if (is.null(hop$finding)) {
-    hop$finding <- host_policy(hop, policy)
+    hop$finding <- host_policy(hop, policy, obs)
   }
   validated <- character()
   if (is.null(hop$finding) && hop$host_kind %in% c("ipv4", "ipv6")) {
@@ -400,7 +400,7 @@ prepare_hop_literal <- function(hop, policy, obs = NULL) {
   }
   observe(obs, {
     gates$finding <- finding
-    obs$literal <- address_row(obs, 1L, hop$address, TRUE, gates)
+    obs$literal <- address_row(obs, 1L, hop$address, obs$literal_read, gates)
   })
   list(finding = finding, validated = validated)
 }

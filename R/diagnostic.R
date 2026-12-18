@@ -60,6 +60,7 @@ new_observations <- function() {
 }
 
 private_pair <- function(value, obs) {
+  obs$seconds <- obs$literal_read <- NULL
   obs$start <- obs$current <- obs$delivery <- NULL
   data <- as.list(obs)
   data <- data[!vapply(data, is.null, logical(1))]
@@ -142,7 +143,7 @@ diagnostic_tokens <- function(obs, x) {
   if (is.null(x)) {
     return(NA_character_)
   }
-  keep <- min(length(x), 32L - length(obs$input))
+  keep <- min(length(x), 32L - length(obs$input) - length(obs$wire))
   obs$tokens_omitted <- default_if_null(obs$tokens_omitted, 0L) +
     length(x) -
     keep
@@ -152,7 +153,15 @@ diagnostic_tokens <- function(obs, x) {
   allowed <- c(
     numeric_literal_shapes,
     ace_label_failure,
-    empty_label_diagnostic
+    empty_label_diagnostic,
+    "explicit-default-port",
+    "invalid-credentials",
+    "ipv6-non-canonical",
+    "ipv6-embedded-ipv4",
+    "invalid-url-unit",
+    "reverse-solidus",
+    "special-scheme-missing-following-solidus",
+    "invalid-reverse-solidus"
   )
   vapply(
     seq_len(keep),
@@ -181,6 +190,9 @@ embedding_rows <- function(obs, e) {
 }
 
 address_row <- function(obs, i, text, readable, record) {
+  if (is.na(plain_flag(readable))) {
+    obs$complete <- FALSE
+  }
   row <- list(
     index = i,
     readable = plain_flag(readable),
@@ -208,7 +220,14 @@ address_row <- function(obs, i, text, readable, record) {
       "protocol",
       "documentation",
       "reserved",
-      "benchmark",
+      "benchmarking",
+      "future_use",
+      "broadcast",
+      "anycast",
+      "dummy",
+      "discovery",
+      "special",
+      "unallocated",
       "unique_local",
       "discard",
       "translation",
@@ -240,15 +259,6 @@ observe_dns <- function(obs, out, readable) {
   if (obs$omitted > 0L) {
     obs$complete <- FALSE
   }
-  rows <- lapply(indices, function(i) {
-    address_row(
-      obs,
-      i,
-      .subset2(out$answers, i),
-      readable[[i]],
-      out$addresses[[i]]
-    )
-  })
   obs$dns <- list(
     query = obs_text(obs, out$query),
     seconds = obs$seconds,
@@ -256,8 +266,22 @@ observe_dns <- function(obs, out, readable) {
       out$finding$detail$check,
       if (is.null(out$finding)) "validated" else "refused"
     ),
-    answers = rows
+    answers = list()
   )
+  obs$dns$answers <- lapply(indices, function(i) {
+    row <- list(index = i, unavailable = TRUE)
+    observe(
+      obs,
+      row <- address_row(
+        obs,
+        i,
+        .subset2(out$answers, i),
+        readable[[i]],
+        out$addresses[[i]]
+      )
+    )
+    row
+  })
   obs$seconds <- NULL
 }
 
@@ -302,7 +326,9 @@ attempt_metrics <- function(obs, opts, seen, transfer) {
       obs$delivery
     },
     times = times,
-    stopped = isTRUE(transfer$aborted)
+    stopped = isTRUE(transfer$aborted),
+    check = seen$abort$check,
+    limit = seen$abort$limit
   )
 }
 
@@ -320,8 +346,8 @@ finish_attempt <- function(obs, i, attempt) {
   } else {
     default_if_null(attempt$step, 12L)
   }
-  row$check <- attempt$check
-  row$limit <- attempt$limit
+  row$check <- default_if_null(attempt$check, row$check)
+  row$limit <- default_if_null(attempt$limit, row$limit)
   row$cause <- attempt$cause
   row$callback <- vapply(
     seq_len(min(3L, length(attempt$callback))),

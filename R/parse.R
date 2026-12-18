@@ -178,7 +178,7 @@ parse_boundary <- function(url, obs = NULL) {
   observe(obs, {
     obs$agreement <- if (is.null(refused)) {
       "agree"
-    } else if (refused$code == "parse") {
+    } else if (refused$finding$code == "parse") {
       "disagree"
     } else {
       "indeterminate"
@@ -255,7 +255,12 @@ parse_boundary_verdicts <- function(url, obs = NULL) {
     obs$policy <- obs_token(
       obs,
       verdicts$layer2,
-      c("admitted", "admitted-ftp", "rejected", "blocked")
+      c(
+        "admitted",
+        "admitted-ftp",
+        "rejected-scheme",
+        "admitted-scheme-relative"
+      )
     )
   })
   if (is.null(verdicts) || verdicts$layer1 != "pass") {
@@ -390,8 +395,13 @@ hosts_agree_values <- function(ours, theirs) {
 # Step 6 (§12): a non-canonical numeric spelling of the host the hop received
 # refuses as `numeric-literal`; then the hostname dimension of §5.0 for a
 # name. Returns a finding or NULL.
-host_policy <- function(hop, policy) {
+host_policy <- function(hop, policy, obs = NULL) {
   diagnostics <- read_diagnostics(hop$received)
+  observe(obs, {
+    if (!identical(hop$received, hop$url)) {
+      obs$received <- diagnostic_tokens(obs, diagnostics)
+    }
+  })
   if (is.null(diagnostics)) {
     return(new_finding("parse", 6L, host = hop$host, check = "diagnostics"))
   }

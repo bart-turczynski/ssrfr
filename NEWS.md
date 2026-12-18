@@ -1,5 +1,6 @@
 # ssrfr 1.1.0
 
+* `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).
 * `ssrf_prepare_hop_diagnostic()` and `ssrf_fetch_diagnostic()` return private DNS and attempt observations alongside ordinary results (SSRF-spredjia).
 
 * A cloud-metadata endpoint is reopened only by the new `ssrf_policy(allow_provider_endpoints = )`; an `allow_ranges` entry equal to one is now an error (SSRF-ntxhdswq).

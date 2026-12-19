@@ -1,7 +1,6 @@
-# Disposition machinery for the OSS Index dependency audit in
-# test-security.R. The allow-list lives here rather than in the test file
-# because more than one test block reads it -- the offline well-formedness
-# check and the network audit itself.
+# Shared OSS Index allow-list and audit helpers. test-security-allowlist.R
+# checks the list and its rules offline. test-security.R runs the network
+# audit against the installed dependencies.
 #
 # WHY THESE ROWS. The contract this file implements is "every reported
 # advisory has a current, explicit disposition", replacing "the scan reports

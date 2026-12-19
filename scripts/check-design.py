@@ -1,7 +1,7 @@
 # check-design v1
 """Design-doc hygiene checks.
 
-Three hard checks (exit 1 on failure):
+Four hard checks (exit 1 on failure):
 
 1. ADR immutability  - an accepted ADR may not be edited, only superseded.
 2. ARCHITECTURE.md coverage - every top-level source directory is named there.
@@ -18,6 +18,8 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 ADR_STATUSES = {"proposed", "accepted", "superseded", "deprecated"}
 SPEC_STATUSES = {"draft", "accepted", "shipped", "abandoned"}
@@ -59,6 +61,7 @@ def git(*args: str) -> str | None:
     try:
         result = subprocess.run(  # noqa: S603
             ["git", *args],  # noqa: S607
+            cwd=ROOT,
             capture_output=True,
             text=True,
             check=True,
@@ -179,13 +182,10 @@ def check_no_scratch_citations(errors: list[str]) -> None:
 
 
 def main() -> int:
-    root_str = git("rev-parse", "--show-toplevel")
-    root = Path(root_str) if root_str else Path.cwd()
-
     errors: list[str] = []
-    check_frontmatter(root, errors)
-    check_adr_immutability(root, errors)
-    check_architecture_coverage(root, errors)
+    check_frontmatter(ROOT, errors)
+    check_adr_immutability(ROOT, errors)
+    check_architecture_coverage(ROOT, errors)
     check_no_scratch_citations(errors)
 
     if errors:

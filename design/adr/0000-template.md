@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: YYYY-MM-DD
-tracking: <fp issue id(s), PR #, or n/a>
+tracking: <GitLab issue(s), MR !, or n/a>
 ---
 
 # ADR 0000: <title>

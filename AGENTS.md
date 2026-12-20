@@ -7,7 +7,8 @@ R package: an SSRF guard for applications that fetch attacker-supplied URLs (`pl
 - Check each diff against the 14 invariants, `ssrfr-v1.md` §13.
 - Reason codes are public API; downstream packages publish them (`ssrfr-v1.md` §6.5).
 - New top-level tooling files need a `.Rbuildignore` entry.
-- `_scratch/` is disposable working space: not documentation, never cited. Durable knowledge goes in `design/`, ideas in an fp brainstorm.
+- `_scratch/` is disposable working space: not documentation, never cited. Durable knowledge goes in `design/`, ideas in a `[PARKED]` GitLab issue.
+- Issues: [ssrfr GitLab Issues](https://gitlab.com/bart-turczynski/ssrfr/-/work_items); cross-repository work: seor's tracker. New issue: `confidential=true`; one status label, `status-todo` or `status-in-progress`. fp: read-only archive; moved issues carry their fp ID.
 
 ## Verification
 

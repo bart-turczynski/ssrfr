@@ -177,7 +177,7 @@ def check_no_scratch_citations(errors: list[str]) -> None:
     for rel in sorted(set(out.splitlines()) - SCRATCH_ALLOWED):
         errors.append(
             f"{rel} names `_scratch`: it is disposable working space, never a "
-            "source; cite `design/` or an fp brainstorm instead"
+            "source; cite `design/` or a `[PARKED]` GitLab issue instead"
         )
 
 

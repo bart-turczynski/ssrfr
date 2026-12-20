@@ -25,7 +25,7 @@ See also [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the structural map.
 
 ## Lifecycle
 
-A draft starts as **[proposed]** text in the spec, or as an fp brainstorm while
+A draft starts as **[proposed]** text in the spec, or as a `[PARKED]` GitLab issue while
 it is still "what if". It becomes normative when the maintainer ratifies it. On ship, distill the durable facts
 into `ARCHITECTURE.md` and the load-bearing choices into an ADR, then set the
 spec's status to `shipped` and never update it again.

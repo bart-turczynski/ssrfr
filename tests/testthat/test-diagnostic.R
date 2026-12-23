@@ -237,3 +237,25 @@ test_that("a binding never serializes the private collector", {
   expect_length(grepRaw(marker, serialize(b, NULL)), 0L)
   expect_length(grepRaw(marker, serialize(fetched$value, NULL)), 0L)
 })
+
+test_that("the leak check finds observations but not ssrfr's own source", {
+  mock_answers("8.8.8.8")
+  pair <- ssrf_prepare_hop_diagnostic(private_url, ssrf_policy(), list())
+  obs <- pair$observations
+  b <- pair$value
+  expect_false(holds_observations(b))
+  leaks <- list(
+    list(b, obs),
+    structure(list(), extra = obs),
+    list2env(list(obs = obs), parent = emptyenv()),
+    local(function() held, list2env(list(held = obs), parent = baseenv()))
+  )
+  for (leak in leaks) {
+    expect_true(holds_observations(leak))
+  }
+  # As under covr: a closure whose srcref holds the source text.
+  source <- 'function() {\n  # class = "ssrfr_observations"\n  NULL\n}'
+  traced <- eval(parse(text = source, keep.source = TRUE), baseenv())
+  expect_gt(length(grepRaw("ssrfr_observations", serialize(traced, NULL))), 0L)
+  expect_false(holds_observations(traced))
+})

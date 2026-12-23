@@ -1,5 +1,16 @@
 private_url <- "http://pinned.example.invalid/path?secret=sentinel"
 
+# Whether `x` holds the exact string "ssrfr_observations", as the class of an
+# observations object does, wherever it hides: a list, an attribute, an
+# environment or a closure. It matches the string's length and bytes as
+# serialize() writes them. The bare name would also match ssrfr's own source,
+# which a binding's closures carry in their srcrefs under covr.
+holds_observations <- function(x) {
+  name <- "ssrfr_observations"
+  string <- utils::tail(serialize(name, NULL), 4L + nchar(name))
+  length(grepRaw(string, serialize(x, NULL), fixed = TRUE)) > 0L
+}
+
 expect_private <- function(pair) {
   expect_false(any(grepl(
     "sentinel",
@@ -12,7 +23,7 @@ expect_private <- function(pair) {
     })
   )))
   expect_length(grepRaw("sentinel", serialize(pair$observations, NULL)), 0L)
-  expect_length(grepRaw("ssrfr_observations", serialize(pair$value, NULL)), 0L)
+  expect_false(holds_observations(pair$value))
 }
 
 run_private_case <- function(mode, capture) {

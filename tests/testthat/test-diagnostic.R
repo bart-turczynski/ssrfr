@@ -238,6 +238,52 @@ test_that("a binding never serializes the private collector", {
   expect_length(grepRaw(marker, serialize(fetched$value, NULL)), 0L)
 })
 
+test_that("no redirect or failover path lets the raw collector out", {
+  fetches <- list(
+    diagnostic = ssrf_fetch_diagnostic,
+    private = function(b) ssrf_fetch_private(b, 100, 100, TRUE)$diagnostic
+  )
+  endings <- c(
+    "response",
+    "loopback",
+    "redirect-limit",
+    "connect-failed",
+    "connect-timeout",
+    "tls-failed",
+    "timeout",
+    "response-too-large"
+  )
+  for (ending in endings) {
+    for (failover in c(FALSE, TRUE)) {
+      for (name in names(fetches)) {
+        got <- collector_leaks(ending, failover, fetches[[name]])
+        case <- paste(ending, name, if (failover) "failover")
+        expect_identical(got$leaks, character(), info = case)
+        # Each path was the one meant.
+        held <- got$held
+        expect_equal(held$fetched$status, 302L)
+        expect_length(held$binding$state$attempts, 1L + failover)
+        expect_s3_class(held$spent, "ssrfr_error_spent_binding")
+        expect_s3_class(held[["other url"]], "ssrfr_error_invalid_from")
+        expect_s3_class(held$budget, "ssrfr_error_budget_change")
+        expect_equal(conditionMessage(held$defect), "defect")
+        if (ending == "loopback") {
+          expect_equal(held[["next"]]$code, "loopback")
+        } else {
+          state <- held[["next"]]$state
+          cause <- if (ending == "connect-timeout") "timeout" else ending
+          expect_equal(state$outcome, cause)
+          expect_length(state$attempts, 1L + failover)
+          if (startsWith(ending, "connect-")) {
+            check <- held$ended$detail$check
+            expect_equal(check, "failover-exhausted")
+          }
+        }
+      }
+    }
+  }
+})
+
 test_that("the leak check finds observations but not ssrfr's own source", {
   mock_answers("8.8.8.8")
   pair <- ssrf_prepare_hop_diagnostic(private_url, ssrf_policy(), list())

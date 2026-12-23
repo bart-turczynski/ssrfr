@@ -103,3 +103,108 @@ run_private_case <- function(mode, capture) {
     obs = if (capture) pair$observations
   )
 }
+
+# Runs a first hop that redirects and a second that ends as `ending`, in a
+# loop as a caller writes it, with a marker in every raw collector. With
+# `failover`, no hop connects at its first address. `fetch` makes a
+# private pair from a binding. Returns `held`, every ordinary object and
+# condition the loop yields, and `leaks`, the names of those the marker was
+# found in.
+collector_leaks <- function(ending, failover, fetch) {
+  marker <- basename(tempfile("collector-only-"))
+  create <- new_observations
+  addresses <- c("8.8.8.8", "8.8.4.4")[seq_len(1L + failover)]
+  mock_answers(addresses)
+  log <- new.env(parent = emptyenv())
+  log$calls <- 0L
+  log$held <- list()
+  log$leaks <- character()
+  local_mocked_bindings(
+    new_observations = function() {
+      obs <- create()
+      obs$marker <- marker
+      obs
+    },
+    dep_curl_transfer = function(opts, on_body, debug, progress) {
+      log$calls <- log$calls + 1L
+      hop <- (log$calls - 1L) %/% length(addresses) + 1L
+      i <- (log$calls - 1L) %% length(addresses) + 1L
+      debug(0L, charToRaw(paste0("Trying ", addresses[[i]], ":80...\n")))
+      last <- hop == 2L
+      up <- i == length(addresses) && !(last && startsWith(ending, "connect-"))
+      status <- if (!last || ending == "redirect-limit") 302L else 200L
+      to <- if (!last && ending == "loopback") "http://127.0.0.1/" else "/b"
+      headers <- charToRaw(paste0(
+        "HTTP/1.1 ",
+        status,
+        " X\r\nLocation: ",
+        to,
+        "\r\n\r\n"
+      ))
+      go <- !up || on_body(charToRaw("body"), function() headers)
+      if (up && last && ending == "response-too-large") {
+        go <- on_body(raw(100), function() headers)
+      }
+      list(
+        aborted = !go,
+        failed = NULL,
+        error = if (!up && last && ending == "connect-timeout") {
+          "curl_error_operation_timedout"
+        } else if (!up) {
+          "curl_error_couldnt_connect"
+        } else if (last) {
+          switch(
+            ending,
+            "tls-failed" = "curl_error_ssl_connect_error",
+            timeout = "curl_error_operation_timedout"
+          )
+        },
+        status = if (up) status else 0L,
+        headers = if (up) headers else raw(),
+        connect = if (up) 0.1 else 0
+      )
+    }
+  )
+  # Every object so far is searched again after each step: a later hop can
+  # reach an earlier binding through `from`.
+  hold <- function(name, x) {
+    log$held[[name]] <- x
+    for (n in names(log$held)) {
+      bytes <- serialize(log$held[[n]], NULL)
+      if (length(grepRaw(marker, bytes, fixed = TRUE))) {
+        log$leaks <- union(log$leaks, n)
+      }
+    }
+  }
+  # The ordinary half of a private pair, whose other half must hold the
+  # marker: a collector without one would leak unseen.
+  value <- function(pair) {
+    expect_equal(pair$observations$marker, marker)
+    pair$value
+  }
+  thrown <- function(expr) tryCatch(expr, error = identity)
+  policy <- ssrf_policy(max_redirects = 1, max_response_size = 50)
+  prepare <- function(url, from = NULL, use = policy) {
+    request <- if (is.null(from)) list()
+    ssrf_prepare_hop_diagnostic(url, use, request, from)
+  }
+  b <- value(prepare(private_url))
+  hold("binding", b)
+  hold("fetched", value(fetch(b)))
+  hold("record", ssrf_hop_record(b, log$held$fetched))
+  hold("spent", thrown(fetch(b)))
+  hold("other url", thrown(prepare("/other", b)))
+  to <- b$state$location
+  hold("budget", thrown(prepare(to, b, ssrf_policy(max_redirects = 9))))
+  local({
+    local_mocked_bindings(check_request = function(...) stop("defect"))
+    hold("defect", thrown(prepare(to, b)))
+  })
+  following <- value(prepare(to, b))
+  hold("next", following)
+  if (inherits(following, "ssrfr_binding")) {
+    hold("ended", value(fetch(following)))
+    hold("next record", ssrf_hop_record(following, log$held$ended))
+  }
+  list(held = log$held, leaks = log$leaks)
+}

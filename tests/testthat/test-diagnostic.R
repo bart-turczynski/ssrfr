@@ -238,6 +238,141 @@ test_that("a binding never serializes the private collector", {
   expect_length(grepRaw(marker, serialize(fetched$value, NULL)), 0L)
 })
 
+# Runs a first hop that redirects and a second that ends as `ending`, in a
+# loop as a caller writes it, with a marker in every raw collector. With
+# `failover`, no hop connects at its first address. `fetch` is either private
+# fetch. Returns `held`, every ordinary object and condition the loop yields,
+# and `leaks`, the names of those the marker was found in.
+collector_leaks <- function(ending, failover, fetch) {
+  marker <- basename(tempfile("collector-only-"))
+  create <- new_observations
+  addresses <- c("8.8.8.8", "8.8.4.4")[seq_len(1L + failover)]
+  mock_answers(addresses)
+  calls <- 0L
+  local_mocked_bindings(
+    new_observations = function() {
+      obs <- create()
+      obs$marker <- marker
+      obs
+    },
+    dep_curl_transfer = function(opts, on_body, debug, progress) {
+      calls <<- calls + 1L
+      hop <- (calls - 1L) %/% length(addresses) + 1L
+      i <- (calls - 1L) %% length(addresses) + 1L
+      debug(0L, charToRaw(paste0("Trying ", addresses[[i]], ":80...\n")))
+      last <- hop == 2L
+      up <- i == length(addresses) && !(last && ending == "connect-failed")
+      status <- if (!last || ending == "redirect-limit") 302L else 200L
+      to <- if (!last && ending == "loopback") "http://127.0.0.1/" else "/b"
+      headers <- charToRaw(paste0(
+        "HTTP/1.1 ",
+        status,
+        " X\r\nLocation: ",
+        to,
+        "\r\n\r\n"
+      ))
+      go <- !up || on_body(charToRaw("body"), function() headers)
+      if (up && last && ending == "response-too-large") {
+        go <- on_body(raw(100), function() headers)
+      }
+      list(
+        aborted = !go,
+        failed = NULL,
+        error = if (!up) {
+          "curl_error_couldnt_connect"
+        } else if (last) {
+          switch(
+            ending,
+            "tls-failed" = "curl_error_ssl_connect_error",
+            timeout = "curl_error_operation_timedout"
+          )
+        },
+        status = if (up) status else 0L,
+        headers = if (up) headers else raw(),
+        connect = if (up) 0.1 else 0
+      )
+    }
+  )
+  held <- list()
+  leaks <- character()
+  # Every object so far is searched again after each step: a later hop can
+  # reach an earlier binding through `from`.
+  hold <- function(name, x) {
+    held[[name]] <<- x
+    for (n in names(held)) {
+      if (length(grepRaw(marker, serialize(held[[n]], NULL), fixed = TRUE))) {
+        leaks <<- union(leaks, n)
+      }
+    }
+  }
+  thrown <- function(expr) tryCatch(expr, error = identity)
+  policy <- ssrf_policy(max_redirects = 1, max_response_size = 50)
+  prepare <- function(url, from = NULL, use = policy) {
+    request <- if (is.null(from)) list()
+    ssrf_prepare_hop_diagnostic(url, use, request, from)
+  }
+  first <- prepare(private_url)
+  # The marker is where the search must find it: in the private half.
+  expect_equal(first$observations$marker, marker)
+  b <- first$value
+  hold("binding", b)
+  hold("fetched", fetch(b))
+  hold("record", ssrf_hop_record(b, held$fetched))
+  hold("spent", thrown(fetch(b)))
+  hold("other url", thrown(prepare("/other", b)))
+  to <- b$state$location
+  hold("budget", thrown(prepare(to, b, ssrf_policy(max_redirects = 9))))
+  local({
+    local_mocked_bindings(check_request = function(...) stop("defect"))
+    hold("defect", thrown(prepare(to, b)))
+  })
+  hold("next", prepare(to, b)$value)
+  if (inherits(held[["next"]], "ssrfr_binding")) {
+    hold("ended", fetch(held[["next"]]))
+    hold("next record", ssrf_hop_record(held[["next"]], held$ended))
+  }
+  list(held = held, leaks = leaks)
+}
+
+test_that("no redirect or failover path lets the raw collector out", {
+  fetches <- list(
+    function(b) ssrf_fetch_diagnostic(b)$value,
+    function(b) ssrf_fetch_private(b, 100, 100, TRUE)$diagnostic$value
+  )
+  endings <- c(
+    "response",
+    "loopback",
+    "redirect-limit",
+    "connect-failed",
+    "tls-failed",
+    "timeout",
+    "response-too-large"
+  )
+  for (ending in endings) {
+    for (failover in c(FALSE, TRUE)) {
+      for (fetch in fetches) {
+        got <- collector_leaks(ending, failover, fetch)
+        expect_identical(got$leaks, character())
+        # Each path was the one meant.
+        held <- got$held
+        expect_equal(held$fetched$status, 302L)
+        expect_length(held$binding$state$attempts, 1L + failover)
+        expect_s3_class(held$spent, "ssrfr_error_spent_binding")
+        expect_s3_class(held[["other url"]], "ssrfr_error_invalid_from")
+        expect_s3_class(held$budget, "ssrfr_error_budget_change")
+        expect_equal(conditionMessage(held$defect), "defect")
+        if (ending == "loopback") {
+          expect_equal(held[["next"]]$code, "loopback")
+        } else {
+          state <- held[["next"]]$state
+          expect_equal(state$outcome, ending)
+          expect_length(state$attempts, 1L + failover)
+        }
+      }
+    }
+  }
+})
+
 test_that("the leak check finds observations but not ssrfr's own source", {
   mock_answers("8.8.8.8")
   pair <- ssrf_prepare_hop_diagnostic(private_url, ssrf_policy(), list())

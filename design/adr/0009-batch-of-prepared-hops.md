@@ -23,14 +23,22 @@ between hops, and `ssrfr-v1.md` §1.3 requires that to work.
 
 On the same day, separate one-connection pools driven from one loop overlapped
 fully: 50, 100 and 240 transfers against a server that answered after 0.5 s
-each took under a second. Each transfer held about 4 open files. Under a limit
-of 1,024 open files, 292 of 400 failed; under 4,096, none did. At 1,024, 100 transfers succeeded
-with 400 other files open and mostly failed with 800
-(`design/evidence/2026-12-24-parallel-open-files.R`; macOS).
+each took under a second. What stops them is the process's limit on open files.
+A transfer held about 4 files on macOS (libcurl 8.14.1), 3 on Ubuntu 22.04 and
+Rocky 9 (7.81.0 and 7.76.1) and 2 on Ubuntu 26.04 (8.18.0). Under a limit of
+1,024:
 
-A fetch that runs out of files does not say so. libcurl stops before it dials,
-so `ssrf_fetch()` returned `pin-mismatch` (check `absent`): the guard fails
-closed, and a shortage of files reads as a failed security check.
+- 100 transfers succeeded on every system, also with 400 other files open. With
+  800 others most failed, except on Ubuntu 26.04.
+- Of 400 transfers, 292 failed on macOS, 185 on Ubuntu 22.04 and Rocky 9, and
+  none on Ubuntu 26.04. Under 4,096 none failed anywhere.
+
+(`design/evidence/2026-12-24-parallel-open-files.R`.)
+
+A fetch that runs out of files does not say so. libcurl stops before it
+connects, so `ssrf_fetch()` returned `pin-mismatch` (check `absent`) on every
+system: the guard fails closed, and a shortage of files reads as a failed
+security check.
 
 ## Decision
 

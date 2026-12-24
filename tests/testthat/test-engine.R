@@ -478,3 +478,40 @@ test_that("each open transfer gets one round a turn, until it has ended", {
   expect_identical(log$rounds, c("a", "b", "a", "c", "a", "c"))
   expect_identical(run_fetches(list()), list())
 })
+
+test_that("a transfer runs to its end only when it is alone", {
+  answers <- function(...) {
+    left <- new.env(parent = emptyenv())
+    left$waits <- list(...)
+    left$transfer <- list(round = function() {
+      wait <- left$waits[[1L]]
+      left$waits <- left$waits[-1L]
+      wait
+    })
+    left
+  }
+  x <- answers(0, 0.001, NA_real_, 0)
+  expect_identical(run_round(x$transfer), 0)
+  expect_length(x$waits, 3L)
+  expect_identical(run_round(x$transfer, alone = TRUE), NA_real_)
+  expect_length(x$waits, 1L)
+  # An answer that is no time and no end stops it there, as it does a round.
+  for (bad in list(NaN, Inf, -1, NULL, "0", c(0, 0))) {
+    x <- answers(0, bad, 0)
+    expect_null(run_round(x$transfer, alone = TRUE))
+    expect_length(x$waits, 1L)
+  }
+
+  # In a run, that is the last hop left, and only from then on.
+  one <- run_round
+  seen <- new.env(parent = emptyenv())
+  local_mocked_bindings(run_round = function(transfer, alone) {
+    seen$alone <- c(seen$alone, alone)
+    one(transfer, alone)
+  })
+  local_fake_transfer(function(opts, i) {
+    transfer_script(headers = wire("HTTP/1.1 200 OK\r\n\r\n"), waits = i)
+  })
+  run_bindings(spent_bindings(c("a", "b")), slots = 2L)
+  expect_identical(seen$alone, c(FALSE, FALSE, FALSE, FALSE, TRUE))
+})

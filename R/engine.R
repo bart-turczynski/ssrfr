@@ -13,10 +13,10 @@
 #   end_fetch()      its outcome is known and its clock stops
 #
 # An attempt goes through three as well: start_attempt() opens its transfer,
-# service_fetch() runs that transfer one round at a time, which never waits,
-# and finish_attempt() reads it. What the attempt came to is an account
-# (new_account(), R/fetch.R): an attempt returns facts, and only this file
-# writes them into the binding's state.
+# service_fetch() runs that transfer one round at a time, which never waits
+# unless the fetch is the only one left, and finish_attempt() reads it. What
+# the attempt came to is an account (new_account(), R/fetch.R): an attempt
+# returns facts, and only this file writes them into the binding's state.
 #
 # Failover (§2.5): the validated addresses are tried in resolver order, and
 # the next is tried only after an attempt that ended before a connection was
@@ -70,17 +70,18 @@ run_fetches <- function(fetches, slots = length(fetches)) {
   active <- list()
   taken <- 0L
   while (length(active) || taken < length(fetches)) {
-    # One fetch alone has no other to account for, and reads no clock here.
-    turn <- if (length(fetches) > 1L) now()
+    # The last one left has no other to make way or account for.
+    alone <- length(active) + length(fetches) - taken == 1L
+    turn <- if (!alone) now()
     wait <- Inf
     for (fetch in active) {
-      wait <- min(wait, service_fetch(fetch))
+      wait <- min(wait, service_fetch(fetch, alone))
     }
     free <- min(slots - length(active), length(fetches) - taken)
     started <- fetches[taken + seq_len(free)]
     taken <- taken + free
     for (fetch in started) {
-      wait <- min(wait, start_fetch(fetch))
+      wait <- min(wait, start_fetch(fetch, alone))
     }
     active <- c(active, started)
     if (wait == 0) {
@@ -124,13 +125,13 @@ abandon_fetches <- function(fetches) {
 
 # Starts the clock of a fetch that has a slot, and services it for the first
 # time. The time before this is not the hop's (§2.7).
-start_fetch <- function(fetch) {
+start_fetch <- function(fetch, alone) {
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
   fetch$remaining <- function() left - elapsed_since(fetch$started)
   fetch$capabilities <- session_curl_capabilities()
-  service_fetch(fetch)
+  service_fetch(fetch, alone)
 }
 
 # Starts the attempt at the next validated address. Interrupts wait until
@@ -157,16 +158,17 @@ start_attempt <- function(fetch) {
 }
 
 # One turn of a fetch: starts its next attempt when none is under way, runs one
-# round of its transfer, and finishes the attempt once that has ended. Returns
-# the seconds until the fetch has something to do.
-service_fetch <- function(fetch) {
+# round of its transfer, or all of them when it is `alone`, and finishes the
+# attempt once that has ended. Returns the seconds until the fetch has
+# something to do.
+service_fetch <- function(fetch, alone) {
   if (is.null(fetch$transfer)) {
     start_attempt(fetch)
     if (!is.null(fetch$result)) {
       return(0)
     }
   }
-  wait <- run_round(fetch$transfer)
+  wait <- run_round(fetch$transfer, alone)
   if (!is.null(wait) && !is.na(wait)) {
     return(wait)
   }

@@ -671,13 +671,30 @@ open_transfer <- function(attempt) {
 
 # One round of an open transfer: the seconds until its next is due, NA once it
 # has ended, or NULL when the wrapper fails. NaN is not NA here: a transfer
-# has ended only when the wrapper says so.
-run_round <- function(transfer) {
-  dep_call(transfer$round, valid = function(wait) {
-    is.numeric(wait) &&
-      length(wait) == 1L &&
-      (is.finite(wait) && wait >= 0 || is.na(wait) && !is.nan(wait))
+# has ended only when the wrapper says so. A transfer that is `alone` has no
+# other to make way for, so it runs, waits included, until it has ended: a
+# large body takes hundreds of rounds, and one dep_call() then does for all.
+run_round <- function(transfer, alone = FALSE) {
+  run <- function() {
+    repeat {
+      wait <- transfer$round()
+      if (!alone || !run_round_waits(wait)) {
+        return(wait)
+      }
+      if (wait > 0) {
+        Sys.sleep(wait)
+      }
+    }
+  }
+  dep_call(run, valid = function(wait) {
+    run_round_waits(wait) ||
+      is.numeric(wait) && length(wait) == 1L && is.na(wait) && !is.nan(wait)
   })
+}
+
+# Whether `wait`, a round's answer, is a time until the next.
+run_round_waits <- function(wait) {
+  is.numeric(wait) && length(wait) == 1L && is.finite(wait) && wait >= 0
 }
 
 # What an ended transfer did, or NULL when the wrapper fails or answers in the

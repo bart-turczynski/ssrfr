@@ -60,9 +60,9 @@ spend_binding <- function(binding) {
 
 # Runs `fetches`, new_fetch()es whose bindings are spent, at most `slots` at a
 # time, and returns their outcomes in the same order. Each is serviced one
-# round at a time in turn, so none waits for another's transfer. A transfer's
-# first round follows its opening at once: libcurl counts the time left, an
-# option set when it opens, from that round. However the call ends, an
+# round at a time in turn, so none waits for another's transfer or failover. A
+# transfer's first round follows its opening at once: libcurl counts the time
+# left, an option set when it opens, from that round. However the call ends, an
 # interrupt or an R error included, no connection stays open.
 run_fetches <- function(fetches, slots = length(fetches)) {
   on.exit(abandon_fetches(fetches), add = TRUE)
@@ -97,8 +97,7 @@ run_fetches <- function(fetches, slots = length(fetches)) {
 }
 
 # Closes what is still open, then stops the clocks still running, for a call
-# that ended early. After one that ran to its end no clock runs, and all that
-# can be open is a transfer whose close failed, which gets a second try. No
+# that ended early; after one that ran to its end there is neither. No
 # interrupt cuts it short.
 abandon_fetches <- function(fetches) {
   suspendInterrupts({
@@ -116,28 +115,26 @@ abandon_fetches <- function(fetches) {
   })
 }
 
-# Starts the clock of a fetch that has a slot, and its first attempt, first
-# round included. Returns the seconds until the fetch has something to do. The
-# time before this is not the hop's (§2.7).
+# Starts the clock of a fetch that has a slot, and services it for the first
+# time. The time before this is not the hop's (§2.7).
 start_fetch <- function(fetch) {
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
   fetch$remaining <- function() left - elapsed_since(fetch$started)
   fetch$capabilities <- session_curl_capabilities()
-  # §6.6: no attempt is made once total_timeout is spent, the first included;
-  # fail_over() checks before each later one.
-  if (fetch$remaining() <= 0) {
-    end_fetch(fetch, total_timeout_failure(fetch, NA_character_, step = 10L))
-  } else {
-    start_attempt(fetch)
-  }
-  if (is.null(fetch$result)) service_fetch(fetch) else 0
+  service_fetch(fetch)
 }
 
 # Starts the attempt at the next validated address. Interrupts wait until
 # the open transfer is where abandon_fetches() finds it.
 start_attempt <- function(fetch) {
+  # §6.6: no attempt is made once total_timeout is spent, the first included.
+  if (fetch$remaining() <= 0) {
+    last <- if (is.null(fetch$attempt)) NA_character_ else fetch$attempt$address
+    end_fetch(fetch, total_timeout_failure(fetch, last, step = 10L))
+    return(invisible(NULL))
+  }
   binding <- fetch$binding
   fetch$attempt <- new_attempt(
     binding,
@@ -152,27 +149,27 @@ start_attempt <- function(fetch) {
   }
 }
 
-# Runs one round of the fetch's transfer, and finishes the attempt once it
-# has ended. When that starts the next attempt, its first round is run too.
-# Returns the seconds until the fetch has something to do.
+# One turn of a fetch: starts its next attempt when none is under way, runs one
+# round of its transfer, and finishes the attempt once that has ended. Returns
+# the seconds until the fetch has something to do.
 service_fetch <- function(fetch) {
-  repeat {
-    wait <- run_round(fetch$transfer)
-    if (!is.null(wait) && !is.na(wait)) {
-      return(wait)
-    }
-    # A round that failed leaves no result to read. A transfer that can't be
-    # closed is not read either, and abandon_fetches() tries it again.
-    transfer <- if (!is.null(wait)) read_transfer(fetch$transfer)
-    closed <- close_transfer(fetch$transfer)
-    if (closed) {
-      fetch$transfer <- NULL
-    }
-    finish_attempt(fetch, if (closed) transfer)
+  if (is.null(fetch$transfer)) {
+    start_attempt(fetch)
     if (!is.null(fetch$result)) {
       return(0)
     }
   }
+  wait <- run_round(fetch$transfer)
+  if (!is.null(wait) && !is.na(wait)) {
+    return(wait)
+  }
+  # A round that failed leaves no result to read, and a transfer that can't be
+  # closed is not read either.
+  transfer <- if (!is.null(wait)) read_transfer(fetch$transfer)
+  closed <- close_transfer(fetch$transfer)
+  fetch$transfer <- NULL
+  finish_attempt(fetch, if (closed) transfer)
+  0
 }
 
 # Reads the ended attempt's `transfer`, NULL when the wrapper failed, and
@@ -211,14 +208,16 @@ finish_attempt <- function(fetch, transfer) {
   }
 }
 
-# Goes on after an attempt that ended before a connection was established: to
-# the next validated address, unless the time or the addresses have run out.
+# Goes on after an attempt that ended before a connection was established. With
+# an address left there is nothing to do: the fetch's next turn starts the
+# attempt at it. Otherwise the fetch ends.
 fail_over <- function(fetch) {
+  if (length(fetch$endings) < length(fetch$binding$validated)) {
+    return(invisible(NULL))
+  }
   if (fetch$remaining() <= 0) {
     address <- fetch$attempt$address
     end_fetch(fetch, total_timeout_failure(fetch, address, step = 10L))
-  } else if (length(fetch$endings) < length(fetch$binding$validated)) {
-    start_attempt(fetch)
   } else {
     timed_out <- all(fetch$endings == "connect-timeout")
     end_fetch(

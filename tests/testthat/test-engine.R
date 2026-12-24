@@ -138,6 +138,80 @@ test_that("a transfer's first round follows its opening at once", {
   expect_gt(length(late$first), 3L)
 })
 
+# Each turn a hop makes one attempt at most, so one with many addresses that
+# fail at once does not keep the others waiting.
+test_that("a failover takes its turn like anything else", {
+  log <- new.env(parent = emptyenv())
+  log$rounds <- character()
+  addresses <- list(a = paste0("127.0.0.", 1:4), b = "127.0.0.1")
+  bindings <- c(
+    spent_bindings("a", addresses = addresses$a),
+    spent_bindings("b", addresses = addresses$b)
+  )
+  local_fake_transfer(function(opts, i) {
+    unconnected_script(waits = if (script_host(opts) == "a") 0L else 3L)
+  })
+  whole <- dep_curl_transfer
+  local_mocked_bindings(dep_curl_transfer = function(opts, ...) {
+    transfer <- whole(opts, ...)
+    round <- transfer$round
+    host <- script_host(opts)
+    transfer$round <- function() {
+      log$rounds <- c(log$rounds, host)
+      round()
+    }
+    transfer
+  })
+  results <- run_bindings(bindings, slots = 2L)
+  expect_identical(log$rounds, rep(c("a", "b"), 4))
+  for (i in 1:2) {
+    expect_identical(results[[i]]$cause, "connect-failed")
+  }
+  expect_length(results[[1L]]$detail$attempts, 4L)
+})
+
+# The one test here with real transfers. The server answers neither request
+# before it has read both, so a second transfer that waited for the first
+# would leave both to time out.
+test_that("two real transfers overlap, each with its own response", {
+  server <- local_server_process(function(s, io) {
+    accept <- function() {
+      socketAccept(s, blocking = TRUE, open = "r+b", timeout = 30)
+    }
+    cons <- list(accept(), accept())
+    paths <- lapply(cons, function(con) {
+      sub("^GET (/[a-z]*) .*$", "\\1", rawToChar(io$head(con)), useBytes = TRUE)
+    })
+    for (i in 2:1) {
+      writeBin(
+        charToRaw(paste0(
+          "HTTP/1.1 200 OK\r\nX-Path: ",
+          paths[[i]],
+          "\r\nConnection: close\r\n\r\nbody of ",
+          paths[[i]]
+        )),
+        cons[[i]]
+      )
+      close(cons[[i]])
+    }
+  })
+  mock_answers("127.0.0.1")
+  paths <- c("/one", "/two")
+  bindings <- lapply(paths, function(path) {
+    spend_binding(ssrf_prepare_hop(
+      pinned_url(server$port, path),
+      loopback_policy(server$port, total_timeout = 20),
+      request = list()
+    ))
+  })
+  results <- run_bindings(bindings, slots = 2L)
+  for (i in 1:2) {
+    expect_s3_class(results[[i]], "ssrfr_response")
+    expect_identical(results[[i]]$headers[["x-path"]], paths[[i]])
+    expect_identical(body_text(results[[i]]), paste("body of", paths[[i]]))
+  }
+})
+
 # Every kind of ending beside the others: the outcome and the binding's state
 # are those of the same fetch alone, whatever the number of slots.
 test_that("each fetch ends beside others as it does alone", {
@@ -288,6 +362,7 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
     "a result that fails" = list(result = function() stop("a defect")),
     "a result of the wrong shape" = list(result = function() list()),
     "a close that fails" = list(close = function() stop("a defect")),
+    "a first close that fails" = list(close = "once"),
     "a round and the first close that fail" = list(
       round = function() stop("a defect"),
       close = "once"

@@ -278,7 +278,7 @@ hop_record_fetched <- function(binding, outcome, kind, record_query) {
   origin <- binding$origin
   status <- state$status
   pin <- state$pin_used
-  # The value kept with the pin when the connection opened (R/fetch.R),
+  # The value kept with the pin when the connection opened (R/engine.R),
   # never recomputed from the session's libcurl capabilities.
   sent <- state$accept_encoding
   new_hop_record(

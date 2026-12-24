@@ -686,13 +686,18 @@ read_transfer <- function(transfer) {
   dep_call(transfer$result, valid = read_transfer_valid)
 }
 
-# Closes a transfer, and says whether that worked.
+# Closes a transfer, and says whether that worked. When it did not, it is tried
+# once more so that the connection is freed, but the answer stays FALSE.
 close_transfer <- function(transfer) {
   close <- function() {
     transfer$close()
     TRUE
   }
-  isTRUE(dep_call(close, valid = isTRUE))
+  closed <- isTRUE(dep_call(close, valid = isTRUE))
+  if (!closed) {
+    dep_call(close, valid = isTRUE)
+  }
+  closed
 }
 
 # Whether a transfer's result() has the shape read_transfer() promises:

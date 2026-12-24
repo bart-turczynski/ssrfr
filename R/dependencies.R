@@ -656,7 +656,9 @@ open_transfer <- function(attempt) {
     attempt$progress,
     valid = is.list
   )
-  # Exact names: `$` would take a longer one that starts the same.
+  # The plain list, so that no method of a class runs outside dep_call(), and
+  # exact names: `$` would take a longer one that starts the same.
+  opened <- unclass(opened)
   parts <- lapply(c("round", "result", "close"), function(x) opened[[x]])
   if (all(vapply(parts, is.function, NA))) {
     return(opened)

@@ -405,6 +405,7 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
     "a result of the wrong shape" = list(result = function() list()),
     # `$` would find its round() under the longer name.
     "a transfer opened with a longer name" = "rename",
+    "a transfer of a class that can't be read" = "class",
     "a close that fails" = list(close = function() stop("a defect")),
     "a first close that fails" = list(close = "once"),
     "a round and the first close that fail" = list(
@@ -412,6 +413,10 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
       close = "once"
     )
   )
+  # Dispatch from inside the package finds a method in the global environment.
+  odd <- "[[.ssrfr_test_odd"
+  assign(odd, function(x, ...) stop("a defect"), envir = globalenv())
+  withr::defer(rm(list = odd, envir = globalenv()))
   for (name in names(faults)) {
     local({
       bindings <- spent_bindings(c("a", "b"))
@@ -429,6 +434,10 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
           if (identical(fault, "rename")) {
             names(transfer)[names(transfer) == "round"] <- "rounds"
             return(transfer)
+          }
+          if (identical(fault, "class")) {
+            transfer$result <- NULL
+            return(structure(transfer, class = "ssrfr_test_odd"))
           }
           transfer[names(fault)] <- fault
         }

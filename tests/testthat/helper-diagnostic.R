@@ -33,45 +33,31 @@ run_private_case <- function(mode, capture) {
     private_url
   }
   state <- new.env(parent = emptyenv())
-  state$options <- list()
   state$clock <- 0
   n <- if (mode == "failover") 65L else 1L
   seen <- mock_answers(rep("8.8.8.8", n))
-  send <- function(opts, on_body, debug, progress) {
-    i <- length(state$options) + 1L
-    state$options[[i]] <- opts
-    port <- if (mode == "tls") 443L else 80L
-    debug(0L, charToRaw(paste0("Trying 8.8.8.8:", port, "...\n")))
-    status <- if (mode == "redirect") 302L else 200L
-    buffer <- charToRaw(
-      if (mode == "redirect") {
-        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/?sentinel\r\n\r\n"
-      } else {
-        "HTTP/1.1 200 OK\r\nX-Test: sentinel\r\n\r\n"
-      }
-    )
+  redirects <- mode == "redirect"
+  headers <- if (redirects) {
+    wire("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/?sentinel\r\n\r\n")
+  } else {
+    wire("HTTP/1.1 200 OK\r\nX-Test: sentinel\r\n\r\n")
+  }
+  fake <- local_fake_transfer(function(opts, i) {
     error <- if (i < n) {
       "curl_error_couldnt_connect"
     } else if (mode == "tls") {
       "curl_error_ssl_connect_error"
     }
-    if (mode == "timeout") {
-      state$clock <- 10000
-    }
-    go <- !is.null(error) || on_body(charToRaw("sentinel"), function() buffer)
-    state$go <- go
-    list(
-      aborted = !go,
-      failed = NULL,
+    transfer_script(
+      headers = headers,
+      body = if (is.null(error)) list(charToRaw("sentinel")),
+      status = if (redirects) 302L else 200L,
       error = error,
-      status = status,
-      headers = buffer,
       connect = if (i < n) 0 else 0.1,
-      times = c(namelookup = 0, total = 0.2)
+      on_delivery = function() if (mode == "timeout") state$clock <- 10000
     )
-  }
+  })
   local_mocked_bindings(
-    dep_curl_transfer = send,
     now = function() 0,
     elapsed_since = function(start) state$clock
   )
@@ -94,13 +80,59 @@ run_private_case <- function(mode, capture) {
   list(
     common = list(
       result = result,
-      options = state$options,
-      go = state$go,
+      options = fake$options,
+      go = fake$delivery,
       queries = seen$queries,
       attempts = b$state$attempts,
       pin = b$state$pin_used
     ),
     obs = if (capture) pair$observations
+  )
+}
+
+# The scripts of collector_leaks()'s attempts: each hop dials `addresses` in
+# turn. The first hop redirects, and the second ends as `ending`.
+leak_script <- function(ending, addresses) {
+  function(opts, call) {
+    up <- call %% length(addresses) == 0L
+    if (call > length(addresses)) {
+      leak_script_ending(ending, up)
+    } else if (up) {
+      to <- if (ending == "loopback") "http://127.0.0.1/" else "/b"
+      leak_script_response(302L, to)
+    } else {
+      unconnected_script()
+    }
+  }
+}
+
+# An attempt of the second hop, at its last address when `up`.
+leak_script_ending <- function(ending, up) {
+  if (ending == "connect-timeout") {
+    return(unconnected_script("curl_error_operation_timedout"))
+  }
+  if (!up || ending == "connect-failed") {
+    return(unconnected_script())
+  }
+  leak_script_response(
+    if (ending == "redirect-limit") 302L else 200L,
+    "/b",
+    more = if (ending == "response-too-large") list(raw(100)),
+    error = switch(
+      ending,
+      "tls-failed" = "curl_error_ssl_connect_error",
+      timeout = "curl_error_operation_timedout"
+    )
+  )
+}
+
+leak_script_response <- function(status, to, more = NULL, error = NULL) {
+  transfer_script(
+    headers = wire("HTTP/1.1 ", status, " X\r\nLocation: ", to, "\r\n\r\n"),
+    body = c(list(charToRaw("body")), more),
+    status = status,
+    error = error,
+    connect = 0.1
   )
 }
 
@@ -116,7 +148,6 @@ collector_leaks <- function(ending, failover, fetch) {
   addresses <- c("8.8.8.8", "8.8.4.4")[seq_len(1L + failover)]
   mock_answers(addresses)
   log <- new.env(parent = emptyenv())
-  log$calls <- 0L
   log$held <- list()
   log$leaks <- character()
   local_mocked_bindings(
@@ -124,47 +155,9 @@ collector_leaks <- function(ending, failover, fetch) {
       obs <- create()
       obs$marker <- marker
       obs
-    },
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      log$calls <- log$calls + 1L
-      hop <- (log$calls - 1L) %/% length(addresses) + 1L
-      i <- (log$calls - 1L) %% length(addresses) + 1L
-      debug(0L, charToRaw(paste0("Trying ", addresses[[i]], ":80...\n")))
-      last <- hop == 2L
-      up <- i == length(addresses) && !(last && startsWith(ending, "connect-"))
-      status <- if (!last || ending == "redirect-limit") 302L else 200L
-      to <- if (!last && ending == "loopback") "http://127.0.0.1/" else "/b"
-      headers <- charToRaw(paste0(
-        "HTTP/1.1 ",
-        status,
-        " X\r\nLocation: ",
-        to,
-        "\r\n\r\n"
-      ))
-      go <- !up || on_body(charToRaw("body"), function() headers)
-      if (up && last && ending == "response-too-large") {
-        go <- on_body(raw(100), function() headers)
-      }
-      list(
-        aborted = !go,
-        failed = NULL,
-        error = if (!up && last && ending == "connect-timeout") {
-          "curl_error_operation_timedout"
-        } else if (!up) {
-          "curl_error_couldnt_connect"
-        } else if (last) {
-          switch(
-            ending,
-            "tls-failed" = "curl_error_ssl_connect_error",
-            timeout = "curl_error_operation_timedout"
-          )
-        },
-        status = if (up) status else 0L,
-        headers = if (up) headers else raw(),
-        connect = if (up) 0.1 else 0
-      )
     }
   )
+  local_fake_transfer(leak_script(ending, addresses))
   # Every object so far is searched again after each step: a later hop can
   # reach an earlier binding through `from`.
   hold <- function(name, x) {

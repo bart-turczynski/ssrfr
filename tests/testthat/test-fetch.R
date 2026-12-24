@@ -321,19 +321,7 @@ test_that("a status that disagrees with the header block is a protocol error", {
   )
   for (name in names(buffers)) {
     local({
-      buffer <- buffers[[name]]
-      local_mocked_bindings(
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
-          debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-          list(
-            aborted = FALSE,
-            error = NULL,
-            status = 200L,
-            headers = buffer,
-            connect = 0.01
-          )
-        }
-      )
+      local_fake_transfer(transfer_script(headers = buffers[[name]]))
       b <- ssrf_prepare_hop(
         paste0("http://", pinned_host, "/"),
         loopback_policy(),
@@ -360,18 +348,13 @@ test_that("a completed transfer's header is segmented once", {
     header_segments = function(buffer, from = NULL) {
       calls$n <- calls$n + 1L
       segmenter(buffer, from)
-    },
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-      list(
-        aborted = FALSE,
-        error = NULL,
-        status = 200L,
-        headers = wire("HTTP/1.1 200 OK\r\nX-One: 1\r\n\r\n"),
-        connect = 0.01
-      )
     }
   )
+  # No progress call, so the completed transfer alone reads the header.
+  local_fake_transfer(transfer_script(
+    headers = wire("HTTP/1.1 200 OK\r\nX-One: 1\r\n\r\n"),
+    progress = NULL
+  ))
   b <- ssrf_prepare_hop(
     paste0("http://", pinned_host, "/"),
     loopback_policy(),
@@ -413,23 +396,17 @@ test_that("libcurl's refusal of a second Location is the location check", {
   mock_answers("127.0.0.1")
   redirect <- wire("HTTP/1.1 302 Found\r\nLocation: /a\r\n")
   fetch_with <- function(...) {
-    transfer <- utils::modifyList(
+    fields <- utils::modifyList(
       list(
-        aborted = FALSE,
         error = "curl_error_weird_server_reply",
         multiple_location = TRUE,
         status = 302L,
-        headers = redirect,
-        connect = 0.01
+        headers = redirect
       ),
-      list(...)
+      list(...),
+      keep.null = TRUE
     )
-    local_mocked_bindings(
-      dep_curl_transfer = function(opts, on_body, debug, progress) {
-        debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-        transfer
-      }
-    )
+    local_fake_transfer(do.call(transfer_script, fields))
     guarded_get(paste0("http://", pinned_host, "/"), loopback_policy())
   }
   mapped <- list(
@@ -494,57 +471,25 @@ test_that("libcurl's refusal of a second Location is the location check", {
 # Replaces the transport with a script: `outcomes` maps each address to how
 # its attempt ends. Records the addresses in the order they were tried.
 scripted_transfer <- function(outcomes, env = parent.frame()) {
-  tried <- new.env(parent = emptyenv())
-  tried$addresses <- character()
-  local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      key <- "multi.invalid::"
-      target <- sub(":$", "", substring(opts$connect_to, nchar(key) + 1L))
-      address <- gsub("[][]", "", target)
-      tried$addresses <- c(tried$addresses, address)
-      outcome <- outcomes[[address]]
-      dialed <- if (outcome == "mismatch") "[fd00::66]" else target
-      debug(0L, charToRaw(paste0("Trying ", dialed, ":80...\n")))
-      base <- list(
-        aborted = FALSE,
-        error = NULL,
-        status = 0L,
-        headers = raw(),
-        connect = 0
-      )
+  connected <- function(error) transfer_script(status = 0L, error = error)
+  local_fake_transfer(
+    function(opts, i) {
       switch(
-        outcome,
-        refused = replace(base, "error", "curl_error_couldnt_connect"),
-        timeout = replace(base, "error", "curl_error_operation_timedout"),
-        mismatch = replace(base, "error", "curl_error_couldnt_connect"),
-        tls = modifyList(
-          base,
-          list(error = "curl_error_peer_failed_verification", connect = 0.01)
-        ),
-        ssl = modifyList(
-          base,
-          list(error = "curl_error_ssl_connect_error", connect = 0.01)
-        ),
-        recv = modifyList(
-          base,
-          list(error = "curl_error_recv_error", connect = 0.01)
-        ),
-        ok = {
-          headers <- charToRaw(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"
-          )
-          on_body(charToRaw("hello"), function() headers)
-          modifyList(
-            base,
-            list(status = 200L, connect = 0.01, headers = headers)
-          )
-        }
+        outcomes[[pinned_address(opts)]],
+        refused = unconnected_script(),
+        timeout = unconnected_script("curl_error_operation_timedout"),
+        mismatch = unconnected_script(address = "fd00::66"),
+        tls = connected("curl_error_peer_failed_verification"),
+        ssl = connected("curl_error_ssl_connect_error"),
+        recv = connected("curl_error_recv_error"),
+        ok = transfer_script(
+          headers = wire("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"),
+          body = list(charToRaw("hello"))
+        )
       )
     },
-    .package = "ssrfr",
-    .env = env
+    env = env
   )
-  tried
 }
 
 failover_fetch <- function(outcomes) {
@@ -608,25 +553,12 @@ test_that("exhausted failover is timeout only when every connect timed out", {
 # §6.6: total_timeout elapsing during failover is `timeout`, naming the
 # address last attempted; no further address is tried.
 test_that("total_timeout ends failover as timeout", {
-  tried <- new.env(parent = emptyenv())
-  tried$addresses <- character()
+  tried <- local_fake_transfer(unconnected_script())
   # Each failed attempt costs 0.6 s on a fake clock, not a sleep, so a slow
   # machine cannot spend the 1 s budget before the second attempt: the clock
   # reads 0 until the first attempt, 0.6 after it and 1.2 after the second.
   local_mocked_bindings(
-    elapsed_since = function(start) 0.6 * length(tried$addresses),
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      target <- sub("^multi[.]invalid::(.*):$", "\\1", opts$connect_to)
-      tried$addresses <- c(tried$addresses, target)
-      debug(0L, charToRaw(paste0("Trying ", target, ":80...\n")))
-      list(
-        aborted = FALSE,
-        error = "curl_error_couldnt_connect",
-        status = 0L,
-        headers = raw(),
-        connect = 0
-      )
-    }
+    elapsed_since = function(start) 0.6 * length(tried$addresses)
   )
   addresses <- c("192.0.2.1", "192.0.2.2", "192.0.2.3")
   local_mocked_bindings(dep_nslookup = function(query) addresses)
@@ -694,28 +626,17 @@ test_that("a transport error after connecting maps by its curl class", {
 # libcurl may call the write callback with no bytes, for an empty body. Such
 # a delivery is not the first body byte: the header is not read for it.
 test_that("an empty delivery does not start the body", {
-  seen <- new.env(parent = emptyenv())
-  seen$empty <- NULL
-  local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 192.0.2.1:80...\n"))
-      headers <- wire("HTTP/1.1 200 OK\r\n", "Content-Type: text/plain\r\n\r\n")
-      seen$empty <- on_body(raw(), function() stop("header read"))
-      on_body(charToRaw("hello"), function() headers)
-      list(
-        aborted = FALSE,
-        error = NULL,
-        status = 200L,
-        headers = headers,
-        connect = 0.01
-      )
-    }
-  )
+  fake <- local_fake_transfer(transfer_script(
+    headers = wire("HTTP/1.1 200 OK\r\n", "Content-Type: text/plain\r\n\r\n"),
+    body = list(raw(), charToRaw("hello"))
+  ))
   local_mocked_bindings(dep_nslookup = function(query) "192.0.2.1")
   policy <- ssrf_policy(allow_ranges = "192.0.2.0/24")
   b <- ssrf_prepare_hop("http://empty.invalid/", policy, request = list())
   r <- ssrf_fetch(b)
-  expect_true(seen$empty)
+  expect_true(fake$delivery[[1L]])
+  # The empty delivery left the header unread; the first byte read it.
+  expect_identical(fake$reads, c(0L, 1L))
   expect_s3_class(r, "ssrfr_response")
   expect_identical(r$status, 200L)
   expect_identical(body_text(r), "hello")
@@ -1021,19 +942,13 @@ test_that("a pin-mismatch names every failed callback, in order", {
   for (name in names(cases)) {
     case <- cases[[name]]
     local({
-      local_mocked_bindings(
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
-          debug(0L, charToRaw(case$trace))
-          list(
-            aborted = TRUE,
-            failed = case$failed,
-            error = NULL,
-            status = 0L,
-            headers = raw(),
-            connect = if (is.null(case$connect)) 0.01 else case$connect
-          )
-        }
-      )
+      local_fake_transfer(transfer_script(
+        status = 0L,
+        connect = default_if_null(case$connect, 0.01),
+        trace = case$trace,
+        failed = case$failed,
+        stopped = TRUE
+      ))
       b <- ssrf_prepare_hop(
         paste0("http://", pinned_host, "/"),
         loopback_policy(),
@@ -1051,19 +966,10 @@ test_that("a pin-mismatch names every failed callback, in order", {
 # A callback-error names every callback that failed, in order, not the first.
 test_that("a callback-error names every failed callback, in order", {
   mock_answers("127.0.0.1")
-  local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-      list(
-        aborted = TRUE,
-        failed = c("data", "progress"),
-        error = NULL,
-        status = 0L,
-        headers = raw(),
-        connect = 0.01
-      )
-    }
-  )
+  local_fake_transfer(transfer_script(
+    status = 0L,
+    failed = c("data", "progress")
+  ))
   b <- ssrf_prepare_hop(
     paste0("http://", pinned_host, "/"),
     loopback_policy(),
@@ -1080,19 +986,10 @@ test_that("a callback-error names every failed callback, in order", {
 # header block is complete and its status agrees, yet it is never a response.
 test_that("a stopped transfer with no record fails closed", {
   mock_answers("127.0.0.1")
-  local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-      list(
-        aborted = TRUE,
-        failed = NULL,
-        error = NULL,
-        status = 200L,
-        headers = wire("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
-        connect = 0.01
-      )
-    }
-  )
+  local_fake_transfer(transfer_script(
+    headers = wire("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"),
+    stopped = TRUE
+  ))
   b <- ssrf_prepare_hop(
     paste0("http://", pinned_host, "/"),
     loopback_policy(),
@@ -1224,17 +1121,12 @@ test_that("a failing transport wrapper fails closed, never an R error", {
   # `multiple_location`, which must be NULL or a single, non-NA logical:
   # never libcurl's message.
   flagged <- function(flag) {
-    function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 127.0.0.1:1...\n"))
-      list(
-        aborted = FALSE,
-        error = "curl_error_weird_server_reply",
-        multiple_location = flag,
-        status = 302L,
-        headers = wire("HTTP/1.1 302 Found\r\nLocation: /a\r\n"),
-        connect = 0.01
-      )
-    }
+    transfer_script(
+      headers = wire("HTTP/1.1 302 Found\r\nLocation: /a\r\n"),
+      status = 302L,
+      error = "curl_error_weird_server_reply",
+      multiple_location = flag
+    )
   }
   modes <- list(
     stop = function(...) stop("dependency failed"),
@@ -1247,7 +1139,11 @@ test_that("a failing transport wrapper fails closed, never an R error", {
   mock_answers("127.0.0.1")
   for (mode in names(modes)) {
     local({
-      local_mocked_bindings(dep_curl_transfer = modes[[mode]])
+      if (is.function(modes[[mode]])) {
+        local_mocked_bindings(dep_curl_transfer = modes[[mode]])
+      } else {
+        local_fake_transfer(modes[[mode]])
+      }
       b <- ssrf_prepare_hop(
         "http://wrapper.invalid:1/",
         loopback_policy(1),

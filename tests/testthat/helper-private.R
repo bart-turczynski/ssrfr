@@ -13,59 +13,48 @@ capture_case <- function(
   queries <- mock_answers(rep("127.0.0.1", count))
   log <- new.env(parent = emptyenv())
   log$clock <- 0
-  log$options <- list()
-  send <- function(opts, on_body, debug, progress) {
-    i <- length(log$options) + 1L
-    log$options[[i]] <- opts
-    if (mode == "missing") {
-      return(NULL)
+  connects <- function(i) i == count && mode != "exhausted"
+  # Plausible reports, which nothing may copy.
+  reports <- list(method = "GET", http_version = "HTTP/1.1")
+  script <- function(opts, i) {
+    if (!connects(i)) {
+      return(transfer_script(
+        headers = charToRaw("stale-secret"),
+        status = reported,
+        error = "curl_error_couldnt_connect",
+        connect = 0,
+        extra = reports
+      ))
     }
-    if (mode != "absent") {
-      ip <- if (mode == "mismatch") "127.0.0.2" else "127.0.0.1"
-      debug(0L, charToRaw(paste0("Trying ", ip, ":80...\n")))
-    }
-    connected <- i == count && mode != "exhausted"
-    incoming <- if (connected) buffer else charToRaw("stale-secret")
-    go <- TRUE
-    if (mode == "progress") {
-      go <- progress(c(0, 0), c(0, 0), function() incoming)
-      log$progress <- go
-    }
-    if (go && connected && mode != "tls") {
-      for (chunk in chunks) {
-        if (mode == "deadline") {
-          log$clock <- 1000
-        }
-        go <- on_body(chunk, function() incoming)
-        log$go <- c(log$go, go)
-        if (!go) break
-      }
-    }
-    if (mode == "late") {
-      log$clock <- 1000
-    }
-    list(
-      aborted = !go || mode == "abort",
-      failed = switch(mode, trace = "debug", callback = "data", NULL),
-      error = if (connected) {
-        switch(
-          mode,
-          tls = "curl_error_ssl_connect_error",
-          timeout = "curl_error_operation_timedout",
-          NULL
-        )
-      } else {
-        "curl_error_couldnt_connect"
-      },
+    transfer_script(
+      headers = buffer,
+      body = if (mode != "tls") chunks,
       status = reported,
-      headers = incoming,
-      connect = if (connected) 0.1 else 0,
-      method = "GET",
-      http_version = "HTTP/1.1"
+      error = switch(
+        mode,
+        tls = "curl_error_ssl_connect_error",
+        timeout = "curl_error_operation_timedout"
+      ),
+      connect = 0.1,
+      address = if (mode == "mismatch") "127.0.0.2",
+      trace = if (mode == "absent") "",
+      progress = if (mode == "progress") list(buffer),
+      failed = switch(mode, trace = "debug", callback = "data"),
+      stopped = mode == "abort",
+      on_delivery = function() if (mode == "deadline") log$clock <- 1000,
+      on_end = function() if (mode == "late") log$clock <- 1000,
+      extra = reports
     )
   }
+  fake <- local_fake_transfer(script)
+  if (mode == "missing") {
+    # A wrapper that answers nothing at all.
+    local_mocked_bindings(dep_curl_transfer = function(opts, ...) {
+      fake$options <- c(fake$options, list(opts))
+      NULL
+    })
+  }
   local_mocked_bindings(
-    dep_curl_transfer = send,
     now = function() 0,
     elapsed_since = function(start) log$clock
   )
@@ -90,9 +79,9 @@ capture_case <- function(
     serialized = serialize(b, NULL),
     result = result,
     common = list(
-      options = log$options,
-      go = log$go,
-      progress = log$progress,
+      options = fake$options,
+      go = fake$delivery,
+      progress = fake$progress,
       queries = queries$queries,
       binding = serialize(fields, NULL),
       pair = serialize(pair, NULL),

@@ -836,20 +836,14 @@ test_that("a pin failure wins over redirect-limit", {
 test_that("a completed transfer's statuses must agree before redirect-limit", {
   mock_answers("127.0.0.1")
   reported <- new.env(parent = emptyenv())
-  local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-      list(
-        aborted = FALSE,
-        error = NULL,
-        status = reported$status,
-        headers = wire(
-          "HTTP/1.1 302 Found\r\nLocation: /a\r\nContent-Length: 0\r\n\r\n"
-        ),
-        connect = 0.01
-      )
-    }
-  )
+  local_fake_transfer(function(opts, i) {
+    transfer_script(
+      headers = wire(
+        "HTTP/1.1 302 Found\r\nLocation: /a\r\nContent-Length: 0\r\n\r\n"
+      ),
+      status = reported$status
+    )
+  })
   fetch <- function(status) {
     reported$status <- status
     guarded_get(
@@ -896,23 +890,17 @@ test_that("a transfer stopped at a 3xx needs its statuses to agree too", {
         parsed$status <- scripted$parsed
       }
       parsed
-    },
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-      # In flight, the status line alone decides and stops the transfer.
-      scripted$go <- if (scripted$in_flight) {
-        progress(0, 0, function() line)
-      }
-      list(
-        aborted = scripted$in_flight,
-        failed = NULL,
-        error = scripted$error,
-        status = scripted$status,
-        headers = scripted$headers,
-        connect = 0.01
-      )
     }
   )
+  # In flight, the status line alone decides and stops the transfer.
+  fake <- local_fake_transfer(function(opts, i) {
+    transfer_script(
+      headers = scripted$headers,
+      status = scripted$status,
+      error = scripted$error,
+      progress = if (scripted$in_flight) list(line)
+    )
+  })
   # The outcome's class, code or cause, check, limit, and the binding's
   # recorded status, location, whether it was fetched, and its outcome.
   outcome <- function(
@@ -928,13 +916,14 @@ test_that("a transfer stopped at a 3xx needs its statuses to agree too", {
     scripted$parsed <- parsed
     scripted$in_flight <- in_flight
     scripted$parses <- 0L
+    fake$progress <- NULL
     r <- guarded_get(
       paste0("http://", pinned_host, "/"),
       loopback_policy(max_redirects = 0, max_header_fields = 4)
     )
     # INV-11: a stopped transfer is never parsed.
     if (in_flight) {
-      expect_false(scripted$go)
+      expect_false(fake$progress)
       expect_identical(scripted$parses, 0L)
     }
     state <- attr(r, "binding")$state

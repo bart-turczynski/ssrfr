@@ -59,41 +59,48 @@ spend_binding <- function(binding) {
 }
 
 # Runs `fetches`, new_fetch()es whose bindings are spent, at most `slots` at a
-# time, and returns their outcomes in the same order. Each is serviced one
-# round at a time in turn, so none waits for another's transfer or failover. A
-# transfer's first round follows its opening at once: libcurl counts the time
-# left, an option set when it opens, from that round. However the call ends, an
-# interrupt or an R error included, no connection stays open.
+# time, and returns their outcomes in the same order. A turn services each that
+# is running once, then starts as many as there are free slots, so none waits
+# for another's transfer or failover, or for a queue of others that end at
+# once. A transfer's first round follows its opening at once: libcurl counts
+# the time left, an option set when it opens, from that round. However the call
+# ends, an interrupt or an R error included, no connection stays open.
 run_fetches <- function(fetches, slots = length(fetches)) {
   on.exit(abandon_fetches(fetches), add = TRUE)
   active <- list()
   taken <- 0L
-  repeat {
+  while (length(active) || taken < length(fetches)) {
+    # One fetch alone has no other to account for, and reads no clock here.
+    turn <- if (length(fetches) > 1L) now()
     wait <- Inf
     for (fetch in active) {
       wait <- min(wait, service_fetch(fetch))
     }
+    free <- min(slots - length(active), length(fetches) - taken)
+    started <- fetches[taken + seq_len(free)]
+    taken <- taken + free
+    for (fetch in started) {
+      wait <- min(wait, start_fetch(fetch))
+    }
+    active <- c(active, started)
     if (wait == 0) {
       # Only now can one of them have ended.
       active <- Filter(function(fetch) is.null(fetch$result), active)
     }
-    while (taken < length(fetches) && length(active) < slots) {
-      taken <- taken + 1L
-      fetch <- fetches[[taken]]
-      wait <- min(wait, start_fetch(fetch))
-      if (is.null(fetch$result)) {
-        active <- c(active, list(fetch))
-      }
-    }
-    if (!length(active)) {
-      break
-    }
-    # The next round is due when the first of them has something to do.
-    if (wait > 0) {
-      Sys.sleep(wait)
+    rest <- rest_of_wait(wait, turn)
+    if (rest > 0) {
+      Sys.sleep(rest)
     }
   }
   lapply(fetches, function(fetch) fetch$result)
+}
+
+# The part of `wait`, the seconds until the first of the running fetches has
+# something to do, that is left once the turn that began at `turn` is over.
+# Others were serviced after that one, so the turn's own time is taken off.
+# Without a `turn` nothing is.
+rest_of_wait <- function(wait, turn) {
+  if (wait > 0 && !is.null(turn)) wait - elapsed_since(turn) else wait
 }
 
 # Closes what is still open, then stops the clocks still running, for a call

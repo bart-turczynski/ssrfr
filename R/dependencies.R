@@ -656,14 +656,12 @@ open_transfer <- function(attempt) {
     attempt$progress,
     valid = is.list
   )
-  if (
-    is.function(opened$round) &&
-      is.function(opened$result) &&
-      is.function(opened$close)
-  ) {
+  # Exact names: `$` would take a longer one that starts the same.
+  parts <- lapply(c("round", "result", "close"), function(x) opened[[x]])
+  if (all(vapply(parts, is.function, NA))) {
     return(opened)
   }
-  if (is.function(opened$close)) {
+  if (is.function(opened[["close"]])) {
     close_transfer(opened)
   }
   NULL

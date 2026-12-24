@@ -170,6 +170,48 @@ test_that("a failover takes its turn like anything else", {
   expect_length(results[[1L]]$detail$attempts, 4L)
 })
 
+# A turn starts no more hops than there are free slots, so a queue of hops that
+# end at once does not keep a running transfer waiting.
+test_that("hops that end at once do not hold up a running transfer", {
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 0
+  local_mocked_bindings(
+    now = function() clock$at,
+    elapsed_since = function(start) clock$at - start
+  )
+  hosts <- c("a", "b", "c", "d", "e")
+  bindings <- spent_bindings(hosts, loopback_policy(total_timeout = 3))
+  log <- new.env(parent = emptyenv())
+  log$started <- character()
+  local_fake_transfer(function(opts, i) {
+    host <- script_host(opts)
+    log$started <- c(log$started, host)
+    if (host == "a") {
+      return(transfer_script(
+        headers = wire("HTTP/1.1 200 OK\r\n\r\n"),
+        waits = 1L,
+        on_end = function() log$before <- log$started
+      ))
+    }
+    unconnected_script(on_end = function() clock$at <- clock$at + 1)
+  })
+  results <- run_bindings(bindings, slots = 2L)
+  expect_s3_class(results[[1L]], "ssrfr_response")
+  expect_identical(log$before, c("a", "b"))
+  expect_identical(log$started, hosts)
+})
+
+# A wait counts from the round that asked for it, not from the end of the turn.
+test_that("the wait between turns leaves out the time the turn took", {
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 0.25
+  local_mocked_bindings(elapsed_since = function(start) clock$at - start)
+  expect_identical(rest_of_wait(0.5, NULL), 0.5)
+  expect_identical(rest_of_wait(0.5, 0), 0.25)
+  expect_lt(rest_of_wait(0.125, 0), 0)
+  expect_identical(rest_of_wait(0, 0), 0)
+})
+
 # The one test here with real transfers. The server answers neither request
 # before it has read both, so a second transfer that waited for the first
 # would leave both to time out.
@@ -361,6 +403,8 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
     "a transfer opened without its result" = list(result = NULL),
     "a result that fails" = list(result = function() stop("a defect")),
     "a result of the wrong shape" = list(result = function() list()),
+    # `$` would find its round() under the longer name.
+    "a transfer opened with a longer name" = "rename",
     "a close that fails" = list(close = function() stop("a defect")),
     "a first close that fails" = list(close = "once"),
     "a round and the first close that fail" = list(
@@ -379,8 +423,12 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
         transfer <- whole(opts, ...)
         if (script_host(opts) == "a") {
           fault <- faults[[name]]
-          if (identical(fault$close, "once")) {
+          if (is.list(fault) && identical(fault$close, "once")) {
             fault$close <- fails_once(transfer$close)
+          }
+          if (identical(fault, "rename")) {
+            names(transfer)[names(transfer) == "round"] <- "rounds"
+            return(transfer)
           }
           transfer[names(fault)] <- fault
         }
@@ -418,6 +466,6 @@ test_that("each open transfer gets one round a turn, until it has ended", {
   )
   run_bindings(spent_bindings(c("a", "b", "c")), slots = 2L)
   # "c" takes the slot "b" left.
-  expect_identical(log$rounds, c("a", "b", "c", "a", "c", "a"))
+  expect_identical(log$rounds, c("a", "b", "a", "c", "a", "c"))
   expect_identical(run_fetches(list()), list())
 })

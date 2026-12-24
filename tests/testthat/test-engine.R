@@ -84,7 +84,7 @@ test_that("a hop is charged for the hops that run beside it", {
   local_fake_transfer(function(opts, i) {
     transfer_script(
       headers = wire("HTTP/1.1 200 OK\r\n\r\n"),
-      waits = i - 1L,
+      waits = i,
       on_end = function() clock$at <- clock$at + 6
     )
   })
@@ -94,6 +94,48 @@ test_that("a hop is charged for the hops that run beside it", {
   expect_identical(results[[2L]]$detail$step, 12L)
   expect_identical(bindings$a$state$elapsed, 6)
   expect_identical(bindings$b$state$elapsed, 12)
+})
+
+# §5.3: libcurl counts the time an attempt has left from its first round, so
+# nothing that takes time may come between that and the opening: not another
+# hop's start, nor, on failover, another hop's round.
+test_that("a transfer's first round follows its opening at once", {
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 0
+  local_mocked_bindings(
+    now = function() clock$at,
+    elapsed_since = function(start) clock$at - start
+  )
+  bindings <- spent_bindings(
+    c("a", "b", "c"),
+    loopback_policy(total_timeout = 10),
+    c("127.0.0.1", "127.0.0.2")
+  )
+  local_fake_transfer(function(opts, i) unconnected_script(waits = 2L))
+  whole <- dep_curl_transfer
+  late <- new.env(parent = emptyenv())
+  late$first <- numeric()
+  local_mocked_bindings(dep_curl_transfer = function(opts, ...) {
+    # Opening a transfer takes a second, and so does a round.
+    clock$at <- clock$at + 1
+    transfer <- whole(opts, ...)
+    opened <- clock$at
+    round <- transfer$round
+    first <- new.env(parent = emptyenv())
+    first$due <- TRUE
+    transfer$round <- function() {
+      if (first$due) {
+        first$due <- FALSE
+        late$first <- c(late$first, clock$at - opened)
+      }
+      clock$at <- clock$at + 1
+      round()
+    }
+    transfer
+  })
+  run_bindings(bindings, slots = 3L)
+  expect_identical(late$first, numeric(length(late$first)))
+  expect_gt(length(late$first), 3L)
 })
 
 # Every kind of ending beside the others: the outcome and the binding's state
@@ -107,7 +149,8 @@ test_that("each fetch ends beside others as it does alone", {
     ),
     redirect = transfer_script(
       headers = wire("HTTP/1.1 302 Found\r\nLocation: /next\r\n\r\n"),
-      status = 302L
+      status = 302L,
+      waits = 1L
     ),
     toolarge = transfer_script(
       headers = wire("HTTP/1.1 404 Not Found\r\nX-Of: toolarge\r\n\r\n"),
@@ -129,7 +172,8 @@ test_that("each fetch ends beside others as it does alone", {
     ),
     tls = transfer_script(
       status = 0L,
-      error = "curl_error_ssl_connect_error"
+      error = "curl_error_ssl_connect_error",
+      waits = 1L
     ),
     defect = transfer_script(
       headers = wire("HTTP/1.1 200 OK\r\n\r\n"),
@@ -215,6 +259,20 @@ test_that("an interrupt or an R error closes every transfer", {
   }
 })
 
+# `f`, which fails the first time it is called.
+fails_once <- function(f) {
+  force(f)
+  state <- new.env(parent = emptyenv())
+  state$failed <- FALSE
+  function() {
+    if (!state$failed) {
+      state$failed <- TRUE
+      stop("a defect")
+    }
+    f()
+  }
+}
+
 # A wrapper that fails after the transfer opened, in a round, in reading it or
 # in closing it, ends that fetch as `pin-mismatch` and leaves the others alone.
 test_that("a transfer that fails once open ends its own fetch, closed", {
@@ -222,9 +280,18 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
     "a round that fails" = list(round = function() stop("a defect")),
     "a round with no answer" = list(round = function() NULL),
     "a round with a bad answer" = list(round = function() -1),
+    # Only NA says that a transfer has ended: read before that, a response
+    # still under way would look whole.
+    "a round that answers NaN" = list(round = function() NaN),
+    "a round that answers Inf" = list(round = function() Inf),
+    "a transfer opened without its result" = list(result = NULL),
     "a result that fails" = list(result = function() stop("a defect")),
     "a result of the wrong shape" = list(result = function() list()),
-    "a close that fails" = list(close = function() stop("a defect"))
+    "a close that fails" = list(close = function() stop("a defect")),
+    "a round and the first close that fail" = list(
+      round = function() stop("a defect"),
+      close = "once"
+    )
   )
   for (name in names(faults)) {
     local({
@@ -236,7 +303,11 @@ test_that("a transfer that fails once open ends its own fetch, closed", {
       local_mocked_bindings(dep_curl_transfer = function(opts, ...) {
         transfer <- whole(opts, ...)
         if (script_host(opts) == "a") {
-          transfer[names(faults[[name]])] <- faults[[name]]
+          fault <- faults[[name]]
+          if (identical(fault$close, "once")) {
+            fault$close <- fails_once(transfer$close)
+          }
+          transfer[names(fault)] <- fault
         }
         transfer
       })
@@ -272,6 +343,6 @@ test_that("each open transfer gets one round a turn, until it has ended", {
   )
   run_bindings(spent_bindings(c("a", "b", "c")), slots = 2L)
   # "c" takes the slot "b" left.
-  expect_identical(log$rounds, c("a", "b", "a", "c", "a", "c"))
+  expect_identical(log$rounds, c("a", "b", "c", "a", "c", "a"))
   expect_identical(run_fetches(list()), list())
 })

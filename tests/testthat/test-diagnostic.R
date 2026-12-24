@@ -390,3 +390,11 @@ test_that("the leak check finds observations but not ssrfr's own source", {
   expect_gt(length(grepRaw("ssrfr_observations", serialize(traced, NULL))), 0L)
   expect_false(holds_observations(traced))
 })
+
+test_that("a transfer with no phase times still reports its connect time", {
+  for (connect in list(0.1, c(connect = 0.1), c(other = 0.1))) {
+    times <- attempt_times(list(connect = connect))
+    expect_identical(times[["connect"]], 0.1)
+    expect_true(is.na(times[["total"]]))
+  }
+})

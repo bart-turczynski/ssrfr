@@ -296,6 +296,7 @@ attempt_connected <- function(attempt, transfer, binding) {
     stored = !"data" %in% transfer$failed
   )
   account$cut_short <- transfer$aborted ||
+    length(transfer$failed) > 0L ||
     !is.null(transfer$error) ||
     !is.null(seen$abort)
   account$accept_encoding <- attempt$opts$accept_encoding

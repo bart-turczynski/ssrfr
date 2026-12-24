@@ -407,7 +407,7 @@ attempt_metrics <- function(attempt, transfer) {
 attempt_times <- function(transfer) {
   times <- transfer$times
   if (is.null(times)) {
-    times <- c(connect = transfer$connect)
+    times <- c(connect = transfer$connect[[1L]])
   }
   phases <- c(
     "redirect",

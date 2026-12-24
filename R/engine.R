@@ -60,17 +60,27 @@ spend_binding <- function(binding) {
 
 # Runs `fetches`, new_fetch()es whose bindings are spent, at most `slots` at a
 # time, and returns their outcomes in the same order. Each is serviced one
-# round at a time in turn, so none waits for another's transfer. However the
-# call ends, an interrupt or an R error included, no connection stays open.
+# round at a time in turn, so none waits for another's transfer. A transfer's
+# first round follows its opening at once: libcurl counts the time left, an
+# option set when it opens, from that round. However the call ends, an
+# interrupt or an R error included, no connection stays open.
 run_fetches <- function(fetches, slots = length(fetches)) {
   on.exit(abandon_fetches(fetches), add = TRUE)
   active <- list()
   taken <- 0L
   repeat {
+    wait <- Inf
+    for (fetch in active) {
+      wait <- min(wait, service_fetch(fetch))
+    }
+    if (wait == 0) {
+      # Only now can one of them have ended.
+      active <- Filter(function(fetch) is.null(fetch$result), active)
+    }
     while (taken < length(fetches) && length(active) < slots) {
       taken <- taken + 1L
       fetch <- fetches[[taken]]
-      start_fetch(fetch)
+      wait <- min(wait, start_fetch(fetch))
       if (is.null(fetch$result)) {
         active <- c(active, list(fetch))
       }
@@ -79,17 +89,16 @@ run_fetches <- function(fetches, slots = length(fetches)) {
       break
     }
     # The next round is due when the first of them has something to do.
-    wait <- min(vapply(active, service_fetch, numeric(1)))
     if (wait > 0) {
       Sys.sleep(wait)
     }
-    active <- Filter(function(fetch) is.null(fetch$result), active)
   }
   lapply(fetches, function(fetch) fetch$result)
 }
 
 # Closes what is still open, then stops the clocks still running, for a call
-# that ended early; after one that ran to its end there is neither. No
+# that ended early. After one that ran to its end no clock runs, and all that
+# can be open is a transfer whose close failed, which gets a second try. No
 # interrupt cuts it short.
 abandon_fetches <- function(fetches) {
   suspendInterrupts({
@@ -107,7 +116,8 @@ abandon_fetches <- function(fetches) {
   })
 }
 
-# Starts the clock of a fetch that has a slot, and its first attempt. The
+# Starts the clock of a fetch that has a slot, and its first attempt, first
+# round included. Returns the seconds until the fetch has something to do. The
 # time before this is not the hop's (§2.7).
 start_fetch <- function(fetch) {
   budget <- fetch$binding$budget
@@ -122,6 +132,7 @@ start_fetch <- function(fetch) {
   } else {
     start_attempt(fetch)
   }
+  if (is.null(fetch$result)) service_fetch(fetch) else 0
 }
 
 # Starts the attempt at the next validated address. Interrupts wait until
@@ -142,21 +153,26 @@ start_attempt <- function(fetch) {
 }
 
 # Runs one round of the fetch's transfer, and finishes the attempt once it
-# has ended. Returns the seconds until the fetch has something to do.
+# has ended. When that starts the next attempt, its first round is run too.
+# Returns the seconds until the fetch has something to do.
 service_fetch <- function(fetch) {
-  wait <- run_round(fetch$transfer)
-  if (!is.null(wait) && !is.na(wait)) {
-    return(wait)
+  repeat {
+    wait <- run_round(fetch$transfer)
+    if (!is.null(wait) && !is.na(wait)) {
+      return(wait)
+    }
+    # A round that failed leaves no result to read. A transfer that can't be
+    # closed is not read either, and abandon_fetches() tries it again.
+    transfer <- if (!is.null(wait)) read_transfer(fetch$transfer)
+    closed <- close_transfer(fetch$transfer)
+    if (closed) {
+      fetch$transfer <- NULL
+    }
+    finish_attempt(fetch, if (closed) transfer)
+    if (!is.null(fetch$result)) {
+      return(0)
+    }
   }
-  # A round that failed leaves no result to read.
-  transfer <- if (is.null(wait)) {
-    close_transfer(fetch$transfer)
-  } else {
-    read_transfer(fetch$transfer)
-  }
-  fetch$transfer <- NULL
-  finish_attempt(fetch, transfer)
-  0
 }
 
 # Reads the ended attempt's `transfer`, NULL when the wrapper failed, and

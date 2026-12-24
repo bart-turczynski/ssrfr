@@ -428,3 +428,30 @@ test_that("a failed append cannot inflate source_bytes beyond accepted data", {
     expect_identical(prefix$bytes, charToRaw("ab")[seq_len(min(cap, 2))])
   }
 })
+
+# §6.10: `complete` is claimed only of an attempt that nothing stopped. The
+# wrapper reports a failed callback as a stop too; without that, the failure
+# alone is enough.
+test_that("a failed callback alone makes the capture incomplete", {
+  mock_answers("127.0.0.1")
+  local_fake_transfer(transfer_script(
+    headers = wire("HTTP/1.1 200 OK\r\n\r\n"),
+    body = list(wire("ab"))
+  ))
+  whole <- dep_curl_transfer
+  local_mocked_bindings(dep_curl_transfer = function(...) {
+    change_result(whole(...), function(out) {
+      out$failed <- "data"
+      out
+    })
+  })
+  b <- ssrf_prepare_hop(
+    "http://a.example.invalid/",
+    loopback_policy(),
+    request = list()
+  )
+  x <- ssrf_fetch_private(b, header_bytes = 100, failure_bytes = 100)
+  expect_identical(x$diagnostic$value$detail$check, "callback-error")
+  expect_identical(x$capture$headers$extent, "incomplete")
+  expect_identical(x$capture$failure_prefix$extent, "incomplete")
+})

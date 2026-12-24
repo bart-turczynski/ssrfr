@@ -45,16 +45,17 @@ rurl_parse_args <- c(
 
 # Calls `fn(...)` and returns its value when `valid()` accepts it, else NULL.
 dep_call <- function(fn, ..., valid) {
-  out <- tryCatch(
-    withCallingHandlers(
-      fn(...),
-      warning = function(w) invokeRestart("muffleWarning"),
-      message = function(m) invokeRestart("muffleMessage")
-    ),
+  tryCatch(
+    {
+      out <- withCallingHandlers(
+        fn(...),
+        warning = function(w) invokeRestart("muffleWarning"),
+        message = function(m) invokeRestart("muffleMessage")
+      )
+      if (!is.null(out) && isTRUE(valid(out))) out else NULL
+    },
     error = function(e) NULL
   )
-  ok <- !is.null(out) && isTRUE(tryCatch(valid(out), error = function(e) FALSE))
-  if (ok) out else NULL
 }
 
 is_string <- function(x) {
@@ -643,46 +644,55 @@ read_embeddings_lengths <- function(f, n) {
 
 # A transfer for `attempt`, a new_attempt(), opened through
 # dep_curl_transfer(), or NULL when the wrapper fails or answers in the wrong
-# shape. An interrupt is not an error, here or below: it propagates, and the
-# engine closes the transfer (R/engine.R).
+# shape; one that can still be closed then is. An interrupt is not an error,
+# here or below: it propagates, and the engine closes the transfer
+# (R/engine.R).
 open_transfer <- function(attempt) {
-  dep_call(
+  opened <- dep_call(
     dep_curl_transfer,
     attempt$opts,
     attempt$on_body,
     attempt$debug,
     attempt$progress,
-    valid = function(t) {
-      is.list(t) &&
-        is.function(t$round) &&
-        is.function(t$result) &&
-        is.function(t$close)
-    }
+    valid = is.list
   )
+  if (
+    is.function(opened$round) &&
+      is.function(opened$result) &&
+      is.function(opened$close)
+  ) {
+    return(opened)
+  }
+  if (is.function(opened$close)) {
+    close_transfer(opened)
+  }
+  NULL
 }
 
 # One round of an open transfer: the seconds until its next is due, NA once it
-# has ended, or NULL when the wrapper fails.
+# has ended, or NULL when the wrapper fails. NaN is not NA here: a transfer
+# has ended only when the wrapper says so.
 run_round <- function(transfer) {
   dep_call(transfer$round, valid = function(wait) {
-    is.numeric(wait) && length(wait) == 1L && (is.na(wait) || wait >= 0)
+    is.numeric(wait) &&
+      length(wait) == 1L &&
+      (is.finite(wait) && wait >= 0 || is.na(wait) && !is.nan(wait))
   })
 }
 
-# What an ended transfer did, or NULL when the wrapper fails, in closing it as
-# in reading it, or answers in the wrong shape.
+# What an ended transfer did, or NULL when the wrapper fails or answers in the
+# wrong shape. It stays open.
 read_transfer <- function(transfer) {
-  read <- function() {
-    on.exit(transfer$close())
-    transfer$result()
-  }
-  dep_call(read, valid = read_transfer_valid)
+  dep_call(transfer$result, valid = read_transfer_valid)
 }
 
-# Closes a transfer that has no result to read, and so returns NULL.
+# Closes a transfer, and says whether that worked.
 close_transfer <- function(transfer) {
-  dep_call(transfer$close, valid = is.null)
-  NULL
+  close <- function() {
+    transfer$close()
+    TRUE
+  }
+  isTRUE(dep_call(close, valid = isTRUE))
 }
 
 # Whether a transfer's result() has the shape read_transfer() promises:

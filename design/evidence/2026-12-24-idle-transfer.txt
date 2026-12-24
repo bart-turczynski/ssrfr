@@ -1,0 +1,7 @@
+# Output of 2026-12-24-idle-transfer.R, captured 2026-12-24.
+
+== macOS (host)
+curl 8.3.0 | libcurl 8.14.1-DEV | R 4.6.2 | aarch64-apple-darwin23
+busy 0 s, timeout 2 s: ok, status 200
+busy 1 s, timeout 2 s: ok, status 200
+busy 3 s, timeout 2 s: failed: Timeout was reached [127.0.0.1]: Operation timed out after 3129 milliseconds with 0 bytes received

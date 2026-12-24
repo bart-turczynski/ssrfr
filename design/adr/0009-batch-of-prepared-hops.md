@@ -16,7 +16,7 @@ R does one thing at a time. While a caller parses a file or resolves a name,
 nothing services an open transfer, but libcurl's timeout keeps running. Tested
 on 2026-12-24 with `curl` 8.3.0 and libcurl 8.14.1: under a 2 s timeout, a
 transfer left alone for 3 s failed, although the server had answered after
-0.3 s.
+0.3 s (`design/evidence/2026-12-24-idle-transfer.R`).
 
 Both consumers run their own loop, one hop at a time, with their own steps
 between hops, and `ssrfr-v1.md` §1.3 requires that to work.
@@ -24,11 +24,13 @@ between hops, and `ssrfr-v1.md` §1.3 requires that to work.
 On the same day, separate one-connection pools driven from one loop overlapped
 fully: 50, 100 and 240 transfers against a server that answered after 0.5 s
 each took under a second. Each transfer held about 4 open files. Under a limit
-of 1,024 open files, 292 of 400 failed; under 4,096, none did. The failure
-reads "couldn't resolve host", even on a URL that held an IP address, and
-`ssrfr` would report it as `connect-failed`. At 1,024, 100 transfers succeeded
+of 1,024 open files, 292 of 400 failed; under 4,096, none did. At 1,024, 100 transfers succeeded
 with 400 other files open and mostly failed with 800
 (`design/evidence/2026-12-24-parallel-open-files.R`; macOS).
+
+A fetch that runs out of files does not say so. libcurl stops before it dials,
+so `ssrf_fetch()` returned `pin-mismatch` (check `absent`): the guard fails
+closed, and a shortage of files reads as a failed security check.
 
 ## Decision
 
@@ -39,8 +41,7 @@ with 400 other files open and mostly failed with 800
 3. **`max_active` has no default and a ceiling of 100.** How much runs at once
    is the application's decision (§9). ADR 0004 item 4 sets no ceiling on
    policy limits. This is an argument, not a policy field, and the ceiling is
-   there because running out of a process's resources looks like a network
-   failure.
+   there because running out of open files looks like a failed pin check.
 4. **Plain fetches only.** The variants of §6.9 and §6.10 stay single.
 
 Declined:

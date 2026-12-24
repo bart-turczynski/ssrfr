@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. None remains since §8 item 37 closed on 2026-12-24. *Amended 2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since §8 item 37 closed on 2026-12-24. *Amended 2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -556,7 +556,8 @@ and carries no ability to open a connection.
   is an operational error, not a silent override, so a loop cannot extend its own
   budget mid-chain by rebuilding its policy object. `total_timeout` bounds the
   time spent inside the chain's `ssrfr` calls (resolution, connection, transfer,
-  decoding), not the caller's own work between hops; `connect_timeout` applies to
+  decoding), not the caller's own work between hops, nor a hop's waiting inside a
+  batch (§2.7, *amended 2026-12-24*, #16); `connect_timeout` applies to
   each connection attempt.
 - **A wall-clock expiry SHOULD be set, with a short default.** This is
   **correctness, not security**: a stale binding still pins to an address that was
@@ -609,13 +610,15 @@ ssrf_fetch_batch(hops, max_active)   → a list of outcomes, one for each hop
 ```
 
 It fetches several prepared hops at once and returns when every one is done.
-Each outcome is one `ssrf_fetch()` could have returned for that hop alone,
-under the same checks and limits. Both functions run on one engine. The caller
-prepares any redirect and passes it in a later batch.
+Each binding's outcome is one `ssrf_fetch()` could have returned for it alone,
+under the same checks and limits. Both functions run on one engine, and what
+this document says of `ssrf_fetch()` and its binding holds for each binding in
+a batch. `ssrf_fetch()` itself still takes only a binding. The caller prepares
+any redirect and passes it in a later batch.
 
 - **Input.** `hops` is a list. An element is a fetchable binding, or a refusal
-  or failure that `ssrf_prepare_hop()` returned. A refusal or failure comes
-  back unchanged, connects to nothing and takes no slot. An empty list gives
+  or failure that `ssrf_prepare_hop()` returned, one whose `detail$step` is 1
+  to 8 (§6.8). A refusal or failure comes back unchanged, connects to nothing and takes no slot. An empty list gives
   an empty list.
 - **Cap.** `max_active` is the most hops fetched at one time: one whole number
   from 1 to 100, integer or double, with no default. It is checked even when
@@ -624,7 +627,9 @@ prepares any redirect and passes it in a later batch.
 - **Misuse.** The whole list is checked before any connection. Any other
   element, the same binding twice, or a bad `max_active` raises
   `ssrfr_error_invalid_argument`, and a spent binding raises
-  `ssrfr_error_spent_binding`. No binding is spent then.
+  `ssrfr_error_spent_binding`. A call that is wrong in both ways raises
+  `ssrfr_error_spent_binding`, the more specific kind (§6.6). No binding is
+  spent by any of these.
 - **Spending.** Once the list passes, every binding in it is spent, those still
   waiting for a slot included.
 - **Results.** They come back in the order of `hops`, with its names. The order
@@ -632,12 +637,13 @@ prepares any redirect and passes it in a later batch.
 - **Time.** A hop is charged against its chain's `total_timeout` from its own
   start to its own end, address failover included. Waiting for a slot is not
   charged, nor is waiting for the other hops to finish. The clock is wall time, so it includes the
-  moments R spends on the hops running beside it.
+  moments R spends on the hops running beside it. No limit bounds the call as a
+  whole.
 - **Independence.** A refusal, failure or limit in one hop does not stop or
   change another. Each connection attempt has its own handle and its own pool
   (INV-5, INV-6), and nothing one hop received is visible to another.
-- **Interrupt.** An interrupt closes every open connection and returns no
-  outcomes. Every binding stays spent.
+- **Interrupt.** An interrupt, or an unexpected R error inside `ssrfr`, closes
+  every open connection and returns no outcomes. Every binding stays spent.
 - **Memory.** Every body is held until the call returns. The help page says so
   and advises modest batches.
 
@@ -1968,8 +1974,8 @@ what the operator selects for this hop, from the original guarded attempt.
   supply the attempt counts and timings. Never attach capture state to a
   binding, ordinary outcome, diagnostic, hop record or chain. No shared
   collector, caller callback, file, live handle or automatic logging.
-- Select only the attempt that passed the existing pin check and opened a
-  connection, which ends failover. Associate it by original one-based attempt
+- Select only the attempt that passed the existing pin check and did not end as
+  `connect-failed` or `connect-timeout`: the one that ends failover. Associate it by original one-based attempt
   ordinal, even beyond §6.9's row limit. Discard provisional data between
   attempts. Never substitute an earlier attempt or carry options to a
   redirect. No attempt, exhausted failover or a deadline before connection
@@ -1981,7 +1987,7 @@ what the operator selects for this hop, from the original guarded attempt.
 #### Two independent byte budgets (SSRF-wfrlbgaj)
 
 **Headers.** Take the first bytes of the final raw `info$headers` buffer
-already obtained by `dep_curl_transfer()` in [R/dependencies.R](../../R/dependencies.R).
+the transport already obtained.
 Limit the copy to the smaller of `header_bytes` and `max_header_bytes`.
 On a response, refusal or failure, preserve whatever is present in buffer
 order, including informational blocks, duplicates, case, spacing, binary
@@ -2327,7 +2333,8 @@ reused connections; `r-binding.md` §6).
 - Concurrency limits. How many fetches run at once, and against which hosts, is
   the application's decision; §5.3's limits bound each hop and chain.
   `ssrf_fetch_batch()` (§2.7) therefore makes the caller state `max_active`, and
-  does not pace requests to a host. *Amended 2026-12-24* (#16).
+  does not pace requests to a host. Its range of 1 to 100 checks an argument; it
+  is not one of §5.3's limits. *Amended 2026-12-24* (#16).
 - A method allowlist. The application chooses the request method in its request
   plan; v1 has no policy field for it, and a redirect hop uses only the plan's
   method or §2.3's 301/302/303 transformation. An application that lets an
@@ -2497,9 +2504,9 @@ From 2026-09-30 they are also logged here:
   The original proposal (SHA-256 prefix `1424d10b`) now has higher
   private byte ceilings. §§6.1–6.9 remain unchanged.
 - **2026-12-24** (#16). The maintainer ratified §2.7, the batch of prepared
-  hops (§8 item 37, ADR 0009), with a pointer in §2.2 and a sentence in §9.
-  §6.10 now names its two capture points by what they are, not by internal
-  functions; its meaning is unchanged. No reason code, cause or misuse class
+  hops (§8 item 37, ADR 0009), with a pointer in §2.2, the waiting exception in
+  §2.5 and two sentences in §9. §6.10 now names its capture points and its header
+  source by what they are, not by internal functions; its meaning is unchanged. No reason code, cause or misuse class
   changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this

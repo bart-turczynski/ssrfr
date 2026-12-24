@@ -2,7 +2,7 @@
 # of `max_active` (ssrfr-v1.md §2.7; #16): what makes many transfers at once
 # fail, how that looks to the caller, and whether 100 stays clear of it.
 #
-# This drives curl alone (no ssrfr) the way ssrfr's transport does: every
+# The transfer cases drive curl alone (no ssrfr) the way ssrfr's transport does: every
 # transfer in its own pool of one connection, one libcurl round per
 # multi_run(timeout = 0). The URL holds an IP address, so no name is looked
 # up. The server is httpuv in a second R process and answers each request
@@ -10,9 +10,13 @@
 # R process whose open-file limit, soft and hard, is set first. `others` is
 # how many files that process already had open for something else.
 #
+# The last cases run one ssrf_fetch() with only a few files left to open, to
+# show what ssrfr itself reports then. They need ssrfr, and are skipped where
+# it is not installed.
+#
 #   Rscript --vanilla design/evidence/2026-12-24-parallel-open-files.R
 #
-# Not for Windows. Needs curl, callr, httpuv and later, and a free loopback
+# Not for Windows. Needs curl, callr, httpuv, later and promises, and a free loopback
 # port (SSRFR_PROBE_PORT, default 18183). Captured output:
 # 2026-12-24-parallel-open-files.txt.
 
@@ -76,7 +80,55 @@ run_case <- function(limit, n, others) {
   }
 }
 
+# One guarded fetch with `free` files left under `limit`. The hop is prepared
+# first, while files are plentiful, as in a batch.
+run_fetch <- function(limit, free) {
+  policy <- ssrfr::ssrf_policy(
+    allow_ranges = "127.0.0.1/32",
+    allow_schemes = "http",
+    allow_ports = port
+  )
+  hop <- ssrfr::ssrf_prepare_hop(url, policy, request = list())
+  stopifnot(inherits(hop, "ssrfr_binding"))
+  pools <- list()
+  while (open_files() < limit - 20L) {
+    pools[[length(pools) + 1L]] <- one_pool()
+  }
+  files <- list()
+  repeat {
+    one <- tryCatch(
+      suppressWarnings(file("/dev/null", "r")),
+      error = function(e) NULL
+    )
+    if (is.null(one)) {
+      break
+    }
+    files[[length(files) + 1L]] <- one
+  }
+  for (one in files[seq_len(free)]) {
+    close(one)
+  }
+  outcome <- ssrfr::ssrf_fetch(hop)
+  for (one in files[-seq_len(free)]) {
+    close(one)
+  }
+  cat(sprintf(
+    "limit %5d | files left %2d | one ssrf_fetch(): %s\n",
+    limit,
+    free,
+    if (inherits(outcome, "ssrfr_failure")) {
+      sprintf("cause %s, check %s", outcome$cause, outcome$detail$check)
+    } else {
+      class(outcome)[[1]]
+    }
+  ))
+}
+
 args <- as.integer(commandArgs(TRUE))
+if (length(args) == 2L) {
+  run_fetch(args[[1]], args[[2]])
+  quit(status = 0)
+}
 if (length(args) == 3L) {
   run_case(args[[1]], args[[2]], args[[3]])
   quit(status = 0)
@@ -130,5 +182,17 @@ for (i in seq_len(nrow(cases))) {
     as.integer(case$n),
     as.integer(case$others)
   ))
+}
+if (requireNamespace("ssrfr", quietly = TRUE)) {
+  for (free in c(1L, 2L, 16L)) {
+    system(sprintf(
+      "ulimit -Sn 256 && ulimit -Hn 256 && exec '%s' --vanilla '%s' 256 %d 2>&1",
+      rscript,
+      script,
+      free
+    ))
+  }
+} else {
+  cat("ssrfr is not installed: the ssrf_fetch() cases are skipped\n")
 }
 invisible(server$kill())

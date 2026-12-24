@@ -16,8 +16,11 @@ limit  1024 | others    0 | transfers 400 | peak open 1024 | 0.6 s | 292 curl_er
     Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
 limit  4096 | others    0 | transfers  50 | peak open  208 | 0.5 s | 50 ok
 limit  4096 | others    0 | transfers 100 | peak open  408 | 0.6 s | 100 ok
-limit  4096 | others    0 | transfers 240 | peak open  968 | 0.7 s | 240 ok
+limit  4096 | others    0 | transfers 240 | peak open  968 | 0.6 s | 240 ok
 limit  4096 | others    0 | transfers 400 | peak open 1608 | 0.8 s | 400 ok
 limit  1024 | others  400 | transfers 100 | peak open  806 | 0.6 s | 100 ok
 limit  1024 | others  800 | transfers 100 | peak open 1024 | 0.5 s | 91 curl_error_couldnt_resolve_host, 9 ok
     Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit   256 | files left  1 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left  2 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left 16 | one ssrf_fetch(): ssrfr_response

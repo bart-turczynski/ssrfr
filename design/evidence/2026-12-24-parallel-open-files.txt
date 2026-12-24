@@ -1,0 +1,130 @@
+# Output of 2026-12-24-parallel-open-files.R, captured 2026-12-24.
+
+== macOS (host)
+curl 8.3.0 | libcurl 8.14.1-DEV | R 4.6.2 | aarch64-apple-darwin23
+limit   256 | others    0 | transfers  50 | peak open  208 | 0.6 s | 50 ok
+limit   256 | others    0 | transfers 100 | peak open  256 | 0.5 s | 76 curl_error_couldnt_resolve_host, 24 ok
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit   256 | others    0 | transfers 240 | peak open  256 | 0.1 s | 240 curl_error_couldnt_resolve_host
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit   256 | others    0 | transfers 400 | peak open  256 | 0.1 s | 400 curl_error_couldnt_resolve_host
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit  1024 | others    0 | transfers  50 | peak open  208 | 0.5 s | 50 ok
+limit  1024 | others    0 | transfers 100 | peak open  408 | 0.6 s | 100 ok
+limit  1024 | others    0 | transfers 240 | peak open  968 | 0.6 s | 240 ok
+limit  1024 | others    0 | transfers 400 | peak open 1024 | 0.6 s | 292 curl_error_couldnt_resolve_host, 108 ok
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit  4096 | others    0 | transfers  50 | peak open  208 | 0.5 s | 50 ok
+limit  4096 | others    0 | transfers 100 | peak open  408 | 0.6 s | 100 ok
+limit  4096 | others    0 | transfers 240 | peak open  968 | 0.6 s | 240 ok
+limit  4096 | others    0 | transfers 400 | peak open 1608 | 0.8 s | 400 ok
+limit  1024 | others  400 | transfers 100 | peak open  806 | 0.6 s | 100 ok
+limit  1024 | others  800 | transfers 100 | peak open 1024 | 0.5 s | 91 curl_error_couldnt_resolve_host, 9 ok
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit   256 | files left  1 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left  2 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left 16 | one ssrf_fetch(): ssrfr_response
+
+# Linux: the images of 2026-09-25-linux-transport-matrix.sh, each with this
+# branch's ssrfr added, run with --network none. rocker/r-ver:4.6, behind the
+# ubuntu2404 tag, is Ubuntu 26.04 by now, not 24.04.
+#
+# On Linux a "peak open" of 6 or 8 beside failures is no real count: with no
+# file left to open, R cannot list /proc/self/fd, and the listing is empty.
+
+== Ubuntu 22.04.5 (docker ssrfr-probe:ubuntu2204)
+curl 8.3.0 | libcurl 7.81.0 | R 4.4.1 | aarch64-unknown-linux-gnu
+limit   256 | others    0 | transfers  50 | peak open  160 | 0.6 s | 50 ok
+limit   256 | others    0 | transfers 100 | peak open    8 | 0.5 s | 53 curl_error_couldnt_connect, 47 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | others    0 | transfers 240 | peak open    8 | 0.5 s | 239 curl_error_couldnt_connect, 1 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | others    0 | transfers 400 | peak open    8 | 0.6 s | 399 curl_error_couldnt_connect, 1 ok
+    Couldn't connect to server [127.0.0.1]
+limit  1024 | others    0 | transfers  50 | peak open  160 | 0.5 s | 50 ok
+limit  1024 | others    0 | transfers 100 | peak open  310 | 0.6 s | 100 ok
+limit  1024 | others    0 | transfers 240 | peak open  730 | 0.7 s | 240 ok
+limit  1024 | others    0 | transfers 400 | peak open    8 | 0.7 s | 185 curl_error_couldnt_connect, 215 ok
+    Couldn't connect to server [127.0.0.1]
+limit  4096 | others    0 | transfers  50 | peak open  160 | 0.6 s | 50 ok
+limit  4096 | others    0 | transfers 100 | peak open  310 | 0.6 s | 100 ok
+limit  4096 | others    0 | transfers 240 | peak open  730 | 0.7 s | 240 ok
+limit  4096 | others    0 | transfers 400 | peak open 1210 | 0.9 s | 400 ok
+limit  1024 | others  400 | transfers 100 | peak open  708 | 0.6 s | 100 ok
+limit  1024 | others  800 | transfers 100 | peak open  808 | 0.5 s | 83 curl_error_couldnt_connect, 17 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | files left  1 | one ssrf_fetch(): ssrfr_response
+limit   256 | files left  2 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left 16 | one ssrf_fetch(): ssrfr_response
+
+== Ubuntu 26.04.1 (docker ssrfr-probe:ubuntu2404)
+curl 8.3.0 | libcurl 8.18.0 | R 4.6.2 | aarch64-unknown-linux-gnu
+limit   256 | others    0 | transfers  50 | peak open  107 | 0.6 s | 50 ok
+limit   256 | others    0 | transfers 100 | peak open  207 | 0.6 s | 100 ok
+limit   256 | others    0 | transfers 240 | peak open    6 | 0.6 s | 230 curl_error_couldnt_connect, 10 ok
+    Could not connect to server [127.0.0.1]: failed to open socket: Too many open files
+limit   256 | others    0 | transfers 400 | peak open    6 | 0.1 s | 400 curl_error_couldnt_connect
+    Could not connect to server [127.0.0.1]: failed to open socket: Too many open files
+limit  1024 | others    0 | transfers  50 | peak open  107 | 0.5 s | 50 ok
+limit  1024 | others    0 | transfers 100 | peak open  207 | 0.6 s | 100 ok
+limit  1024 | others    0 | transfers 240 | peak open  487 | 0.7 s | 240 ok
+limit  1024 | others    0 | transfers 400 | peak open  807 | 0.7 s | 400 ok
+limit  4096 | others    0 | transfers  50 | peak open  107 | 0.5 s | 50 ok
+limit  4096 | others    0 | transfers 100 | peak open  207 | 0.6 s | 100 ok
+limit  4096 | others    0 | transfers 240 | peak open  487 | 0.7 s | 240 ok
+limit  4096 | others    0 | transfers 400 | peak open  807 | 0.9 s | 400 ok
+limit  1024 | others  400 | transfers 100 | peak open  606 | 0.6 s | 100 ok
+limit  1024 | others  800 | transfers 100 | peak open 1006 | 0.6 s | 100 ok
+limit   256 | files left  1 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left  2 | one ssrf_fetch(): ssrfr_response
+limit   256 | files left 16 | one ssrf_fetch(): ssrfr_response
+
+== Rocky Linux 9.9, libcurl-minimal (docker ssrfr-probe:rocky9)
+curl 8.3.0 | libcurl 7.76.1 | R 4.6.2 | aarch64-redhat-linux-gnu
+limit   256 | others    0 | transfers  50 | peak open  160 | 0.6 s | 50 ok
+limit   256 | others    0 | transfers 100 | peak open    8 | 0.5 s | 53 curl_error_couldnt_connect, 47 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | others    0 | transfers 240 | peak open    8 | 0.5 s | 239 curl_error_couldnt_connect, 1 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | others    0 | transfers 400 | peak open    8 | 0.6 s | 399 curl_error_couldnt_connect, 1 ok
+    Couldn't connect to server [127.0.0.1]
+limit  1024 | others    0 | transfers  50 | peak open  160 | 0.5 s | 50 ok
+limit  1024 | others    0 | transfers 100 | peak open  310 | 0.6 s | 100 ok
+limit  1024 | others    0 | transfers 240 | peak open  730 | 0.6 s | 240 ok
+limit  1024 | others    0 | transfers 400 | peak open    8 | 0.7 s | 185 curl_error_couldnt_connect, 215 ok
+    Couldn't connect to server [127.0.0.1]
+limit  4096 | others    0 | transfers  50 | peak open  160 | 0.5 s | 50 ok
+limit  4096 | others    0 | transfers 100 | peak open  310 | 0.6 s | 100 ok
+limit  4096 | others    0 | transfers 240 | peak open  730 | 0.8 s | 240 ok
+limit  4096 | others    0 | transfers 400 | peak open 1210 | 1.0 s | 400 ok
+limit  1024 | others  400 | transfers 100 | peak open  708 | 0.6 s | 100 ok
+limit  1024 | others  800 | transfers 100 | peak open  808 | 0.5 s | 83 curl_error_couldnt_connect, 17 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | files left  1 | one ssrf_fetch(): ssrfr_response
+limit   256 | files left  2 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left 16 | one ssrf_fetch(): ssrfr_response
+
+== Rocky Linux 9.9, full libcurl (docker ssrfr-probe:rocky9full)
+curl 8.3.0 | libcurl 7.76.1 | R 4.6.2 | aarch64-redhat-linux-gnu
+limit   256 | others    0 | transfers  50 | peak open  160 | 0.6 s | 50 ok
+limit   256 | others    0 | transfers 100 | peak open    8 | 0.5 s | 53 curl_error_couldnt_connect, 47 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | others    0 | transfers 240 | peak open    8 | 0.5 s | 239 curl_error_couldnt_connect, 1 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | others    0 | transfers 400 | peak open    8 | 0.6 s | 399 curl_error_couldnt_connect, 1 ok
+    Couldn't connect to server [127.0.0.1]
+limit  1024 | others    0 | transfers  50 | peak open  160 | 0.5 s | 50 ok
+limit  1024 | others    0 | transfers 100 | peak open  310 | 0.6 s | 100 ok
+limit  1024 | others    0 | transfers 240 | peak open  730 | 0.6 s | 240 ok
+limit  1024 | others    0 | transfers 400 | peak open    8 | 0.6 s | 185 curl_error_couldnt_connect, 215 ok
+    Couldn't connect to server [127.0.0.1]
+limit  4096 | others    0 | transfers  50 | peak open  160 | 0.5 s | 50 ok
+limit  4096 | others    0 | transfers 100 | peak open  310 | 0.6 s | 100 ok
+limit  4096 | others    0 | transfers 240 | peak open  730 | 0.7 s | 240 ok
+limit  4096 | others    0 | transfers 400 | peak open 1210 | 1.0 s | 400 ok
+limit  1024 | others  400 | transfers 100 | peak open  708 | 0.6 s | 100 ok
+limit  1024 | others  800 | transfers 100 | peak open  808 | 0.5 s | 83 curl_error_couldnt_connect, 17 ok
+    Couldn't connect to server [127.0.0.1]
+limit   256 | files left  1 | one ssrf_fetch(): ssrfr_response
+limit   256 | files left  2 | one ssrf_fetch(): cause pin-mismatch, check absent
+limit   256 | files left 16 | one ssrf_fetch(): ssrfr_response

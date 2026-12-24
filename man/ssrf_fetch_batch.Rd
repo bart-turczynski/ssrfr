@@ -22,7 +22,8 @@ A list with one outcome for each element of \code{hops}, in the same
 order and with the same names: the response, failure or refusal
 \code{\link[=ssrf_fetch]{ssrf_fetch()}} describes. An empty list gives an empty list. The order in
 which the hops are fetched is not promised. Each binding's \code{state} records
-what fetching it did, as after \code{\link[=ssrf_fetch]{ssrf_fetch()}}, and \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}
+what fetching it did, as after \code{\link[=ssrf_fetch]{ssrf_fetch()}}, so \code{state$elapsed} tells
+how long a hop took, which timing the call does not. \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}
 takes the binding with its outcome.
 
 An element that is anything else, the same binding twice, or a bad
@@ -71,15 +72,16 @@ binding stays spent.
 }
 \section{Open files}{
 
-Each hop being fetched needs about four open files, fewer on some systems,
-and a process may open only so many (\code{ulimit -n}). When they run out,
+Each hop being fetched needs about four open files, fewer on some systems.
+Hops that have ended keep theirs until R's garbage collector runs; \code{ssrfr}
+runs it when needed, so that the hops of a long list hold about 600 files at
+the most. A process may open only so many (\code{ulimit -n}). When they run out,
 libcurl cannot connect, and the hop fails as \code{"pin-mismatch"} with
 \code{detail$check} \code{"absent"}, the same outcome as a connection that could not
 be confirmed: \code{ssrfr} fails closed, and a shortage of files reads as a
 failed security check. \code{\link[=ssrf_fetch]{ssrf_fetch()}} does the same. If several hops of a
-batch end that way, lower \code{max_active} or raise the limit. That
-\code{max_active} accepts 100 is no promise that the process has the files for
-it.
+batch end that way, lower \code{max_active} or raise the limit. That \code{max_active}
+accepts 100 is no promise that the process has the files for it.
 }
 
 \examples{

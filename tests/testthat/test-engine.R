@@ -212,6 +212,35 @@ test_that("the wait between turns leaves out the time the turn took", {
   expect_identical(rest_of_wait(0, 0), 0)
 })
 
+# Freeing the pools of ended transfers takes time, so it comes before a hop's
+# clock starts, and before a failover's time left is read.
+test_that("pools are freed before a hop's time is read", {
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 0
+  clock$due <- c(TRUE, FALSE, TRUE)
+  local_mocked_bindings(
+    now = function() clock$at,
+    elapsed_since = function(start) clock$at - start,
+    free_curl_pools = function() {
+      clock$at <- clock$at + if (clock$due[[1L]]) 4 else 0
+      clock$due <- clock$due[-1L]
+    }
+  )
+  bindings <- spent_bindings(
+    "a",
+    loopback_policy(total_timeout = 10),
+    c("127.0.0.1", "127.0.0.2")
+  )
+  fake <- local_fake_transfer(unconnected_script())
+  run_bindings(bindings, slots = 1L)
+  expect_length(clock$due, 0L)
+  expect_identical(
+    vapply(fake$options, function(opts) opts$timeout_ms, 0L),
+    c(10000L, 6000L)
+  )
+  expect_identical(bindings$a$state$elapsed, 4)
+})
+
 # The one test here with real transfers. The server answers neither request
 # before it has read both, so a second transfer that waited for the first
 # would leave both to time out.

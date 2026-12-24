@@ -65,9 +65,10 @@ call with the same binding is an error of class
 spent binding stays readable: its \code{state} records the response status,
 the \code{Location} field, the address the connection was pinned to, the
 \code{Accept-Encoding} value \code{ssrfr} asked libcurl to send on that connection
-(\code{accept_encoding}) and each address tried. A recorded status alone does
-not mean the fetch succeeded: a size-limit failure and a
-\code{"redirect-limit"} refusal record one too.
+(\code{accept_encoding}), each address tried and the seconds its chain has used
+(\code{elapsed}): in lookups and fetches, \code{budget$elapsed} of them before this
+fetch. A recorded status alone does not mean the fetch succeeded: a
+size-limit failure and a \code{"redirect-limit"} refusal record one too.
 
 When a name resolved to several addresses, they are tried in the order
 the resolver returned them, moving on only when a connection could not be

@@ -41,15 +41,16 @@
 #' binding stays spent.
 #'
 #' @section Open files:
-#' Each hop being fetched needs about four open files, fewer on some systems,
-#' and a process may open only so many (`ulimit -n`). When they run out,
+#' Each hop being fetched needs about four open files, fewer on some systems.
+#' Hops that have ended keep theirs until R's garbage collector runs; `ssrfr`
+#' runs it when needed, so that the hops of a long list hold about 600 files at
+#' the most. A process may open only so many (`ulimit -n`). When they run out,
 #' libcurl cannot connect, and the hop fails as `"pin-mismatch"` with
 #' `detail$check` `"absent"`, the same outcome as a connection that could not
 #' be confirmed: `ssrfr` fails closed, and a shortage of files reads as a
 #' failed security check. [ssrf_fetch()] does the same. If several hops of a
-#' batch end that way, lower `max_active` or raise the limit. That
-#' `max_active` accepts 100 is no promise that the process has the files for
-#' it.
+#' batch end that way, lower `max_active` or raise the limit. That `max_active`
+#' accepts 100 is no promise that the process has the files for it.
 #'
 #' @param hops A list. Each element is a binding from [ssrf_prepare_hop()]
 #'   that has not been fetched, or a refusal or failure that
@@ -64,7 +65,8 @@
 #'   order and with the same names: the response, failure or refusal
 #'   [ssrf_fetch()] describes. An empty list gives an empty list. The order in
 #'   which the hops are fetched is not promised. Each binding's `state` records
-#'   what fetching it did, as after [ssrf_fetch()], and [ssrf_hop_record()]
+#'   what fetching it did, as after [ssrf_fetch()], so `state$elapsed` tells
+#'   how long a hop took, which timing the call does not. [ssrf_hop_record()]
 #'   takes the binding with its outcome.
 #'
 #'   An element that is anything else, the same binding twice, or a bad

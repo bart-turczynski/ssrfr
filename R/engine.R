@@ -126,6 +126,7 @@ abandon_fetches <- function(fetches) {
 # Starts the clock of a fetch that has a slot, and services it for the first
 # time. The time before this is not the hop's (§2.7).
 start_fetch <- function(fetch, alone) {
+  free_curl_pools()
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
@@ -137,6 +138,9 @@ start_fetch <- function(fetch, alone) {
 # Starts the attempt at the next validated address. Interrupts wait until
 # the open transfer is where abandon_fetches() finds it.
 start_attempt <- function(fetch) {
+  # Before the time left is read: start_fetch() has just done it for a first
+  # attempt, so here it can only delay a failover.
+  free_curl_pools()
   # §6.6: no attempt is made once total_timeout is spent, the first included.
   if (fetch$remaining() <= 0) {
     last <- if (is.null(fetch$attempt)) NA_character_ else fetch$attempt$address

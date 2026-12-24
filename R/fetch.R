@@ -41,9 +41,10 @@ connected_cause <- function(error) {
 #' spent binding stays readable: its `state` records the response status,
 #' the `Location` field, the address the connection was pinned to, the
 #' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
-#' (`accept_encoding`) and each address tried. A recorded status alone does
-#' not mean the fetch succeeded: a size-limit failure and a
-#' `"redirect-limit"` refusal record one too.
+#' (`accept_encoding`), each address tried and the seconds its chain has used
+#' (`elapsed`): in lookups and fetches, `budget$elapsed` of them before this
+#' fetch. A recorded status alone does not mean the fetch succeeded: a
+#' size-limit failure and a `"redirect-limit"` refusal record one too.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be

@@ -56,7 +56,8 @@ test_that("outcomes come back in order, with the names of the hops", {
   for (given in list(NULL, c("x", ""), c("x", "x"), c("x", NA))) {
     hops <- unname(batch_hops(c("a", "b")))
     names(hops) <- given
-    expect_identical(names(ssrf_fetch_batch(hops, 1L)), given)
+    results <- ssrf_fetch_batch(hops, 1L)
+    expect_identical(attributes(results), attributes(hops))
   }
 })
 
@@ -258,6 +259,45 @@ test_that("max_active accepts 1 to 100 and is the most that run at once", {
   }
 })
 
+# §2.7: a hop's time is its own. Its clock starts with its slot, and hops that
+# end at once, however many are queued, hold up none that is running.
+test_that("a hop is charged neither for its wait nor for a queue behind it", {
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 0
+  local_mocked_bindings(
+    now = function() clock$at,
+    elapsed_since = function(start) clock$at - start
+  )
+  # One slot: each hop takes 9 of its 10 seconds.
+  hops <- batch_hops(c("a", "b", "c"), loopback_policy(total_timeout = 10))
+  local_fake_transfer(ok_script(on_end = function() clock$at <- clock$at + 9))
+  results <- ssrf_fetch_batch(hops, max_active = 1)
+  expect_identical(clock$at, 27)
+  for (name in names(hops)) {
+    expect_s3_class(results[[name]], "ssrfr_response")
+    expect_identical(hops[[name]]$state$elapsed, 9)
+  }
+
+  # Two slots: "slow" needs one more round, while each hop of a long queue
+  # ends in its first and takes a second.
+  clock$at <- 0
+  quick <- paste0("quick", 1:20)
+  hops <- batch_hops(c("slow", quick), loopback_policy(total_timeout = 5))
+  local_fake_transfer(function(opts, i) {
+    if (startsWith(opts$url, "http://slow")) {
+      return(ok_script(waits = 1L))
+    }
+    unconnected_script(on_end = function() clock$at <- clock$at + 1)
+  })
+  results <- ssrf_fetch_batch(hops, max_active = 2)
+  expect_s3_class(results$slow, "ssrfr_response")
+  expect_identical(hops$slow$state$elapsed, 1)
+  for (name in quick) {
+    expect_identical(results[[name]]$cause, "connect-failed")
+    expect_lte(hops[[name]]$state$elapsed, 1)
+  }
+})
+
 # --- real transfers -----------------------------------------------------------
 
 # A server that answers only while `slots` requests are open, or all that are
@@ -268,33 +308,34 @@ test_that("max_active accepts 1 to 100 and is the most that run at once", {
 local_barrier_server <- function(slots, total, env = parent.frame()) {
   server <- local_server_process(
     function(s, io, slots, total) {
-      cons <- list()
-      paths <- character()
+      open <- new.env()
+      open$cons <- list()
+      open$paths <- character()
       most <- 0L
       accept <- function() {
         con <- socketAccept(s, blocking = TRUE, open = "r+b", timeout = 20)
         head <- rawToChar(io$head(con))
-        cons <<- c(cons, list(con))
-        paths <<- c(paths, sub("^GET (/[^ ]*) .*$", "\\1", head))
+        open$cons <- c(open$cons, list(con))
+        open$paths <- c(open$paths, sub("^GET (/[^ ]*) .*$", "\\1", head))
       }
       for (left in total:1) {
-        while (length(cons) < min(slots, left)) {
+        while (length(open$cons) < min(slots, left)) {
           accept()
         }
-        if (length(cons) < left && socketSelect(list(s), timeout = 0.3)) {
+        if (length(open$cons) < left && socketSelect(list(s), timeout = 0.3)) {
           accept()
         }
-        most <- max(most, length(cons))
+        most <- max(most, length(open$cons))
         writeBin(
           charToRaw(paste0(
             "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
-            paths[[1L]]
+            open$paths[[1L]]
           )),
-          cons[[1L]]
+          open$cons[[1L]]
         )
-        close(cons[[1L]])
-        cons <- cons[-1L]
-        paths <- paths[-1L]
+        close(open$cons[[1L]])
+        open$cons <- open$cons[-1L]
+        open$paths <- open$paths[-1L]
       }
       most
     },
@@ -425,7 +466,7 @@ test_that("no header, body, cookie or limit of one hop shows in another", {
   hops <- Map(
     function(id, size) {
       ssrf_prepare_hop(
-        pinned_url(port, paste0("/echo/", id)),
+        pinned_url(port, file.path("/echo", id)),
         loopback_policy(port, max_response_size = size),
         request = list(
           method = "POST",
@@ -594,6 +635,38 @@ test_that("an interrupt closes every connection of a batch", {
     server$process$get_result(),
     list(ends = c(0L, 0L, 0L), more = FALSE)
   )
+})
+
+# A pool keeps files open until R frees it (R/dependencies.R), so a long batch
+# must not leave that to chance: a process without files cannot connect.
+test_that("the pools of ended transfers do not pile up", {
+  # The real limit would hardly show: R also collects by itself. Whatever an
+  # earlier test still holds counts too.
+  gc()
+  before <- curl_pools_held()
+  local_mocked_bindings(most_curl_pools = before + 6)
+  most <- new.env(parent = emptyenv())
+  most$held <- 0L
+  open <- open_transfer
+  local_mocked_bindings(open_transfer = function(attempt) {
+    transfer <- open(attempt)
+    most$held <- max(most$held, curl_pools_held())
+    transfer
+  })
+  mock_answers("127.0.0.1")
+  port <- free_port()
+  # Nothing listens there, so each transfer is real and ends at once.
+  hops <- lapply(1:60, function(i) {
+    ssrf_prepare_hop(pinned_url(port), loopback_policy(port), request = list())
+  })
+  results <- ssrf_fetch_batch(hops, max_active = 4)
+  expect_identical(
+    unique(vapply(results, function(x) x$cause, "")),
+    "connect-failed"
+  )
+  expect_identical(most$held, before + 6)
+  gc()
+  expect_lte(curl_pools_held(), before)
 })
 
 # --- the documented loop ------------------------------------------------------

@@ -379,16 +379,16 @@ test_that("a progress-only header stop cancels before any delivery", {
 
 test_that("a failed cut keeps only deliveries accepted before the cut", {
   make_callback <- attempt_address_on_body
-  for (field in c("body", "truncated")) {
+  for (field in c("chunks", "cut")) {
     local({
       local_mocked_bindings(attempt_address_on_body = function(seen, ...) {
         accept <- make_callback(seen, ...)
         function(x, received) {
-          if (!seen$bytes) {
+          if (!seen$body$bytes) {
             return(accept(x, received))
           }
           # Interrupt the real callback just before or after storing the cut.
-          lockBinding(field, seen)
+          lockBinding(field, seen$body)
           tryCatch(accept(x, received), error = function(e) FALSE)
         }
       })
@@ -405,12 +405,12 @@ test_that("a failed append cannot inflate source_bytes beyond accepted data", {
   local_mocked_bindings(attempt_address_on_body = function(seen, ...) {
     accept <- make_callback(seen, ...)
     function(x, received) {
-      if (!seen$bytes) {
+      if (!seen$body$bytes) {
         return(accept(x, received))
       }
       # Simulate the wrapper stopping after the counter advanced, before
       # the second chunk was stored. The diagnostic count stays unchanged.
-      seen$bytes <- seen$bytes + length(x)
+      seen$body$bytes <- seen$body$bytes + length(x)
       FALSE
     }
   })

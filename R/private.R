@@ -157,7 +157,7 @@ private_read <- function(expr) {
 }
 
 private_headers <- function(private, policy, transfer) {
-  if (private$header_bytes > 0) {
+  if (!is.null(private) && private$header_bytes > 0) {
     private$headers <- private_read({
       buffer <- transfer[["headers"]]
       if (is.raw(buffer) && !is.object(buffer)) {
@@ -168,10 +168,14 @@ private_headers <- function(private, policy, transfer) {
   }
 }
 
-# Copy before parsing, then reuse the guard's final reading. A status
-# alone does not establish that the last header block ended.
-private_extent <- function(private, transfer, seen) {
-  private$extent <- private_read(private_extent_of(transfer, seen))
+# Copy before parsing, then reuse the guard's final reading, `header`, and
+# the attempt's `account`. A status alone does not establish that the last
+# header block ended.
+private_extent <- function(private, transfer, header, account) {
+  if (is.null(private)) {
+    return(invisible(NULL))
+  }
+  private$extent <- private_read(private_extent_of(transfer, header, account))
   if (!is.null(private$headers)) {
     private$headers <- private_read({
       if (!is.null(private$extent)) {
@@ -186,54 +190,36 @@ private_extent <- function(private, transfer, seen) {
 # "incomplete" for a transfer that did not run to its end, else whether the
 # final block ended. "unknown" when these bytes show no final status line, when
 # libcurl reports no final status, and when they are not the bytes measured.
-private_extent_of <- function(transfer, seen) {
-  if (private_cut_short(transfer, seen)) {
+private_extent_of <- function(transfer, header, account) {
+  if (account$cut_short) {
     return("incomplete")
   }
-  final <- header_final(seen$header)
+  final <- header_final(header)
   if (
     transfer$status < 200 ||
       is.null(final) ||
-      !header_is_of(seen$header, transfer$headers)
+      !header_is_of(header, transfer$headers)
   ) {
     return("unknown")
   }
   if (final$ended) "complete" else "incomplete"
 }
 
-# Whether libcurl, a callback or the guard ended the transfer early.
-private_cut_short <- function(transfer, seen) {
-  transfer$aborted ||
-    length(transfer$failed) ||
-    !is.null(transfer$error) ||
-    !is.null(seen$abort)
-}
-
-# Only forced inside private_read() for a failure without a response.
-# A data callback can fail between advancing the counter and storing a
-# delivery. In that case measure the actual chunks, even beyond the cap.
-private_accepted_size <- function(seen, transfer) {
-  if (!is.null(seen$before_cut)) {
-    return(seen$before_cut)
+# What the fetch's `result` leaves for the capture, once attempt number `i`,
+# whose `account` this is, connected and so ended the failover: its number,
+# and on a failure the bytes the body accepted. The last deadline check can
+# turn a validated response into a failure too; the accepted bytes are then
+# that response's, a confirmed cut included.
+private_result <- function(private, i, policy, account, result) {
+  if (is.null(private)) {
+    return(invisible(NULL))
   }
-  size <- seen$bytes
-  if ("data" %in% transfer$failed) {
-    size <- 0
-    for (chunk in seen$body) {
-      if (!is.raw(chunk) || is.object(chunk)) {
-        return(NULL)
-      }
-      size <- size + length(chunk)
-    }
-  }
-  size
-}
-
-private_prefix <- function(private, policy, chunks, size) {
-  if (private$failure_bytes > 0) {
+  private$attempt <- i
+  if (inherits(result, "ssrfr_failure") && private$failure_bytes > 0) {
     private$prefix <- private_read({
+      accepted <- account$accepted
       cap <- min(private$failure_bytes, policy$max_response_size)
-      private_copy(chunks, size, cap, private$extent)
+      private_copy(accepted$chunks, accepted$size, cap, private$extent)
     })
   }
 }

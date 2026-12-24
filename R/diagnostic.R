@@ -61,7 +61,6 @@ new_observations <- function() {
 }
 
 private_pair <- function(value, obs) {
-  obs$current <- obs$delivery <- NULL
   data <- as.list(obs)
   data <- data[!vapply(data, is.null, logical(1))]
   structure(
@@ -347,28 +346,81 @@ observe_dns <- function(obs, out) {
   })
 }
 
+# Counts the decoded bytes of every delivery at the write callback's entry
+# (§6.9), apart from the bytes the guard accepts. `bytes` turns NA, for good,
+# when a count fails, and `complete` FALSE; the callback goes on either way.
+new_delivery_counter <- function() {
+  counter <- new.env(parent = emptyenv())
+  counter$bytes <- 0
+  counter$complete <- TRUE
+  counter
+}
+
+count_delivery <- function(counter, x) {
+  if (!is.null(counter)) {
+    previous <- counter$bytes
+    counter$bytes <- NA_real_
+    observe(counter, counter$bytes <- delivery_total(previous, x))
+  }
+}
+
 delivery_total <- function(previous, x) previous + length(x)
 
-attempt_metrics <- function(obs, opts, seen, transfer) {
+# Adds the row of the fetch's attempt number `i` (§6.9), once it has ended:
+# what was measured, from the `attempt` and its `transfer`, then what its
+# `account` says. A fault in the measurements loses only those.
+observe_attempt <- function(obs, i, attempt, transfer, account) {
+  if (is.null(obs)) {
+    return(invisible(NULL))
+  }
+  if (!attempt$counter$complete) {
+    obs$complete <- FALSE
+  }
+  row <- NULL
+  observe(obs, row <- attempt_metrics(attempt, transfer))
+  observe(obs, keep_attempt(obs, i, attempt_row(obs, i, row, account)))
+}
+
+attempt_metrics <- function(attempt, transfer) {
+  seen <- attempt$seen
+  list(
+    connect_ms = attempt$opts$connecttimeout_ms,
+    total_ms = attempt$opts$timeout_ms,
+    protocols = if (is.null(attempt$opts$protocols_str)) "mask" else "string",
+    retained = seen$body$bytes,
+    observed = if (is.null(transfer) && !seen$body_started) {
+      NA_real_
+    } else {
+      attempt$counter$bytes
+    },
+    times = attempt_times(transfer),
+    stopped = isTRUE(transfer$aborted),
+    # The limit a callback stopped the transfer at, which need not be what
+    # ended the attempt.
+    check = seen$abort$check,
+    limit = seen$abort$limit
+  )
+}
+
+# The seconds curl reports for each phase of `transfer`, NA for one it does
+# not. No reading establishes the TLS handshake's (§6.9).
+attempt_times <- function(transfer) {
+  times <- transfer$times
+  if (is.null(times)) {
+    times <- c(connect = transfer$connect)
+  }
   phases <- c(
     "redirect",
     "namelookup",
     "connect",
     "pretransfer",
     "starttransfer",
-    "total",
-    "handshake"
+    "total"
   )
-  times <- vapply(
+  read <- vapply(
     phases,
     function(key) {
-      if (key == "handshake") {
-        return(NA_real_)
-      }
-      x <- transfer$times[key]
-      if (key == "connect" && is.null(transfer$times)) {
-        x <- transfer$connect
-      }
+      x <- times[key]
       if (is.numeric(x) && length(x) == 1L && is.finite(x)) {
         .subset2(x, 1L)
       } else {
@@ -377,59 +429,40 @@ attempt_metrics <- function(obs, opts, seen, transfer) {
     },
     numeric(1)
   )
-  list(
-    connect_ms = opts$connecttimeout_ms,
-    total_ms = opts$timeout_ms,
-    protocols = if (is.null(opts$protocols_str)) "mask" else "string",
-    retained = seen$bytes,
-    observed = if (is.null(transfer) && !seen$body_started) {
-      NA_real_
-    } else {
-      obs$delivery
-    },
-    times = times,
-    stopped = isTRUE(transfer$aborted),
-    check = seen$abort$check,
-    limit = seen$abort$limit
-  )
+  c(read, handshake = NA_real_)
 }
 
-finish_attempt <- function(obs, i, attempt) {
-  row <- obs$current
+# `row`, an attempt's measurements, with what its `account` says.
+attempt_row <- function(obs, i, row, account) {
   row$index <- i
-  row$pin <- if (attempt$ending == "pin-mismatch") attempt$check else "match"
-  row$ending <- attempt$ending
-  row$step <- if (!is.null(attempt$redirect_limit)) {
-    13L
-  } else if (attempt$ending == "pin-mismatch") {
-    11L
-  } else if (attempt$ending != "connected") {
-    10L
-  } else {
-    default_if_null(attempt$step, 12L)
-  }
-  row$check <- default_if_null(attempt$check, row$check)
-  row$limit <- default_if_null(attempt$limit, row$limit)
-  row$cause <- attempt$cause
+  row$pin <- if (account$ending == "pin-mismatch") account$check else "match"
+  row$ending <- account$ending
+  row$step <- account$step
+  row$check <- default_if_null(account$check, row$check)
+  row$limit <- default_if_null(account$limit, row$limit)
+  row$cause <- account$cause
   row$callback <- vapply(
-    seq_len(min(3L, length(attempt$callback))),
+    seq_len(min(3L, length(account$callback))),
     function(j) {
-      obs_token(obs, attempt$callback[[j]], c("debug", "progress", "data"))
+      obs_token(obs, account$callback[[j]], c("debug", "progress", "data"))
     },
     character(1)
   )
   row$measurement <- if (is.null(row$observed) || is.na(row$observed)) {
     "unavailable"
-  } else if (
-    !is.null(attempt$response) &&
-      !isTRUE(attempt$response$truncated) &&
-      !isTRUE(row$stopped)
-  ) {
+  } else if (!is.null(account$response) && !account$cut_short) {
     "exact"
   } else {
     "lower-bound"
   }
+  row
+}
+
+# Keeps `row` as attempt number `i`'s: the first 63 rows and the last one.
+keep_attempt <- function(obs, i, row) {
   obs$attempts[[min(i, 64L)]] <- row
   obs$omitted <- max(0L, i - 64L)
-  if (i > 64L) obs$complete <- FALSE
+  if (i > 64L) {
+    obs$complete <- FALSE
+  }
 }

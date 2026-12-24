@@ -1,0 +1,13 @@
+Darwin | curl 8.3.0 | libcurl 8.14.1-DEV | R version 4.6.2 (2026-10-29) | 400 hops
+little memory | without | max_active   1 | most files open   64 | 30.4 s | 400 response
+little memory | limited | max_active   1 | most files open   68 | 30.6 s | 400 response
+little memory | without | max_active   8 | most files open  285 |  8.2 s | 400 response
+little memory | limited | max_active   8 | most files open  245 |  7.5 s | 400 response
+little memory | without | max_active 100 | most files open  907 |  4.1 s | 400 response
+little memory | limited | max_active 100 | most files open  307 |  4.9 s | 400 response
+much   memory | without | max_active   1 | most files open  188 | 32.9 s | 400 response
+much   memory | limited | max_active   1 | most files open  188 | 30.8 s | 400 response
+much   memory | without | max_active   8 | most files open  251 |  8.5 s | 400 response
+much   memory | limited | max_active   8 | most files open  241 |  6.6 s | 400 response
+much   memory | without | max_active 100 | most files open  813 |  4.6 s | 400 response
+much   memory | limited | max_active 100 | most files open  402 |  5.9 s | 400 response

@@ -24,6 +24,10 @@ now <- function() {
   proc.time()[["elapsed"]]
 }
 
+wait_for <- function(seconds) {
+  Sys.sleep(seconds)
+}
+
 #' Prepare one guarded hop
 #'
 #' Decides whether a URL may be fetched under a policy and, when it may,

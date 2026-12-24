@@ -65,9 +65,10 @@
 #'   order and with the same names: the response, failure or refusal
 #'   [ssrf_fetch()] describes. An empty list gives an empty list. The order in
 #'   which the hops are fetched is not promised. Each binding's `state` records
-#'   what fetching it did, as after [ssrf_fetch()], so `state$elapsed` tells
-#'   how long a hop took, which timing the call does not. [ssrf_hop_record()]
-#'   takes the binding with its outcome.
+#'   what fetching it did, as after [ssrf_fetch()]. Timing the call does not
+#'   tell how long one hop took: that is `state$elapsed`, the seconds its
+#'   chain has used, less `budget$elapsed`, those used before this fetch.
+#'   [ssrf_hop_record()] takes the binding with its outcome.
 #'
 #'   An element that is anything else, the same binding twice, or a bad
 #'   `max_active` is an error of class `ssrfr_error_invalid_argument`. A
@@ -147,12 +148,12 @@ batch_misuse <- function(message, kind = "invalid_argument") {
 
 # §2.7: the whole list is checked before any binding is spent. `bound` says
 # which of `hops` are bindings. A spent one is reported first, as the more
-# specific kind (§6.6).
+# specific kind (§6.6). Nothing here runs a method of an element.
 check_batch <- function(hops, bound, valid_cap) {
   spent <- bound
   spent[bound] <- !vapply(
     hops[bound],
-    function(binding) isTRUE(binding$state$fetchable),
+    function(binding) isTRUE(binding_store(binding)$fetchable),
     logical(1)
   )
   if (any(spent)) {
@@ -192,8 +193,23 @@ batch_position <- function(at) {
   paste0("`hops[[", which(at)[[1L]], "]]`")
 }
 
+# Whether `x` is a binding whose fields can be read and spent, so that
+# spending a checked list can't stop halfway.
 is_binding <- function(x) {
-  inherits(x, "ssrfr_binding") && is.environment(x)
+  inherits(x, "ssrfr_binding") &&
+    is.environment(x) &&
+    !is.null(binding_store(x))
+}
+
+# The store behind a binding's `state` (new_binding_state()), or NULL when
+# there is none.
+binding_store <- function(binding) {
+  state <- .subset2(binding, "state")
+  if (!is.environment(state) || identical(state, emptyenv())) {
+    return(NULL)
+  }
+  store <- parent.env(state)
+  if ("fetchable" %in% names(store)) store
 }
 
 # §2.7: `max_active` is one whole number from 1 to 100, integer or double.

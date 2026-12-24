@@ -124,11 +124,24 @@ test_that("a call that is wrong in any way fetches and spends nothing", {
     conditionMessage(cond)
   }
   invalid <- "ssrfr_error_invalid_argument"
+  made <- function(state) {
+    x <- new.env(parent = emptyenv())
+    x$state <- state
+    structure(x, class = "ssrfr_binding")
+  }
+  prepared <- function(detail) new_ssrf_refusal("private", 1L, detail = detail)
   others <- list(
     "a string" = "http://example.com/",
     "NULL" = NULL,
     "an environment" = new.env(),
     "a class without a binding" = structure(list(), class = "ssrfr_binding"),
+    # Spending one of these would fail, after the hops before it were spent.
+    "a binding with no state" = made(NULL),
+    "a binding whose state is a list" = made(list(fetchable = TRUE)),
+    "a binding whose state is empty" = made(emptyenv()),
+    "a binding whose state has no store" = made(
+      list2env(list(fetchable = TRUE), parent = emptyenv())
+    ),
     "a response" = mismatch,
     "a failure of ssrf_fetch()" = fetch_failure,
     "a refusal of ssrf_fetch()" = new_ssrf_refusal(
@@ -137,6 +150,10 @@ test_that("a call that is wrong in any way fetches and spends nothing", {
       detail = list(step = 13L)
     ),
     "a refusal that names no step" = new_ssrf_refusal("private", 1L),
+    "a refusal with a step in between" = prepared(list(step = 1.9)),
+    "a refusal just past the last step" = prepared(list(step = 8.5)),
+    "a refusal with two steps" = prepared(list(step = 1:2)),
+    "a refusal with a longer name" = prepared(list(steps = 1L)),
     "a class without a refusal" = structure("x", class = "ssrfr_refusal"),
     "a list of hops" = list(hops$a)
   )
@@ -202,6 +219,43 @@ test_that("a call that is wrong in any way fetches and spends nothing", {
   # So the same hops can still be fetched.
   expect_s3_class(ssrf_fetch_batch(hops, 2)$c, "ssrfr_response")
   refused(hops, 2, is_spent)
+})
+
+# A method of an element could fetch a binding the check has already passed,
+# which would then be fetched again (§2.5).
+test_that("checking the list runs no method of what it holds", {
+  hops <- batch_hops(c("a", "b"))
+  local_fake_transfer(ok_script())
+  ran <- new.env(parent = emptyenv())
+  ran$calls <- 0L
+  generics <- c("$", "[[", "[", "length", "names", "as.list", "Ops", "xtfrm")
+  # Dispatch from inside the package finds a method in the global environment.
+  for (generic in generics) {
+    local({
+      method <- paste0(generic, ".ssrfr_test_odd")
+      assign(
+        method,
+        function(x, ...) {
+          ran$calls <- ran$calls + 1L
+          NULL
+        },
+        envir = globalenv()
+      )
+    })
+  }
+  withr::defer(
+    rm(list = paste0(generics, ".ssrfr_test_odd"), envir = globalenv())
+  )
+  odd <- function(x) structure(x, class = c("ssrfr_test_odd", class(x)))
+  refusal <- new_ssrf_refusal("private", 1L, detail = list(step = 5L))
+  refusal$detail <- odd(refusal$detail)
+  given <- list(hops$a, odd(refusal), hops$b)
+  results <- ssrf_fetch_batch(given, 2)
+  expect_identical(ran$calls, 0L)
+  expect_s3_class(results[[3L]], "ssrfr_response")
+  # The methods do run when something dispatches on such an element.
+  expect_null(given[[2L]]$code)
+  expect_identical(ran$calls, 1L)
 })
 
 # §2.3: a message names a position, never a value or a name.
@@ -637,25 +691,19 @@ test_that("an interrupt closes every connection of a batch", {
   )
 })
 
-# §2.7: so does an R error. A time limit reached while the call waits is one
-# an application can raise, and it ends a batch of one hop as it ends any.
+# §2.7: so does an R error, and it ends a batch of one hop as it ends any.
 test_that("an R error while a batch waits closes it with no outcomes", {
-  withr::defer(setTimeLimit())
+  local_mocked_bindings(wait_for = function(seconds) stop("a defect"))
   for (hosts in list("a", c("a", "b"))) {
     hops <- batch_hops(hosts)
     fake <- local_fake_transfer(ok_script())
     whole <- dep_curl_transfer
     local_mocked_bindings(dep_curl_transfer = function(...) {
       transfer <- whole(...)
-      transfer$round <- function() {
-        setTimeLimit(elapsed = 0.05)
-        30
-      }
+      transfer$round <- function() 30
       transfer
     })
-    got <- tryCatch(ssrf_fetch_batch(hops, 2), error = function(e) "error")
-    setTimeLimit()
-    expect_identical(got, "error")
+    expect_error(ssrf_fetch_batch(hops, 2), "a defect", fixed = TRUE)
     expect_identical(fake$most_open, length(hosts))
     expect_identical(fake$open, integer())
     for (hop in hops) {

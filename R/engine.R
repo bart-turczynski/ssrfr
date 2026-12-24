@@ -97,7 +97,7 @@ run_fetches <- function(
     }
     rest <- rest_of_wait(wait, turn)
     if (rest > 0) {
-      Sys.sleep(rest)
+      wait_for(rest)
     }
   }
   lapply(fetches, function(fetch) fetch$result)

@@ -22,9 +22,10 @@ A list with one outcome for each element of \code{hops}, in the same
 order and with the same names: the response, failure or refusal
 \code{\link[=ssrf_fetch]{ssrf_fetch()}} describes. An empty list gives an empty list. The order in
 which the hops are fetched is not promised. Each binding's \code{state} records
-what fetching it did, as after \code{\link[=ssrf_fetch]{ssrf_fetch()}}, so \code{state$elapsed} tells
-how long a hop took, which timing the call does not. \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}
-takes the binding with its outcome.
+what fetching it did, as after \code{\link[=ssrf_fetch]{ssrf_fetch()}}. Timing the call does not
+tell how long one hop took: that is \code{state$elapsed}, the seconds its
+chain has used, less \code{budget$elapsed}, those used before this fetch.
+\code{\link[=ssrf_hop_record]{ssrf_hop_record()}} takes the binding with its outcome.
 
 An element that is anything else, the same binding twice, or a bad
 \code{max_active} is an error of class \code{ssrfr_error_invalid_argument}. A

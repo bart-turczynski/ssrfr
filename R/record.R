@@ -217,13 +217,18 @@ outcome_step <- function(outcome) {
 }
 
 # Whether `x` is a refusal or failure ssrf_prepare_hop() returned: one that
-# names a step from 1 to 8 (§6.8).
+# names a step from 1 to 8 (§6.8). It runs no method: `x` can be anything, and
+# one for `$` could fetch a binding ssrf_fetch_batch() has already checked.
 is_prepare_outcome <- function(x) {
-  hop_record_kind(x) %in%
-    c("refusal", "failure") &&
-    is.list(x) &&
-    is.list(x$detail) &&
-    outcome_step(x) %in% 1:8
+  if (!hop_record_kind(x) %in% c("refusal", "failure") || !is.list(x)) {
+    return(FALSE)
+  }
+  detail <- unclass(x)[["detail"]]
+  if (!is.list(detail)) {
+    return(FALSE)
+  }
+  step <- unclass(detail)[["step"]]
+  !is.object(step) && is.numeric(step) && length(step) == 1L && step %in% 1:8
 }
 
 # Checks that `outcome`, of `kind`, is what the spent `binding` records

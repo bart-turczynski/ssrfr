@@ -724,7 +724,7 @@ run_round <- function(transfer, alone = FALSE) {
         return(wait)
       }
       if (wait > 0) {
-        Sys.sleep(wait)
+        wait_for(wait)
       }
     }
   }

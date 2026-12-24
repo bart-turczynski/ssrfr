@@ -300,22 +300,34 @@ embedded_endpoints <- function(embeddings) {
 
 # The provider-endpoint row that `addr` is, by value: its key, NA_character_
 # when it is none, or NULL when raddr fails. A row is written as canonical
-# text, so the block for it is the row with a /32 or /128 prefix.
+# text, so the block for it is the row with a /32 or /128 prefix. raddr is
+# asked about every row of the family in one call, and row by row only once
+# that call says that one of them holds the address.
 provider_endpoint_of <- function(addr, family) {
-  for (row in domain_provider_endpoints()$address) {
-    v4 <- !grepl(":", row, fixed = TRUE)
-    if (v4 != identical(family, "v4")) {
-      next
-    }
-    hit <- read_within_any(addr, paste0(row, if (v4) "/32" else "/128"))
-    if (is.null(hit)) {
-      return(NULL)
-    }
-    if (hit) {
-      return(row)
-    }
+  rows <- domain_provider_endpoints()$address
+  v4 <- identical(family, "v4")
+  rows <- rows[grepl(":", rows, fixed = TRUE) != v4]
+  blocks <- paste0(rows, if (v4) "/32" else "/128")
+  hit <- read_within_any(addr, blocks)
+  if (is.null(hit)) {
+    return(NULL)
   }
-  NA_character_
+  if (!hit) {
+    return(NA_character_)
+  }
+  provider_endpoint_row(addr, rows, blocks)
+}
+
+# The first of `rows` whose block holds `addr`, when raddr has said that one of
+# `blocks` does. NULL when raddr fails on any of them, or now says that none
+# does.
+provider_endpoint_row <- function(addr, rows, blocks) {
+  hits <- lapply(blocks, function(block) read_within_any(addr, block))
+  if (any(vapply(hits, is.null, logical(1L)))) {
+    return(NULL)
+  }
+  held <- rows[unlist(hits)]
+  if (length(held)) held[[1L]] else NULL
 }
 
 provider_kind <- function(row) {

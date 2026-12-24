@@ -37,6 +37,8 @@ Most important, the guarded hop (L2), the only layer that is a defense:
 - `R/binding.R`: `ssrf_prepare_hop()`, which returns a refusal or an opaque binding.
 - `R/parse.R`: the parse boundary, the `rurl`/libcurl host comparison (INV-1, INV-2), the
   printable-ASCII rule for the string handed to libcurl, numeric-literal refusal.
+- `R/checks.R`: the checks after the parse, run by the guard and by inspection alike: the host
+  rules, then the gates on a literal or on every resolved answer.
 - `R/address.R`: gates 1 to 3, embedded addresses (NAT64, IPv4-mapped, 6to4, Teredo, ISATAP),
   reason-code mapping. `R/hostname.R`: hostname rules and normalization (gates 4 and 5).
 - `R/resolve.R`: exactly one resolution per hop, wholesale refusal of the answer set (INV-4, INV-5).

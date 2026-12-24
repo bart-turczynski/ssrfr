@@ -8,9 +8,8 @@
 # (R/resolve.R) resolves it once and classifies every answer.
 #
 # The internal steps are separate so later layers reuse them without parsing
-# again: parse_hop() (R/parse.R) for steps 1-5, host_policy() for step 6,
-# address_gates() (R/address.R) for gates 1-3 on one address, and
-# resolve_hop() for steps 7 and 8.
+# again: parse_hop() (R/parse.R) for steps 1-5, and check_hop() (R/checks.R)
+# for steps 6-8, which the guarded hop runs too.
 
 inspection_layers <- c("L0", "L1")
 
@@ -22,19 +21,10 @@ inspection_layers <- c("L0", "L1")
 inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
   hop <- parse_hop(url, policy, base)
   if (is.null(hop$finding)) {
-    hop$finding <- host_policy(hop, policy)
-  }
-  if (is.null(hop$finding) && hop$host_kind %in% c("ipv4", "ipv6")) {
-    gates <- address_gates(hop$address, policy)
-    hop$finding <- gates$finding
-    hop$address_facts <- gates$facts
-    if (!is.null(hop$finding)) {
-      hop$finding$host <- hop$host
-    }
-  }
-  if (resolve && is.null(hop$finding) && identical(hop$host_kind, "name")) {
-    hop$resolution <- resolve_hop(hop, policy)
-    hop$finding <- hop$resolution$finding
+    checks <- check_hop(hop, policy, resolve)
+    hop$finding <- checks$finding
+    hop$address_facts <- checks$literal$facts
+    hop$resolution <- checks$resolution
   }
   hop
 }

@@ -56,14 +56,9 @@ default_ports <- c(http = 80L, https = 443L)
 #   host_kind "name", "ipv4" or "ipv6"
 #   name      for a name, its matching form (§5.0)
 #   address   for an address literal, its text without brackets
+#   readings  what parse_boundary() read of `url`, on a refusal too
 # Fields the hop did not reach are NULL.
-parse_hop <- function(
-  url,
-  policy,
-  base = NULL,
-  base_scheme = NULL,
-  obs = NULL
-) {
+parse_hop <- function(url, policy, base = NULL, base_scheme = NULL) {
   hop <- list(received = url, finding = NULL)
 
   # Step 1: the length limit and reference resolution.
@@ -75,9 +70,10 @@ parse_hop <- function(
   hop$url <- start$url
 
   # Steps 1-2: both parsers, and their agreement.
-  parsed <- parse_boundary(start$url, obs)
+  parsed <- parse_boundary(start$url)
   if (!is.null(parsed$finding)) {
     hop$finding <- parsed$finding
+    hop$readings <- parsed$readings
     return(hop)
   }
   hop <- c(hop, parsed[setdiff(names(parsed), "finding")])
@@ -150,154 +146,133 @@ parse_hop_policy <- function(hop, policy, base_scheme) {
 # Parses one absolute URL at the boundary (§4.1, §4.2, §5.0), with no policy.
 # Returns a list: `finding` (a `parse` or `scheme` finding, or NULL) and, when
 # it is NULL, `wire`, `scheme`, `host`, `port`, `userinfo`, `host_kind`,
-# `name` and `address` as parse_hop() describes them.
-parse_boundary <- function(url, obs = NULL) {
-  refused <- parse_boundary_verdicts(url, obs)
-  if (!is.null(refused)) {
-    return(refused)
+# `name` and `address` as parse_hop() describes them. `readings` holds, on a
+# refusal too, what the parsers answered, for the private observations
+# (observe_parse(), R/diagnostic.R; §6.9). Each is there once it was read, and
+# NULL when the reading failed:
+#   verdicts  read_verdicts() of `url`
+#   input     rurl's diagnostics of `url`
+#   is_ip     whether rurl read the host as an address
+#   wire      rurl's diagnostics of the serialization
+#   agree     hosts_agree(): TRUE, FALSE, or NA when it cannot be decided
+#   hosts     a list of the host each parser read, rurl's first
+# They hold text of the URL, so no ordinary value carries them (INV-12).
+parse_boundary <- function(url) {
+  input <- parse_boundary_verdicts(url)
+  if (!is.null(input$finding)) {
+    return(input)
   }
+  readings <- input$readings
   ours <- read_rurl_parse(url)
-  observe(obs, obs$is_ip <- plain_flag(ours$is_ip))
+  readings["is_ip"] <- list(ours$is_ip)
   wire <- read_serialization(url)
   if (is.null(ours) || is.null(wire)) {
-    return(parse_boundary_refuse("parse", "syntax"))
+    return(parse_boundary_refuse("parse", "syntax", readings))
   }
   # The target URI carries no fragment (§2.3). In a WHATWG serialization every
   # other `#` is percent-encoded; a host rurl left holding one (RURL-crsrkcoh)
   # is cut short here and then fails the agreement check below.
-  wire <- sub("#.*$", "", wire, useBytes = TRUE)
-  refused <- parse_boundary_wire(wire, obs)
-  if (!is.null(refused)) {
-    return(refused)
-  }
-  theirs <- read_curl_parse(wire)
-  if (is.null(theirs)) {
-    return(parse_boundary_refuse("parse", "transport-parse"))
-  }
-  refused <- parse_boundary_agreement(ours, theirs)
-  observe(obs, {
-    obs$agreement <- if (is.null(refused)) {
-      "agree"
-    } else if (refused$finding$code == "parse") {
-      "disagree"
-    } else {
-      "indeterminate"
-    }
-    if (is.null(refused)) {
-      hosts <- c(obs_text(obs, ours$host), obs_text(obs, theirs$host))
-      if (!anyNA(hosts)) obs$hosts <- hosts
-    }
-  })
-  if (!is.null(refused)) {
-    return(refused)
-  }
-  parse_boundary_fields(wire, ours, theirs)
+  parse_boundary_wire(sub("#.*$", "", wire, useBytes = TRUE), ours, readings)
 }
 
-# The checks on the serialization `wire` before libcurl sees it (§5.0, §4.1):
-# a parse_boundary() refusal when its diagnostics cannot be read, a label is
-# empty or it is not printable ASCII; NULL when it may be handed to libcurl.
-parse_boundary_wire <- function(wire, obs = NULL) {
+# parse_boundary() from the string libcurl is handed: `wire`, rurl's
+# serialization of the URL, and `ours`, rurl's parse of that URL. `readings`
+# are those made so far.
+parse_boundary_wire <- function(wire, ours, readings) {
   # §5.0: UTS #46 mapping deletes ignored code points, so a label holding only
   # those is empty in the serialization alone (`evil.example.­.` becomes
   # `evil.example..`). The wire's diagnostics are read as well as the input's.
-  wire_diagnostics <- read_diagnostics(wire)
-  observe(obs, obs$wire <- diagnostic_tokens(obs, wire_diagnostics))
-  if (is.null(wire_diagnostics)) {
-    return(parse_boundary_refuse("parse", "diagnostics"))
+  diagnostics <- read_diagnostics(wire)
+  readings["wire"] <- list(diagnostics)
+  check <- parse_boundary_wire_check(wire, diagnostics)
+  if (!is.null(check)) {
+    return(parse_boundary_refuse("parse", check, readings))
   }
-  if (empty_label_diagnostic %in% wire_diagnostics) {
-    return(parse_boundary_refuse("parse", "empty-label"))
+  theirs <- read_curl_parse(wire)
+  if (is.null(theirs)) {
+    return(parse_boundary_refuse("parse", "transport-parse", readings))
+  }
+  # The two parsers' agreement on the host (§4.2).
+  agree <- hosts_agree(ours$host, theirs$host)
+  readings$agree <- agree
+  readings$hosts <- list(ours$host, theirs$host)
+  if (is.na(agree)) {
+    return(parse_boundary_refuse("malformed-address", "agreement", readings))
+  }
+  if (!agree) {
+    return(parse_boundary_refuse("parse", "agreement", readings))
+  }
+  parse_boundary_fields(wire, ours, theirs, readings)
+}
+
+# The checks on the serialization `wire` before libcurl sees it (§5.0, §4.1):
+# the check that refuses when its `diagnostics` could not be read, a label is
+# empty or it is not printable ASCII; NULL when it may be handed to libcurl.
+parse_boundary_wire_check <- function(wire, diagnostics) {
+  if (is.null(diagnostics)) {
+    return("diagnostics")
+  }
+  if (empty_label_diagnostic %in% diagnostics) {
+    return("empty-label")
   }
   # §4.1: the string libcurl is handed must be printable ASCII, read before
   # curl_parse_url() sees it. A U-label reaching libcurl can defeat the
   # connect_to pin even when libcurl's parse returns the A-label (INV-6).
   if (!printable_ascii(wire)) {
-    return(parse_boundary_refuse("parse", "wire-ascii"))
+    return("wire-ascii")
   }
   NULL
 }
 
-# The two parsers' agreement on the host (§4.2): a parse_boundary() refusal
-# when rurl's `ours` and libcurl's `theirs` disagree, or when agreement cannot
-# be decided; NULL when they agree.
-parse_boundary_agreement <- function(ours, theirs) {
-  agree <- hosts_agree(ours$host, theirs$host)
-  if (is.na(agree)) {
-    return(parse_boundary_refuse("malformed-address", "agreement"))
-  }
-  if (!agree) {
-    return(parse_boundary_refuse("parse", "agreement"))
-  }
-  NULL
+# A parse_boundary() refusal: the finding, at step 3 for `scheme` and step 2
+# for every other code, and the readings made before it.
+parse_boundary_refuse <- function(code, check, readings) {
+  step <- if (code == "scheme") 3L else 2L
+  list(finding = new_finding(code, step, check = check), readings = readings)
 }
 
-# A parse_boundary() refusal: the finding alone, at step 3 for `scheme` and
-# step 2 for every other code.
-parse_boundary_refuse <- function(code, check) {
-  list(
-    finding = new_finding(
-      code,
-      if (code == "scheme") 3L else 2L,
-      check = check
-    )
-  )
-}
-
-# rurl's verdicts and diagnostics of `url` (§4.2, §5.0): a parse_boundary()
-# refusal when layer 1 fails, layer 2 does not admit, the diagnostics cannot
-# be read, or a label is a false A-label or empty; NULL when the URL passes
-# them.
-parse_boundary_verdicts <- function(url, obs = NULL) {
+# rurl's verdicts and diagnostics of `url` (§4.2, §5.0): a list of `readings`
+# and, as a parse_boundary() refusal, `finding` when layer 1 fails, layer 2
+# does not admit, the diagnostics cannot be read, or a label is a false
+# A-label or empty.
+parse_boundary_verdicts <- function(url) {
   verdicts <- read_verdicts(url)
-  observe(obs, {
-    obs$syntax <- obs_token(obs, verdicts$layer1, c("pass", "fail"))
-    obs$policy <- obs_token(
-      obs,
-      verdicts$layer2,
-      c(
-        "admitted",
-        "admitted-ftp",
-        "rejected-scheme",
-        "admitted-scheme-relative"
-      )
-    )
-  })
+  readings <- list(verdicts = verdicts)
   if (is.null(verdicts) || verdicts$layer1 != "pass") {
-    return(parse_boundary_refuse("parse", "syntax"))
+    return(parse_boundary_refuse("parse", "syntax", readings))
   }
   if (verdicts$layer2 != "admitted") {
-    return(parse_boundary_refuse("scheme", "scheme-verdict"))
+    return(parse_boundary_refuse("scheme", "scheme-verdict", readings))
   }
   # §5.0: a host carrying an `xn--` label that is not a genuine A-label has no
   # A-label, and its input spelling must not stand in for one. rurl's
   # diagnostic is the signal; ssrfr decodes no label itself (§4).
   diagnostics <- read_diagnostics(url)
-  observe(obs, obs$input <- diagnostic_tokens(obs, diagnostics))
+  readings["input"] <- list(diagnostics)
   if (is.null(diagnostics)) {
-    return(parse_boundary_refuse("parse", "diagnostics"))
+    return(parse_boundary_refuse("parse", "diagnostics", readings))
   }
   if (ace_label_failure %in% diagnostics) {
-    return(parse_boundary_refuse("parse", "ace-label"))
+    return(parse_boundary_refuse("parse", "ace-label", readings))
   }
   # §5.0: an empty label would otherwise reach hostname matching unmatched,
   # since only one trailing root dot is removed (SSRF-qopriinc).
   if (empty_label_diagnostic %in% diagnostics) {
-    return(parse_boundary_refuse("parse", "empty-label"))
+    return(parse_boundary_refuse("parse", "empty-label", readings))
   }
-  NULL
+  list(readings = readings)
 }
 
 # What parse_boundary() established once the two parsers agree: the fields
 # parse_hop() describes, read from libcurl's parse `theirs` of `wire`, or a
 # `transport-parse` refusal when an http(s) URL has no host or no valid port.
-parse_boundary_fields <- function(wire, ours, theirs) {
+parse_boundary_fields <- function(wire, ours, theirs, readings) {
   host <- theirs$host
   scheme <- ascii_lower(theirs$scheme)
   web <- scheme %in% names(default_ports)
   port <- parse_boundary_port(theirs$port, scheme)
   if (web && (is.null(host) || !nzchar(host) || is.na(port))) {
-    return(parse_boundary_refuse("parse", "transport-parse"))
+    return(parse_boundary_refuse("parse", "transport-parse", readings))
   }
   kind <- parse_boundary_host_kind(host, ours$is_ip)
   list(
@@ -310,7 +285,8 @@ parse_boundary_fields <- function(wire, ours, theirs) {
       nzchar(default_if_null(theirs$password, "")),
     host_kind = kind,
     name = if (identical(kind, "name")) normalize_host_name(host),
-    address = if (!is.na(kind) && kind != "name") unbracket(host)
+    address = if (!is.na(kind) && kind != "name") unbracket(host),
+    readings = readings
   )
 }
 
@@ -394,22 +370,16 @@ hosts_agree_values <- function(ours, theirs) {
 
 # Step 6 (§12): a non-canonical numeric spelling of the host the hop received
 # refuses as `numeric-literal`; then the hostname dimension of §5.0 for a
-# name. Returns a finding or NULL.
-host_policy <- function(hop, policy, obs = NULL) {
-  diagnostics <- read_diagnostics(hop$received)
-  observe(obs, {
-    if (!identical(hop$received, hop$url)) {
-      obs$received <- diagnostic_tokens(obs, diagnostics)
-    }
-  })
-  if (is.null(diagnostics)) {
-    return(new_finding("parse", 6L, host = hop$host, check = "diagnostics"))
+# name. Returns a list: `finding` or NULL, and `received`, rurl's diagnostics
+# of the string the hop received, NULL when they could not be read.
+host_policy <- function(hop, policy) {
+  received <- read_diagnostics(hop$received)
+  finding <- if (is.null(received)) {
+    new_finding("parse", 6L, host = hop$host, check = "diagnostics")
+  } else if (any(received %in% numeric_literal_shapes)) {
+    new_finding("numeric-literal", 6L, host = hop$host)
+  } else if (identical(hop$host_kind, "name")) {
+    hostname_gates(hop$name, policy)
   }
-  if (any(diagnostics %in% numeric_literal_shapes)) {
-    return(new_finding("numeric-literal", 6L, host = hop$host))
-  }
-  if (identical(hop$host_kind, "name")) {
-    return(hostname_gates(hop$name, policy))
-  }
-  NULL
+  list(finding = finding, received = received)
 }

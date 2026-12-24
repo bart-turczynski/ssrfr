@@ -244,6 +244,21 @@ test_that("one bad address refuses the whole answer set", {
   expect_identical(resolved$finding$code, "loopback")
   expect_identical(resolved$finding$address, "::1")
   expect_identical(resolved$validated, character())
+  expect_identical(resolved$decided_by, 2L)
+})
+
+# §6.5: the first refused answer decides, and an answer that is not an address
+# decides before any is classified. The lookup says which one it was.
+test_that("the lookup reports which answer decided it", {
+  decided_by <- function(...) {
+    mock_answers(c(...))
+    hop <- parse_hop("http://set.example/", ssrf_policy())
+    resolve_hop(hop, ssrf_policy())$decided_by
+  }
+  expect_null(decided_by("8.8.8.8", "1.1.1.1"))
+  expect_identical(decided_by("8.8.8.8", "::1", "127.0.0.1"), 2L)
+  expect_identical(decided_by("127.0.0.1", "8.8.8.8", "nope", "none"), 3L)
+  expect_null(decided_by())
 })
 
 # §1.2: L1 returns evidence, the address set and each address's facts, not a

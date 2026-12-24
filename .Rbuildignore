@@ -39,6 +39,7 @@
 # local build sweeps tmp/ into the tarball (SEOR-jlwnvzoq).
 ^tmp$
 ^tests/testthat/_problems$
+^tests/testthat/testthat-problems\.rds$
 ^docs$
 ^design$
 ^scripts$

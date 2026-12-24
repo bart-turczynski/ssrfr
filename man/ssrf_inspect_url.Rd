@@ -60,14 +60,16 @@ otherwise.}
 }
 }
 \description{
-Reports what a URL is under a policy, without fetching it: whether it
-parses without ambiguity, what scheme, host and port the transport would
-act on, how an address host is classified and, at layer \code{"L1"}, every
-address a name resolves to and how each is classified. Inspection is a
-pre-filter and a way to lint a configuration, \strong{not a defense}: what a
-name resolves to can change the moment this returns, so a URL it finds
-nothing wrong with may still be refused when fetched. Only the guarded
-fetch protects a request.
+Reports what a URL is under a policy, without fetching it: whether it parses
+without ambiguity, what scheme, host and port the transport would act on, how
+an address host is classified and, at layer \code{"L1"}, every address a name
+resolves to and how each is classified. Inspection checks only the URL you
+give it. It does not contact the server, so it cannot see where the URL
+redirects. Use \code{\link[=ssrf_fetch_chain]{ssrf_fetch_chain()}} to follow redirects with every hop
+checked. Inspection is a pre-filter and a way to lint a configuration, \strong{not
+a defense}: what a name resolves to can change the moment this returns, so a
+URL it finds nothing wrong with may still be refused when fetched. Only the
+guarded fetch protects a request.
 }
 \details{
 The URL is parsed as the guarded fetch parses it: \code{rurl} under the WHATWG

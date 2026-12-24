@@ -41,14 +41,16 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 
 #' Inspect a URL without fetching it
 #'
-#' Reports what a URL is under a policy, without fetching it: whether it
-#' parses without ambiguity, what scheme, host and port the transport would
-#' act on, how an address host is classified and, at layer `"L1"`, every
-#' address a name resolves to and how each is classified. Inspection is a
-#' pre-filter and a way to lint a configuration, **not a defense**: what a
-#' name resolves to can change the moment this returns, so a URL it finds
-#' nothing wrong with may still be refused when fetched. Only the guarded
-#' fetch protects a request.
+#' Reports what a URL is under a policy, without fetching it: whether it parses
+#' without ambiguity, what scheme, host and port the transport would act on, how
+#' an address host is classified and, at layer `"L1"`, every address a name
+#' resolves to and how each is classified. Inspection checks only the URL you
+#' give it. It does not contact the server, so it cannot see where the URL
+#' redirects. Use [ssrf_fetch_chain()] to follow redirects with every hop
+#' checked. Inspection is a pre-filter and a way to lint a configuration, **not
+#' a defense**: what a name resolves to can change the moment this returns, so a
+#' URL it finds nothing wrong with may still be refused when fetched. Only the
+#' guarded fetch protects a request.
 #'
 #' The URL is parsed as the guarded fetch parses it: `rurl` under the WHATWG
 #' URL Standard, then libcurl's own parser on the string libcurl would be

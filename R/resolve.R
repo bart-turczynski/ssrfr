@@ -45,6 +45,8 @@ new_cause_finding <- function(cause, step, host = NA_character_, ...) {
 #              resolver errs, answers nothing, or answers something raddr
 #              cannot read as an address (§6.6, INV-11); else the first
 #              refusal in resolver order, which refuses the whole set (INV-4)
+#   decided_by the position of the answer behind `finding`, the first that is
+#              not an address or the first refused; NULL when no answer is
 #   validated  the answers every gate passed, which alone a connection may
 #              use: every answer when `finding` is NULL, character() otherwise
 resolve_hop <- function(hop, policy, obs = NULL) {
@@ -79,7 +81,9 @@ resolve_hop <- function(hop, policy, obs = NULL) {
     return(fail("empty"))
   }
   readable <- lapply(answers, read_is_address)
-  if (any(vapply(readable, isFALSE, logical(1L)))) {
+  unreadable <- which(vapply(readable, isFALSE, logical(1L)))
+  if (length(unreadable)) {
+    out$decided_by <- unreadable[[1L]]
     return(fail("unparseable"))
   }
 
@@ -89,9 +93,11 @@ resolve_hop <- function(hop, policy, obs = NULL) {
     gates <- address_gates(text, policy, obs)
     list(address = text, finding = gates$finding, facts = gates$facts)
   })
-  for (record in out$addresses) {
-    if (!is.null(record$finding)) {
-      out$finding <- record$finding
+  for (i in seq_along(answers)) {
+    finding <- out$addresses[[i]]$finding
+    if (!is.null(finding)) {
+      out$decided_by <- i
+      out$finding <- finding
       out$finding$host <- hop$host
       observe(obs, observe_dns(obs, out, readable))
       return(out)

@@ -219,7 +219,6 @@ address_row <- function(obs, i, text, readable, record) {
       "global",
       "protocol",
       "documentation",
-      "reserved",
       "benchmarking",
       "future_use",
       "broadcast",
@@ -228,10 +227,7 @@ address_row <- function(obs, i, text, readable, record) {
       "discovery",
       "special",
       "unallocated",
-      "unique_local",
-      "discard",
-      "translation",
-      "deprecated"
+      "discard"
     )
   )
   row$reachable <- plain_flag(f$reachability)
@@ -242,18 +238,9 @@ address_row <- function(obs, i, text, readable, record) {
 
 observe_dns <- function(obs, out, readable) {
   n <- length(out$answers)
-  decisive <- NULL
-  if (!is.null(out$finding) && n > 0L) {
-    for (i in seq_len(n)) {
-      if (isFALSE(readable[[i]]) || !is.null(out$addresses[[i]]$finding)) {
-        decisive <- i
-        break
-      }
-    }
-  }
   indices <- seq_len(min(n, 64L))
-  if (isTRUE(decisive > 64L)) {
-    indices[[64L]] <- decisive
+  if (isTRUE(out$decided_by > 64L)) {
+    indices[[64L]] <- out$decided_by
   }
   obs$omitted <- n - length(indices)
   if (obs$omitted > 0L) {

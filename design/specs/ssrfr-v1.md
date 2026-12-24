@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. One is pending: §8 item 37, the batch of prepared hops (§2.7). None remained between 2026-11-19, when §8 item 35 closed, and 2026-12-24. *Amended 2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since §8 item 37 closed on 2026-12-24. *Amended 2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -310,8 +310,8 @@ attempts and intermediate URLs; and no change to the helper, which leaves
 its callers without the chain. *Proposed 2026-11-17, ratified 2026-11-19*
 (§8 item 35, `SSRF-lejbcwtz`).
 
-**A batch [proposed].** `ssrf_fetch_batch()` spends several bindings in one
-call (§2.7).
+**A batch [ratified].** `ssrf_fetch_batch()` spends several bindings in one
+call (§2.7). *Amended 2026-12-24* (#16).
 
 **Private response capture [ratified].** A trusted operator may instead
 spend one binding with `ssrf_fetch_private()` and extract one component
@@ -600,9 +600,9 @@ carried, byte for byte, as `from` recorded it; any other value raises
 caller cannot re-aim it: an application that wants a different URL starts a new
 chain with `from = NULL`. *Amended 2026-09-27* (`SSRF-fvtqbanc`).
 
-### 2.7 A batch of prepared hops **[proposed]**
+### 2.7 A batch of prepared hops **[ratified]**
 
-*Proposed 2026-12-24* (#16, ADR 0009).
+*Ratified 2026-12-24* (§8 item 37, #16, ADR 0009). Not yet implemented (#5).
 
 ```
 ssrf_fetch_batch(hops, max_active)   → a list of outcomes, one for each hop
@@ -1968,8 +1968,8 @@ what the operator selects for this hop, from the original guarded attempt.
   supply the attempt counts and timings. Never attach capture state to a
   binding, ordinary outcome, diagnostic, hop record or chain. No shared
   collector, caller callback, file, live handle or automatic logging.
-- Select only the attempt that passed the existing pin check and reached
-  `guarded_transfer_connected()`. Associate it by original one-based attempt
+- Select only the attempt that passed the existing pin check and opened a
+  connection, which ends failover. Associate it by original one-based attempt
   ordinal, even beyond §6.9's row limit. Discard provisional data between
   attempts. Never substitute an earlier attempt or carry options to a
   redirect. No attempt, exhausted failover or a deadline before connection
@@ -1977,14 +1977,6 @@ what the operator selects for this hop, from the original guarded attempt.
   missing or malformed evidence and trace failure, discard **all** capture
   data, including lengths and reports. Expose only a fixed withheld marker
   alongside the unchanged pair. Never release provisional data on an error.
-
-> **[proposed]** 2026-12-24 (#16): say what the two capture points are, not
-> which internal function holds them today. The meaning does not change.
->
-> - Above, "reached `guarded_transfer_connected()`" becomes "opened a
->   connection, which ends failover".
-> - Under *Decoded prefix*, "already accepted by `attempt_address_on_body()`"
->   becomes "the guard's body callback had already accepted".
 
 #### Two independent byte budgets (SSRF-wfrlbgaj)
 
@@ -2007,7 +1999,7 @@ It never limits the guard's input.
 
 **Decoded prefix.** On an operational failure only, take up to the smaller
 of `failure_bytes` and `max_response_size` from the start of the decoded
-chunks already accepted by `attempt_address_on_body()`. Preserve byte order
+chunks the guard's body callback had already accepted. Preserve byte order
 without decoding text. A chunk rejected by the header check, deadline,
 callback failure or size check contributes nothing. In particular, exclude
 the entire crossing delivery on an oversize failure, even when space remains.
@@ -2272,7 +2264,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 34 | Whether the string handed to libcurl MUST be printable ASCII, enforced as a `parse` refusal, or whether A-label hosts stay a property of construction only (§4.1, INV-6) | **closed — ratified** 2026-09-29 by the maintainer, with one amendment: the host `curl_parse_url()` returns, the `connect_to` key, MUST be printable ASCII too, since libcurl percent-decodes the host (raised by a research agent, confirmed by a GPT-6 Sol review). The maintainer chose an enforced rule on the whole string over a check of its host component, which would need a third parser, and over a check at the `connect_to` key in L2. The `connect_to` key stays `curl_parse_url()`'s host, verbatim, in `"HOST::IP:"` form. Raised by the Linux transport re-run (item 6) — `SSRF-ljqshjmj` |
 | 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **closed — ratified** 2026-11-19 by the maintainer, after a second opinion that agreed, with one revision: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, the connected address included, so records hold network facts; no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed, its binding fields `NA`; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Revised: a record's URL never holds userinfo or fragment, and omits the query by default, keeping it only under a new `record_query = "include_sensitive"` on both `ssrf_hop_record()` and `ssrf_fetch_chain()`; fetching always uses the full URL, and the print methods of a record and a chain result never show query text. The owner's wider rule, that no `ssrfr` print method, error or diagnostic shows query text, is completed by `SSRF-cihouhkl` (2026-12-01): a binding, a refusal or failure and an inspection print their URL with its query withheld too (§2.2). Implemented 2026-12-01 — `SSRF-lejbcwtz`, `SSRF-cihouhkl` |
 | 36 | How a caller reads the `Accept-Encoding` a given request sent, which `ssrfr`'s transport sets itself (§5.3), so a caller recording a response's `Content-Encoding` can record the request side beside it (raised by `robotstxtr`, `ROBO-rozvglkd`) (§6.8) | **closed — ratified** 2026-12-01 by the owner, option (c), after a second opinion that agreed: an `accept_encoding` field on the hop record, holding the value the transport handed libcurl for that hop, kept in the binding's `state$accept_encoding` as `pin_used` is kept, and never recomputed from the session's capabilities; `NA_character_` for a hop whose request was never sent. The documentation says it records what `ssrfr` asked libcurl to send, not proof of the wire. Declined: (a) an exported session accessor, which answers what the transport generally sends, not what a given request sent; (b) request headers on the response, a wider contract than needed; (d) a binding field, which describes the prepared request. Implemented 2026-12-01, with "sent" fixed as a connection opened and its pin checked, so the field is `NA` exactly when `pin_used` is (§6.8) — `SSRF-odvnbocc` |
-| 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **open — proposed** 2026-12-24: a blocking batch of prepared hops under a cap the caller sets, on one engine with `ssrf_fetch()` (ADR 0009) — #16 |
+| 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -2334,8 +2326,8 @@ reused connections; `r-binding.md` §6).
   outside §5.0's precedence.
 - Concurrency limits. How many fetches run at once, and against which hosts, is
   the application's decision; §5.3's limits bound each hop and chain.
-  **[proposed]** 2026-12-24 (#16): `ssrf_fetch_batch()` (§2.7) therefore makes
-  the caller state `max_active`, and does not pace requests to a host.
+  `ssrf_fetch_batch()` (§2.7) therefore makes the caller state `max_active`, and
+  does not pace requests to a host. *Amended 2026-12-24* (#16).
 - A method allowlist. The application chooses the request method in its request
   plan; v1 has no policy field for it, and a redirect hop uses only the plan's
   method or §2.3's 301/302/303 transformation. An application that lets an
@@ -2504,6 +2496,11 @@ From 2026-09-30 they are also logged here:
   ratified §6.10 and the corresponding amendments to §§2.2 and 5.3.
   The original proposal (SHA-256 prefix `1424d10b`) now has higher
   private byte ceilings. §§6.1–6.9 remain unchanged.
+- **2026-12-24** (#16). The maintainer ratified §2.7, the batch of prepared
+  hops (§8 item 37, ADR 0009), with a pointer in §2.2 and a sentence in §9.
+  §6.10 now names its two capture points by what they are, not by internal
+  functions; its meaning is unchanged. No reason code, cause or misuse class
+  changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

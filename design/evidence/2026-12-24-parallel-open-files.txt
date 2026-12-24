@@ -1,0 +1,23 @@
+# Output of 2026-12-24-parallel-open-files.R, captured 2026-12-24.
+
+== macOS (host)
+curl 8.3.0 | libcurl 8.14.1-DEV | R 4.6.2 | aarch64-apple-darwin23
+limit   256 | others    0 | transfers  50 | peak open  208 | 0.6 s | 50 ok
+limit   256 | others    0 | transfers 100 | peak open  256 | 0.5 s | 76 curl_error_couldnt_resolve_host, 24 ok
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit   256 | others    0 | transfers 240 | peak open  256 | 0.1 s | 240 curl_error_couldnt_resolve_host
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit   256 | others    0 | transfers 400 | peak open  256 | 0.1 s | 400 curl_error_couldnt_resolve_host
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit  1024 | others    0 | transfers  50 | peak open  208 | 0.5 s | 50 ok
+limit  1024 | others    0 | transfers 100 | peak open  408 | 0.6 s | 100 ok
+limit  1024 | others    0 | transfers 240 | peak open  968 | 0.6 s | 240 ok
+limit  1024 | others    0 | transfers 400 | peak open 1024 | 0.6 s | 292 curl_error_couldnt_resolve_host, 108 ok
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start
+limit  4096 | others    0 | transfers  50 | peak open  208 | 0.5 s | 50 ok
+limit  4096 | others    0 | transfers 100 | peak open  408 | 0.6 s | 100 ok
+limit  4096 | others    0 | transfers 240 | peak open  968 | 0.7 s | 240 ok
+limit  4096 | others    0 | transfers 400 | peak open 1608 | 0.8 s | 400 ok
+limit  1024 | others  400 | transfers 100 | peak open  806 | 0.6 s | 100 ok
+limit  1024 | others  800 | transfers 100 | peak open 1024 | 0.5 s | 91 curl_error_couldnt_resolve_host, 9 ok
+    Could not resolve hostname [127.0.0.1]: getaddrinfo() thread failed to start

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-24
 tracking: "#16, #5"
 ---
@@ -22,9 +22,13 @@ Both consumers run their own loop, one hop at a time, with their own steps
 between hops, and `ssrfr-v1.md` §1.3 requires that to work.
 
 On the same day, separate one-connection pools driven from one loop overlapped
-fully: 1, 8, 64 and 240 transfers against a server that answered after 0.5 s
-each took 0.5 to 0.6 s. With 400, 292 failed as "couldn't resolve host" on a
-URL that held an IP address. `ssrfr` would report that as `connect-failed`.
+fully: 50, 100 and 240 transfers against a server that answered after 0.5 s
+each took under a second. Each transfer held about 4 open files. Under a limit
+of 1,024 open files, 292 of 400 failed; under 4,096, none did. The failure
+reads "couldn't resolve host", even on a URL that held an IP address, and
+`ssrfr` would report it as `connect-failed`. At 1,024, 100 transfers succeeded
+with 400 other files open and mostly failed with 800
+(`design/evidence/2026-12-24-parallel-open-files.R`; macOS).
 
 ## Decision
 

@@ -1,0 +1,357 @@
+# The engine of the guarded fetch (ssrfr-v1.md §2.5, §2.7; ADR 0009): the one
+# loop that connects. It carries any number of fetches from their first
+# attempt to their outcomes, each on the validated addresses of its own
+# binding and each with a handle and a pool of its own. ssrf_fetch(),
+# ssrf_fetch_diagnostic() and ssrf_fetch_private() run it with one fetch.
+#
+# A fetch goes through three steps, at three different times:
+#
+#   spend_binding()  the binding can no longer be fetched (§2.5). Its clock
+#                    does not run yet
+#   start_fetch()    the fetch has a slot: its clock starts, and so does its
+#                    first attempt
+#   end_fetch()      its outcome is known and its clock stops
+#
+# An attempt goes through three as well: start_attempt() opens its transfer,
+# service_fetch() runs that transfer one round at a time, which never waits
+# unless the engine runs only one fetch, and finish_attempt() reads it. What
+# the attempt came to is an account (new_account(), R/fetch.R): an attempt
+# returns facts, and only this file writes them into the binding's state.
+#
+# Failover (§2.5): the validated addresses are tried in resolver order, and
+# the next is tried only after an attempt that ended before a connection was
+# established. `pin-mismatch` ends the fetch at once. When every address has
+# been tried, the cause is `timeout` if every attempt's connect timed out and
+# `connect-failed` otherwise (§6.6). There are no retries: the request is sent
+# at most once.
+
+# A fetch of `binding` that has not started: an environment, so that what the
+# engine knows of it survives an interrupt. `obs` and `private` are the
+# private collectors of §6.9 and §6.10, or NULL; the transfer never sees them.
+#
+#   started       when its clock started, NULL before
+#   remaining     a function answering the seconds left of its total_timeout
+#   capabilities  libcurl's, for the options of its attempts
+#   endings       how each attempt ended, an account's `ending`, in order
+#   attempt       the attempt under way, a new_attempt()
+#   transfer      its open transfer, or NULL
+#   result        the outcome, NULL until it is known
+new_fetch <- function(binding, obs = NULL, private = NULL) {
+  fetch <- new.env(parent = emptyenv())
+  fetch$binding <- binding
+  fetch$obs <- obs
+  fetch$private <- private
+  fetch$started <- NULL
+  fetch$remaining <- NULL
+  fetch$capabilities <- NULL
+  fetch$endings <- character()
+  fetch$attempt <- NULL
+  fetch$transfer <- NULL
+  fetch$result <- NULL
+  fetch
+}
+
+# §2.5: a binding is fetched once, so this comes before anything can fail.
+# Several that are fetched together are all spent before the first starts
+# (§2.7).
+spend_binding <- function(binding) {
+  set_state(binding, fetchable = FALSE)
+}
+
+# Runs `fetches`, new_fetch()es whose bindings are spent, at most `slots` at a
+# time, and returns their outcomes in the same order. A turn services each that
+# is running once, then starts as many as there are free slots, so none waits
+# for another's transfer or failover, or for a queue of others that end at
+# once. A transfer's first round follows its opening at once: libcurl counts
+# the time left, an option set when it opens, from that round. However the call
+# ends, an interrupt or an R error included, no connection stays open.
+run_fetches <- function(fetches, slots = length(fetches)) {
+  on.exit(abandon_fetches(fetches), add = TRUE)
+  active <- list()
+  taken <- 0L
+  # One fetch by itself has no other to make way or account for.
+  alone <- length(fetches) == 1L
+  while (length(active) || taken < length(fetches)) {
+    turn <- if (!alone) now()
+    wait <- Inf
+    for (fetch in active) {
+      wait <- min(wait, service_fetch(fetch, alone))
+    }
+    free <- min(slots - length(active), length(fetches) - taken)
+    started <- fetches[taken + seq_len(free)]
+    taken <- taken + free
+    for (fetch in started) {
+      wait <- min(wait, start_fetch(fetch, alone))
+    }
+    active <- c(active, started)
+    if (wait == 0) {
+      # Only now can one of them have ended.
+      active <- Filter(function(fetch) is.null(fetch$result), active)
+    }
+    rest <- rest_of_wait(wait, turn)
+    if (rest > 0) {
+      Sys.sleep(rest)
+    }
+  }
+  lapply(fetches, function(fetch) fetch$result)
+}
+
+# The part of `wait`, the seconds until the first of the running fetches has
+# something to do, that is left once the turn that began at `turn` is over.
+# Others were serviced after that one, so the turn's own time is taken off.
+# Without a `turn` nothing is.
+rest_of_wait <- function(wait, turn) {
+  if (wait > 0 && !is.null(turn)) wait - elapsed_since(turn) else wait
+}
+
+# Closes what is still open, then stops the clocks still running, for a call
+# that ended early; after one that ran to its end there is neither. No
+# interrupt cuts it short.
+abandon_fetches <- function(fetches) {
+  suspendInterrupts({
+    for (fetch in fetches) {
+      if (!is.null(fetch$transfer)) {
+        close_transfer(fetch$transfer)
+        fetch$transfer <- NULL
+      }
+    }
+    for (fetch in fetches) {
+      if (!is.null(fetch$started) && is.null(fetch$result)) {
+        stop_clock(fetch)
+      }
+    }
+  })
+}
+
+# Starts the clock of a fetch that has a slot, and services it for the first
+# time. The time before this is not the hop's (§2.7).
+start_fetch <- function(fetch, alone) {
+  budget <- fetch$binding$budget
+  left <- budget$total_timeout - budget$elapsed
+  fetch$started <- now()
+  fetch$remaining <- function() left - elapsed_since(fetch$started)
+  fetch$capabilities <- session_curl_capabilities()
+  service_fetch(fetch, alone)
+}
+
+# Starts the attempt at the next validated address. Interrupts wait until
+# the open transfer is where abandon_fetches() finds it.
+start_attempt <- function(fetch) {
+  # §6.6: no attempt is made once total_timeout is spent, the first included.
+  if (fetch$remaining() <= 0) {
+    last <- if (is.null(fetch$attempt)) NA_character_ else fetch$attempt$address
+    end_fetch(fetch, total_timeout_failure(fetch, last, step = 10L))
+    return(invisible(NULL))
+  }
+  binding <- fetch$binding
+  fetch$attempt <- new_attempt(
+    binding,
+    binding$validated[[length(fetch$endings) + 1L]],
+    fetch$remaining,
+    fetch$capabilities,
+    if (!is.null(fetch$obs)) new_delivery_counter()
+  )
+  suspendInterrupts(fetch$transfer <- open_transfer(fetch$attempt))
+  if (is.null(fetch$transfer)) {
+    finish_attempt(fetch, NULL)
+  }
+}
+
+# One turn of a fetch: starts its next attempt when none is under way, runs one
+# round of its transfer, or all of them when it is `alone`, and finishes the
+# attempt once that has ended. Returns the seconds until the fetch has
+# something to do.
+service_fetch <- function(fetch, alone) {
+  if (is.null(fetch$transfer)) {
+    start_attempt(fetch)
+    if (!is.null(fetch$result)) {
+      return(0)
+    }
+  }
+  wait <- run_round(fetch$transfer, alone)
+  if (!is.null(wait) && !is.na(wait)) {
+    return(wait)
+  }
+  # A round that failed leaves no result to read, and a transfer that can't be
+  # closed is not read either.
+  transfer <- if (!is.null(wait)) read_transfer(fetch$transfer)
+  closed <- close_transfer(fetch$transfer)
+  fetch$transfer <- NULL
+  finish_attempt(fetch, if (closed) transfer)
+  0
+}
+
+# Reads the ended attempt's `transfer`, NULL when the wrapper failed, and
+# goes on as its account says: to the next address, or to the outcome.
+finish_attempt <- function(fetch, transfer) {
+  attempt <- fetch$attempt
+  binding <- fetch$binding
+  account <- attempt_unconnected(attempt, transfer, binding)
+  if (is.null(account)) {
+    # §6.10: the header is copied before anything parses it.
+    private_headers(fetch$private, binding$policy, transfer)
+    account <- attempt_connected(attempt, transfer, binding)
+    private_extent(fetch$private, transfer, attempt$seen$header, account)
+  }
+  fetch$endings <- c(fetch$endings, account$ending)
+  observe_attempt(
+    fetch$obs,
+    length(fetch$endings),
+    attempt,
+    transfer,
+    account
+  )
+  set_state(
+    binding,
+    attempts = c(
+      binding$state$attempts,
+      paste(attempt$address, account$ending)
+    )
+  )
+  if (account$ending == "pin-mismatch") {
+    end_fetch(fetch, attempt_failure(fetch, "pin-mismatch", account))
+  } else if (account$ending == "connected") {
+    end_fetch(fetch, connected_result(fetch, account))
+  } else {
+    fail_over(fetch)
+  }
+}
+
+# Goes on after an attempt that ended before a connection was established. With
+# an address left there is nothing to do: the fetch's next turn starts the
+# attempt at it. Otherwise the fetch ends.
+fail_over <- function(fetch) {
+  if (length(fetch$endings) < length(fetch$binding$validated)) {
+    return(invisible(NULL))
+  }
+  if (fetch$remaining() <= 0) {
+    address <- fetch$attempt$address
+    end_fetch(fetch, total_timeout_failure(fetch, address, step = 10L))
+  } else {
+    timed_out <- all(fetch$endings == "connect-timeout")
+    end_fetch(
+      fetch,
+      fetch_failure(
+        fetch,
+        if (timed_out) "timeout" else "connect-failed",
+        NA_character_,
+        step = 10L,
+        check = "failover-exhausted"
+      )
+    )
+  }
+}
+
+# The outcome of an attempt that connected, which ends the failover: the
+# redirect-limit refusal, the attempt's failure, a total_timeout spent while
+# decoding, or the response.
+connected_result <- function(fetch, account) {
+  binding <- fetch$binding
+  address <- fetch$attempt$address
+  # §6.8: the Accept-Encoding is kept with the pin, once a connection opened
+  # that the request could be sent on; the hop record reads it from here.
+  set_state(
+    binding,
+    pin_used = address,
+    accept_encoding = account$accept_encoding,
+    status = account$status,
+    location_count = account$location_count,
+    location = account$location
+  )
+  result <- if (account$step == 13L) {
+    # §12 step 13, decided at the status: the binding records the status it
+    # observed, and no response, so it is never a `from`.
+    redirect_limit_refusal(binding)
+  } else if (!is.null(account$cause)) {
+    attempt_failure(fetch, account$cause, account)
+  } else if (fetch$remaining() <= 0) {
+    # §5.3: elapsed time is re-checked after decoding, which the transport's
+    # own timer does not preempt.
+    total_timeout_failure(fetch, address, step = 12L)
+  } else {
+    # The binding records a successful response only now (§2.3).
+    set_state(binding, fetched = TRUE)
+    account$response
+  }
+  private_result(
+    fetch$private,
+    length(fetch$endings),
+    binding$policy,
+    account,
+    result
+  )
+  result
+}
+
+# Records the outcome and stops the clock. Nothing of the attempt is kept.
+end_fetch <- function(fetch, result) {
+  set_state(
+    fetch$binding,
+    outcome = if (inherits(result, "ssrfr_response")) {
+      "response"
+    } else if (inherits(result, "ssrfr_refusal")) {
+      result$code
+    } else {
+      result$cause
+    }
+  )
+  stop_clock(fetch)
+  fetch$attempt <- NULL
+  fetch$result <- result
+}
+
+# Charges the time since the fetch started to its chain (§2.5).
+stop_clock <- function(fetch) {
+  binding <- fetch$binding
+  set_state(
+    binding,
+    elapsed = binding$budget$elapsed + elapsed_since(fetch$started)
+  )
+}
+
+# The failure the attempt under way ended the fetch with, as its `account`
+# says.
+attempt_failure <- function(fetch, cause, account) {
+  fetch_failure(
+    fetch,
+    cause,
+    fetch$attempt$address,
+    step = account$step,
+    check = account$check,
+    limit = account$limit,
+    callback = account$callback,
+    # At the decoded-body check alone the failure carries the status, beside
+    # the bytes reached (§6.6).
+    status = if (!is.null(account$observed_bytes)) account$status,
+    observed_bytes = account$observed_bytes
+  )
+}
+
+# §6.6: total_timeout elapsing is `timeout` wherever it happens; `address`
+# is the one last attempted.
+total_timeout_failure <- function(fetch, address, step) {
+  fetch_failure(
+    fetch,
+    "timeout",
+    address,
+    step = step,
+    check = "total",
+    limit = "total_timeout"
+  )
+}
+
+fetch_failure <- function(fetch, cause, address, step, ...) {
+  binding <- fetch$binding
+  detail <- c(list(step = as.integer(step)), Filter(Negate(is.null), list(...)))
+  if (length(binding$state$attempts)) {
+    detail$attempts <- binding$state$attempts
+  }
+  new_ssrf_failure(
+    cause,
+    binding$hop,
+    host = binding$origin$host,
+    address = address,
+    url = binding$url,
+    detail = detail
+  )
+}

@@ -213,9 +213,13 @@ test_that("truncate_body keeps no body when libcurl's status disagrees", {
     local({
       local_mocked_bindings(
         dep_curl_transfer = function(opts, on_body, debug, progress) {
-          out <- transfer(opts, on_body, debug, progress)
-          out$status <- reported
-          out
+          change_result(
+            transfer(opts, on_body, debug, progress),
+            function(out) {
+              out$status <- reported
+              out
+            }
+          )
         }
       )
       got <- truncate_fetch(

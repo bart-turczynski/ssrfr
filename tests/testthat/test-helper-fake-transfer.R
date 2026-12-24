@@ -97,12 +97,14 @@ compare_transfers <- function(port, script, answers = list()) {
   opts <- transport_options(binding, "127.0.0.1", 20, read_curl_capabilities())
   run <- function() {
     calls <- recording_callbacks(answers)
-    result <- dep_curl_transfer(
+    transfer <- dep_curl_transfer(
       opts,
       calls$on_body,
       calls$debug,
       calls$progress
     )
+    expect_named(transfer, c("round", "result", "close"))
+    result <- transfer_result(transfer)
     expect_true(read_transfer_valid(result))
     transfer_facts(result, calls$log)
   }

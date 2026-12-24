@@ -45,16 +45,17 @@ rurl_parse_args <- c(
 
 # Calls `fn(...)` and returns its value when `valid()` accepts it, else NULL.
 dep_call <- function(fn, ..., valid) {
-  out <- tryCatch(
-    withCallingHandlers(
-      fn(...),
-      warning = function(w) invokeRestart("muffleWarning"),
-      message = function(m) invokeRestart("muffleMessage")
-    ),
+  tryCatch(
+    {
+      out <- withCallingHandlers(
+        fn(...),
+        warning = function(w) invokeRestart("muffleWarning"),
+        message = function(m) invokeRestart("muffleMessage")
+      )
+      if (!is.null(out) && isTRUE(valid(out))) out else NULL
+    },
     error = function(e) NULL
   )
-  ok <- !is.null(out) && isTRUE(tryCatch(valid(out), error = function(e) FALSE))
-  if (ok) out else NULL
 }
 
 is_string <- function(x) {
@@ -151,18 +152,30 @@ dep_nslookup <- function(query) {
 
 # --- the transport ------------------------------------------------------------
 # The only place ssrfr dials (r-binding.md §7, "One place dials"): one
-# connection attempt of the guarded fetch (R/fetch.R). `opts` is the option
-# list transport_options() builds (R/transport.R), pin included; `on_body`,
-# `debug` and `progress` are the per-delivery, trace and progress callbacks.
-# `on_body(x, received)` gets each delivery of body bytes, and libcurl calls
-# `progress(down, up, received)` as bytes arrive, the header's included, and
-# whenever it waits; each answers TRUE to go on. `received` is a function
-# returning the header buffer received so far: every header block, interim
-# ones included, then a chunked body's trailer lines. Each attempt gets a new
-# handle in a private pool, so no DNS cache, connection or cookie is shared
-# with another attempt or with other curl users in the process (r-binding.md
-# §4.1), and no pooled connection can carry even the first request.
-# handle_reset() is never used.
+# connection attempt of the guarded fetch (R/fetch.R, R/engine.R). `opts` is
+# the option list transport_options() builds (R/transport.R), pin included;
+# `on_body`, `debug` and `progress` are the per-delivery, trace and progress
+# callbacks. `on_body(x, received)` gets each delivery of body bytes, and
+# libcurl calls `progress(down, up, received)` as bytes arrive, the header's
+# included, and whenever it waits; each answers TRUE to go on. `received` is a
+# function returning the header buffer received so far: every header block,
+# interim ones included, then a chunked body's trailer lines. Each attempt gets
+# a new handle in a private pool, so no DNS cache, connection or cookie is
+# shared with another attempt or with other curl users in the process
+# (r-binding.md §4.1), and no pooled connection can carry even the first
+# request. handle_reset() is never used.
+#
+# It starts the transfer and returns it open, so that several can overlap, as
+# a list of three functions:
+#
+#   round()   runs one round of libcurl, which never waits, and returns the
+#             seconds the caller may wait before the next one, or NA once the
+#             transfer has ended
+#   result()  what the ended transfer did, as below
+#   close()   cancels the handle if it is still in the pool, which closes its
+#             connection. Whoever holds the transfer calls it however the
+#             transfer ends, an interrupt included; a start that fails has
+#             called it already
 #
 # No R error is raised inside a curl callback: curl evaluates each callback
 # as a top-level call, so an error there would run the user's
@@ -180,32 +193,31 @@ dep_nslookup <- function(query) {
 # (design/evidence/2026-09-29-abort-post-stop-reads.txt). curl documents
 # none of this, so a test with a quitting hook checks it. curl evaluates its
 # final, empty delivery with Rf_eval(), where an abort would escape, so that
-# one never aborts. A stop with no delivery after it ends at the loop below,
-# which runs one round of libcurl at a time and then cancels the transfer,
-# within the round the stop came in. Each callback runs with interrupts
-# suspended: a top-level call would otherwise swallow a user's interrupt that
-# R acted on inside it, so it stays pending until curl or the loop checks for
-# it, outside any callback, and propagates, leaving the caller to find the
-# binding spent. However the call ends, an interrupt included, every handle
-# still in the pool is canceled, which closes its connection.
+# one never aborts. A stop with no delivery after it ends in round(), which
+# then cancels the transfer, within the round the stop came in. Each callback
+# runs with interrupts suspended: a top-level call would otherwise swallow a
+# user's interrupt that R acted on inside it, so it stays pending until curl
+# or the caller's loop checks for it, outside any callback, and propagates,
+# leaving the caller to find the binding spent.
 #
-# Returns a list: `aborted` (TRUE when a callback ended the transfer),
-# `failed` (the labels of the callbacks that raised an error, in the order
-# they first did, or NULL: "data" for `on_body`, "progress" and "debug"),
-# `error` (the curl error class of a failed transfer, or NULL:
+# result() returns a list: `aborted` (TRUE when a callback ended the
+# transfer), `failed` (the labels of the callbacks that raised an error, in
+# the order they first did, or NULL: "data" for `on_body`, "progress" and
+# "debug"), `error` (the curl error class of a failed transfer, or NULL:
 # `curl_error_write_error` when the write callback ended a stopped one),
 # `multiple_location` (TRUE when that error is libcurl's refusal of a
 # second, differing Location field; dep_curl_multiple_location()),
-# `status`, `headers` (the raw response header bytes), and `connect`
-# (seconds until the TCP connection was established; 0 when it never was).
+# `status`, `headers` (the raw response header bytes), `connect` (seconds
+# until the TCP connection was established; 0 when it never was) and `times`.
 dep_curl_transfer <- function(opts, on_body, debug, progress) {
   pool <- curl::new_pool(total_con = 1L, host_con = 1L, multiplex = FALSE)
-  on.exit(
+  close <- function() {
     for (h in curl::multi_list(pool)) {
       curl::multi_cancel(h)
-    },
-    add = TRUE
-  )
+    }
+  }
+  started <- FALSE
+  on.exit(if (!started) close(), add = TRUE)
   outcome <- dep_curl_transfer_outcome()
   handle <- curl::new_handle()
   received <- function() curl::handle_data(handle)$headers
@@ -232,30 +244,35 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   )
   # One round of libcurl per multi_run(timeout = 0), then a check, so a stop
   # takes effect before libcurl reads again.
-  nap <- 0.001
-  repeat {
+  round <- function() {
     events <- outcome$events
     curl::multi_run(timeout = 0, pool = pool)
     if (outcome$stopped) {
       curl::multi_cancel(handle)
-      break
+      return(NA_real_)
     }
     if (!length(curl::multi_list(pool))) {
-      break
+      return(NA_real_)
     }
-    nap <- dep_curl_transfer_pause(pool, nap, outcome$events == events)
+    dep_curl_transfer_pause(pool, outcome, outcome$events == events)
   }
-  dep_curl_transfer_result(outcome, curl::handle_data(handle))
+  result <- function() {
+    dep_curl_transfer_result(outcome, curl::handle_data(handle))
+  }
+  started <- TRUE
+  list(round = round, result = result, close = close)
 }
 
 # A transfer's shared state before its first round, which its callbacks and
-# loop record into: no stop, no failed callback, no event yet. curl's `fail`
-# callback adds `fail`, the error of a failed transfer.
+# rounds record into: no stop, no failed callback, no event yet, and the
+# shortest `nap`. curl's `fail` callback adds `fail`, the error of a failed
+# transfer.
 dep_curl_transfer_outcome <- function() {
   outcome <- new.env(parent = emptyenv())
   outcome$stopped <- FALSE
   outcome$failed <- NULL
   outcome$events <- 0L
+  outcome$nap <- 0.001
   outcome
 }
 
@@ -345,18 +362,21 @@ dep_curl_transfer_callbacks_deliver <- function(
   }
 }
 
-# How long the transfer loop waits before its next round, and the wait
-# itself; returns the nap for the next round. curl's own wait returns only on
-# a whole second, so the loop waits itself, only when libcurl has nothing to
-# do at once: 1 ms after a round that traced or delivered anything (`idle`
-# FALSE), doubling while idle, up to 8 ms.
-dep_curl_transfer_pause <- function(pool, nap, idle) {
-  nap <- if (idle) min(2 * nap, 0.008) else 0.001
+# The seconds until a transfer's next round is due. curl's own wait returns
+# only on a whole second, so the caller waits itself, and only when libcurl
+# has nothing to do at once: 1 ms after a round that traced or delivered
+# anything (`idle` FALSE), doubling while idle, up to 8 ms. `outcome` keeps
+# the last nap.
+dep_curl_transfer_pause <- function(pool, outcome, idle) {
+  outcome$nap <- if (idle) min(2 * outcome$nap, 0.008) else 0.001
   due <- curl::multi_fdset(pool)$timeout
-  if (due != 0) {
-    Sys.sleep(if (due < 0) nap else min(due / 1000, nap))
+  if (due == 0) {
+    0
+  } else if (due < 0) {
+    outcome$nap
+  } else {
+    min(due / 1000, outcome$nap)
   }
-  nap
 }
 
 # The wrapper's answer from the transfer's recorded `outcome` and the handle's
@@ -622,21 +642,86 @@ read_embeddings_lengths <- function(f, n) {
   length(f$kind) == n && length(f$role) == n && length(f$address) == n
 }
 
-# One transfer through dep_curl_transfer(), or NULL when the wrapper fails or
-# answers in the wrong shape. An interrupt is not an error: it propagates, and
-# the wrapper has already canceled the transfer.
-read_transfer <- function(opts, on_body, debug, progress) {
-  dep_call(
+# A transfer for `attempt`, a new_attempt(), opened through
+# dep_curl_transfer(), or NULL when the wrapper fails or answers in the wrong
+# shape; one that can still be closed then is. An interrupt is not an error,
+# here or below: it propagates, and the engine closes the transfer
+# (R/engine.R).
+open_transfer <- function(attempt) {
+  opened <- dep_call(
     dep_curl_transfer,
-    opts,
-    on_body,
-    debug,
-    progress,
-    valid = read_transfer_valid
+    attempt$opts,
+    attempt$on_body,
+    attempt$debug,
+    attempt$progress,
+    valid = is.list
   )
+  # The plain list, so that no method of a class runs outside dep_call(), and
+  # exact names: `$` would take a longer one that starts the same.
+  opened <- unclass(opened)
+  parts <- lapply(c("round", "result", "close"), function(x) opened[[x]])
+  if (all(vapply(parts, is.function, NA))) {
+    return(opened)
+  }
+  if (is.function(opened[["close"]])) {
+    close_transfer(opened)
+  }
+  NULL
 }
 
-# Whether dep_curl_transfer() answered in the shape read_transfer() promises:
+# One round of an open transfer: the seconds until its next is due, NA once it
+# has ended, or NULL when the wrapper fails. Only a plain NA says that it has
+# ended, not NaN. A transfer that is `alone`, the only one of its run, has no
+# other to make way for, so it runs, waits included, until it has ended: a
+# large body takes hundreds of rounds, and one dep_call() then does for all.
+run_round <- function(transfer, alone = FALSE) {
+  run <- function() {
+    repeat {
+      wait <- transfer$round()
+      if (!alone || !run_round_waits(wait)) {
+        return(wait)
+      }
+      if (wait > 0) {
+        Sys.sleep(wait)
+      }
+    }
+  }
+  dep_call(run, valid = function(wait) {
+    run_round_waits(wait) || identical(wait, NA_real_)
+  })
+}
+
+# Whether `wait`, a round's answer, is a time until the next: a plain number,
+# so that no method of a class answers for it.
+run_round_waits <- function(wait) {
+  !is.object(wait) &&
+    is.numeric(wait) &&
+    length(wait) == 1L &&
+    is.finite(wait) &&
+    wait >= 0
+}
+
+# What an ended transfer did, or NULL when the wrapper fails or answers in the
+# wrong shape. It stays open.
+read_transfer <- function(transfer) {
+  dep_call(transfer$result, valid = read_transfer_valid)
+}
+
+# Closes a transfer, and says whether that worked. When it did not, it is tried
+# once more so that the connection is freed, but the answer stays FALSE.
+close_transfer <- function(transfer) {
+  close <- function() {
+    transfer$close()
+    TRUE
+  }
+  closed <- isTRUE(dep_call(close, valid = isTRUE))
+  if (!closed) {
+    dep_call(close, valid = isTRUE)
+  }
+  closed
+}
+
+# Whether a transfer's result() has the shape read_transfer() promises:
 # a list whose ending fields, then whose response fields, are well formed.
 read_transfer_valid <- function(t) {
   is.list(t) && read_transfer_valid_ending(t) && read_transfer_valid_response(t)

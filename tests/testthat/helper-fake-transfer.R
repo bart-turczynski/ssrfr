@@ -10,7 +10,8 @@
 #            any callback that fails, ends the transfer: neither of the two
 #            is called after it. The wrapper may trace until its round ends;
 #            the fake does not;
-#   result   every field the wrapper returns, with its type.
+#   result   every field the wrapper returns, with its type;
+#   shape    an open transfer: round(), result() and close().
 #
 # test-helper-fake-transfer.R runs the fake and the wrapper on the same
 # loopback exchanges and compares the result, the stop rule and the order of
@@ -41,6 +42,8 @@
 #   stopped   TRUE to report a stop, though no callback made one
 #   multiple_location  whether `error` is libcurl's refusal of a second
 #             Location field
+#   waits     rounds that bring nothing before the one that plays all of the
+#             above, so that transfers can overlap
 #   on_delivery, on_end  functions called before each body delivery and once
 #             the callbacks are done, for a test that moves its clock there
 #   extra     fields the wrapper does not return, added to the result
@@ -56,6 +59,7 @@ transfer_script <- function(
   failed = NULL,
   stopped = FALSE,
   multiple_location = FALSE,
+  waits = 0L,
   on_delivery = function() NULL,
   on_end = function() NULL,
   extra = list()
@@ -101,24 +105,26 @@ trying_line <- function(opts, address = pinned_address(opts)) {
 #              callback answered (FALSE when it failed), or NULL before any
 #   reads      how often each delivery read the header buffer
 #   callbacks  the last attempt's callbacks, as ssrfr passed them
+#   open       the numbers of the attempts not closed yet
+#   most_open  the most that were open at one time
 local_fake_transfer <- function(script, env = parent.frame()) {
   force(script)
   log <- new.env(parent = emptyenv())
   log$options <- list()
   log$addresses <- character()
+  log$open <- integer()
+  log$most_open <- 0L
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress) {
       log$options[[length(log$options) + 1L]] <- opts
       log$addresses <- c(log$addresses, pinned_address(opts))
-      log$callbacks <- list(
-        on_body = on_body,
-        debug = debug,
-        progress = progress
-      )
+      callbacks <- list(on_body = on_body, debug = debug, progress = progress)
+      log$callbacks <- callbacks
+      attempt <- length(log$options)
       if (is.function(script)) {
-        script <- script(opts, length(log$options))
+        script <- script(opts, attempt)
       }
-      play_script(script, opts, log)
+      fake_transfer(script, opts, log, callbacks, attempt)
     },
     .package = "ssrfr",
     .env = env
@@ -126,8 +132,45 @@ local_fake_transfer <- function(script, env = parent.frame()) {
   log
 }
 
-# Plays `script` on the callbacks in `log` and returns the wrapper's result.
-play_script <- function(script, opts, log) {
+# The open transfer that attempt number `attempt` of `log` plays `script` as.
+fake_transfer <- function(script, opts, log, callbacks, attempt) {
+  log$open <- c(log$open, attempt)
+  log$most_open <- max(log$most_open, length(log$open))
+  state <- new.env(parent = emptyenv())
+  state$waits <- script$waits
+  list(
+    round = function() {
+      if (state$waits > 0L) {
+        state$waits <- state$waits - 1L
+        return(0)
+      }
+      state$result <- play_script(script, opts, log, callbacks)
+      NA_real_
+    },
+    result = function() state$result,
+    close = function() log$open <- setdiff(log$open, attempt)
+  )
+}
+
+# Runs an open transfer, the wrapper's or the fake's, to its end, and returns
+# its result.
+transfer_result <- function(transfer) {
+  on.exit(transfer$close())
+  while (!is.na(wait <- transfer$round())) {
+    Sys.sleep(wait)
+  }
+  transfer$result()
+}
+
+# `transfer`, an open one, with `change` applied to its result.
+change_result <- function(transfer, change) {
+  result <- transfer$result
+  transfer$result <- function() change(result())
+  transfer
+}
+
+# Plays `script` on `callbacks` and returns the wrapper's result.
+play_script <- function(script, opts, log, callbacks) {
   run <- new.env(parent = emptyenv())
   run$stopped <- FALSE
   run$failed <- NULL
@@ -140,7 +183,7 @@ play_script <- function(script, opts, log) {
     run$stopped <- !go
     go
   }
-  play_script_trace(script, opts, log, call_back)
+  play_script_trace(script, opts, callbacks, call_back)
   if (run$stopped) {
     # The script goes no further: no response arrived. The wrapper may still
     # report the connection open, when libcurl opened it in the same round.
@@ -156,16 +199,16 @@ play_script <- function(script, opts, log) {
     log$progress <- c(
       log$progress,
       call_back("progress", function() {
-        log$callbacks$progress(c(0, 0), c(0, 0), function() buffer)
+        callbacks$progress(c(0, 0), c(0, 0), function() buffer)
       })
     )
   }
-  play_script_body(script, run, log, call_back)
+  play_script_body(script, run, log, callbacks, call_back)
   script$on_end()
   script_result(script, run)
 }
 
-play_script_trace <- function(script, opts, log, call_back) {
+play_script_trace <- function(script, opts, callbacks, call_back) {
   text <- script$trace
   if (is.null(text)) {
     address <- script$address
@@ -175,12 +218,12 @@ play_script_trace <- function(script, opts, log, call_back) {
     text <- trying_line(opts, address)
   }
   call_back("debug", function() {
-    log$callbacks$debug(0L, charToRaw(text))
+    callbacks$debug(0L, charToRaw(text))
     TRUE
   })
 }
 
-play_script_body <- function(script, run, log, call_back) {
+play_script_body <- function(script, run, log, callbacks, call_back) {
   for (chunk in script$body) {
     if (run$stopped) {
       break
@@ -191,7 +234,7 @@ play_script_body <- function(script, run, log, call_back) {
       run$reads <- run$reads + 1L
       script$headers
     }
-    go <- call_back("data", function() log$callbacks$on_body(chunk, received))
+    go <- call_back("data", function() callbacks$on_body(chunk, received))
     log$delivery <- c(log$delivery, go)
     log$reads <- c(log$reads, run$reads)
     if (!go) {

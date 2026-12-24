@@ -1,14 +1,11 @@
-# ssrf_fetch() (ssrfr-v1.md §2.2, §2.5, §12 steps 9-13, §14): consumes a
-# binding, connects only to its validated addresses through a `connect_to`
-# pin, checks the pin held, reads the whole response within the limits, and
-# refuses a 3xx past the chain's redirect budget (step 13, R/redirect.R).
-#
-# Failover (§2.5): the validated addresses are tried in resolver order, and
-# the next is tried only after an attempt that ended before a connection was
-# established. `pin-mismatch` ends the fetch at once. When every address has
-# been tried, the cause is `timeout` if every attempt's connect timed out and
-# `connect-failed` otherwise (§6.6). There are no retries: the request is sent
-# at most once.
+# ssrf_fetch() (ssrfr-v1.md §2.2, §2.5, §12 steps 9-13, §14) and the one
+# connection attempt it is made of: the callbacks that enforce the limits while
+# a transfer runs, and the account of what it came to once it has ended. The
+# attempt connects only to a validated address through a `connect_to` pin,
+# checks the pin held, reads the whole response within the limits, and refuses
+# a 3xx past the chain's redirect budget (step 13, R/redirect.R). The loop that
+# starts the attempts, services them and records what they came to is the
+# engine (R/engine.R).
 
 # Causes of an attempt that established a connection, by curl error class.
 # Every TLS failure is `tls-failed`; a class not listed is `protocol-error`.
@@ -178,280 +175,210 @@ fetch_entry <- function(binding, obs, private = NULL) {
       fn = "ssrf_fetch"
     )
   }
-  # §2.5: fetchability is spent on entry, before anything can fail.
-  set_state(binding, fetchable = FALSE)
-  started <- now()
-  on.exit(
-    set_state(
-      binding,
-      elapsed = binding$budget$elapsed + elapsed_since(started)
-    ),
-    add = TRUE
-  )
-  # A 3xx past the chain's redirect budget comes back as the redirect-limit
-  # refusal (§12 step 13), decided in the attempt at its status line.
-  result <- guarded_transfer(binding, started, obs, private)
-  set_state(
-    binding,
-    outcome = if (inherits(result, "ssrfr_response")) {
-      "response"
-    } else if (inherits(result, "ssrfr_refusal")) {
-      result$code
-    } else {
-      result$cause
-    }
-  )
-  result
+  spend_binding(binding)
+  run_fetches(list(new_fetch(binding, obs, private)))[[1L]]
 }
 
-# Steps 9-13 over the validated addresses, in resolver order.
-guarded_transfer <- function(binding, started, obs = NULL, private = NULL) {
-  budget <- binding$budget$total_timeout - binding$budget$elapsed
-  remaining <- function() budget - elapsed_since(started)
-  capabilities <- session_curl_capabilities()
-  endings <- character()
-  # §6.6: no attempt is made once total_timeout is spent, the first
-  # included; the check after a failed attempt below covers each later one.
-  if (remaining() <= 0) {
-    return(total_timeout_failure(binding, NA_character_, endings, step = 10L))
-  }
-  for (address in binding$validated) {
-    attempt <- attempt_address(
-      binding,
-      address,
-      remaining,
-      capabilities,
-      obs,
-      private
-    )
-    observe(obs, finish_attempt(obs, length(endings) + 1L, attempt))
-    endings <- c(endings, paste(address, attempt$ending))
-    set_state(binding, attempts = endings)
-    if (attempt$ending == "pin-mismatch") {
-      return(fetch_failure(
-        binding,
-        "pin-mismatch",
-        address,
-        endings,
-        step = 11L,
-        check = attempt$check,
-        callback = attempt$callback
-      ))
-    }
-    if (attempt$ending %in% c("connect-failed", "connect-timeout")) {
-      if (remaining() <= 0) {
-        return(total_timeout_failure(binding, address, endings, step = 10L))
-      }
-      next
-    }
-    result <- guarded_transfer_connected(
-      binding,
-      attempt,
-      address,
-      endings,
-      remaining
-    )
-    if (!is.null(private)) {
-      private$attempt <- length(endings)
-      # Only the last deadline check can turn a validated response into
-      # a failure. Its body includes any now-confirmed 2xx slice.
-      if (!is.null(attempt$response) && inherits(result, "ssrfr_failure")) {
-        private_prefix(
-          private,
-          binding$policy,
-          list(attempt$response$body),
-          length(attempt$response$body)
-        )
-      }
-    }
-    return(result)
-  }
-  timed_out <- all(endsWith(endings, " connect-timeout"))
-  fetch_failure(
-    binding,
-    if (timed_out) "timeout" else "connect-failed",
-    NA_character_,
-    endings,
-    step = 10L,
-    check = "failover-exhausted"
-  )
-}
-
-# What the fetch returns once an attempt at `address` connected, which ends
-# the failover: the redirect-limit refusal, the attempt's failure, a
-# total_timeout spent while decoding, or the response.
-guarded_transfer_connected <- function(
-  binding,
-  attempt,
-  address,
-  endings,
-  remaining
+# --- the account of one attempt -----------------------------------------------
+# What one connection attempt came to, decided once, when its transfer has
+# ended. The binding's state, the outcome, the row of §6.9 and the private
+# capture (§6.10) all read it, and nothing else decides any of it again. A
+# list, always of these fields, each NULL when it does not apply:
+#
+#   ending    "pin-mismatch", "connect-failed", "connect-timeout" or
+#             "connected"
+#   step      the lifecycle step it ended in (§12): 10, 11, 12, or 13 for a
+#             3xx past the redirect budget
+#   cause     why a connected attempt failed (§6.6)
+#   check, limit  the check and the limit that ended it
+#   callback  every callback that failed, in the order they first did
+#   status, location_count, location  what the binding records (§2.3)
+#   response  the response, which a connected attempt has when it has no
+#             `cause` and did not end in step 13
+#   observed_bytes  at the decoded-body check, the decoded bytes reached
+#   accepted  the decoded bytes accepted, a body_accepted()
+#   cut_short whether libcurl, a callback or a limit ended the transfer
+#             before its end
+#   accept_encoding  the value the attempt's options asked libcurl to send
+new_account <- function(
+  ending,
+  step,
+  cause = NULL,
+  check = NULL,
+  limit = NULL,
+  callback = NULL,
+  status = NULL,
+  location_count = NULL,
+  location = NULL,
+  response = NULL,
+  observed_bytes = NULL
 ) {
-  # §6.8: the Accept-Encoding is kept with the pin, once a connection opened
-  # that the request could be sent on; the hop record reads it from here.
-  set_state(
-    binding,
-    pin_used = address,
-    accept_encoding = attempt$accept_encoding
-  )
-  # §12 step 13, decided at the status: the binding records the status it
-  # observed, and no response, so it is never a `from`.
-  if (!is.null(attempt$redirect_limit)) {
-    set_state(binding, status = attempt$redirect_limit)
-    return(redirect_limit_refusal(binding))
-  }
-  if (!is.null(attempt$cause)) {
-    return(fetch_failure(
-      binding,
-      attempt$cause,
-      address,
-      endings,
-      step = attempt$step,
-      check = attempt$check,
-      limit = attempt$limit,
-      callback = attempt$callback,
-      status = attempt$status,
-      observed_bytes = attempt$observed_bytes
-    ))
-  }
-  # §5.3: elapsed time is re-checked after decoding, which the transport's
-  # own timer does not preempt.
-  if (remaining() <= 0) {
-    return(total_timeout_failure(binding, address, endings, step = 12L))
-  }
-  # The binding records a successful response only now (§2.3).
-  set_state(binding, fetched = TRUE)
-  attempt$response
-}
-
-# §6.6: total_timeout elapsing is `timeout` wherever it happens; `address`
-# is the one last attempted.
-total_timeout_failure <- function(binding, address, endings, step) {
-  fetch_failure(
-    binding,
-    "timeout",
-    address,
-    endings,
+  list(
+    ending = ending,
     step = step,
-    check = "total",
-    limit = "total_timeout"
+    cause = cause,
+    check = check,
+    limit = limit,
+    callback = callback,
+    status = status,
+    location_count = location_count,
+    location = location,
+    response = response,
+    observed_bytes = observed_bytes,
+    accepted = NULL,
+    cut_short = NULL,
+    accept_encoding = NULL
   )
 }
 
-fetch_failure <- function(binding, cause, address, endings, step, ...) {
-  detail <- c(list(step = as.integer(step)), Filter(Negate(is.null), list(...)))
-  if (length(endings)) {
-    detail$attempts <- endings
-  }
-  new_ssrf_failure(
-    cause,
-    binding$hop,
-    host = binding$origin$host,
-    address = address,
-    url = binding$url,
-    detail = detail
-  )
-}
-
-# One connection attempt at `address`. Returns a list: `ending`, how the
-# attempt ended ("pin-mismatch", "connect-failed", "connect-timeout", or
-# "connected"); for a connected attempt `cause` (with `step`, `check`,
-# `limit` and `callback`, and at the decoded-body check `status`, NULL when
-# unknown, and `observed_bytes`), `redirect_limit` (the status of a 3xx
-# past the redirect budget, §12 step 13) or `response`; for a pin mismatch,
-# `check` and `callback`. `callback` is every callback that failed, in the
-# order they first did, or NULL when none did. Every attempt also carries
-# `accept_encoding`, the value its options asked libcurl to send, which
-# guarded_transfer_connected() keeps once the connection opened (§6.8).
-attempt_address <- function(
+# An attempt at `address` that is ready to start: its options, what its
+# callbacks will have `seen`, and the callbacks. `remaining` is a function
+# answering the seconds the fetch has left. `counter`, for a fetch with
+# observations, counts the decoded bytes that arrive (§6.9).
+new_attempt <- function(
   binding,
   address,
   remaining,
   capabilities,
-  obs = NULL,
-  private = NULL
-) {
-  opts <- transport_options(binding, address, remaining(), capabilities)
-  attempt <- attempt_address_transfer(
-    binding,
-    address,
-    remaining,
-    opts,
-    obs,
-    private
-  )
-  attempt$accept_encoding <- opts$accept_encoding
-  attempt
-}
-
-# The transfer of one attempt with `opts`, and how it ended, as
-# attempt_address() returns it.
-attempt_address_transfer <- function(
-  binding,
-  address,
-  remaining,
-  opts,
-  obs = NULL,
-  private = NULL
+  counter = NULL
 ) {
   policy <- binding$policy
+  opts <- transport_options(binding, address, remaining(), capabilities)
   seen <- attempt_address_seen()
   header_check <- attempt_address_header_check(seen, policy, binding)
-  observe(obs, {
-    obs$delivery <- 0
-    obs$current <- NULL
-  })
-  transfer <- read_transfer(
-    opts,
-    attempt_address_on_body(seen, policy, remaining, header_check, obs),
-    attempt_address_debug(seen),
-    attempt_address_progress(seen, header_check)
+  list(
+    address = address,
+    opts = opts,
+    seen = seen,
+    counter = counter,
+    on_body = attempt_address_on_body(
+      seen,
+      policy,
+      remaining,
+      header_check,
+      counter
+    ),
+    debug = attempt_address_debug(seen),
+    progress = attempt_address_progress(seen, header_check)
   )
-  observe(obs, obs$current <- attempt_metrics(obs, opts, seen, transfer))
-  if (is.null(transfer)) {
-    return(list(ending = "pin-mismatch", check = "no-transfer"))
-  }
-  mismatch <- attempt_address_pin(seen, transfer, address, binding)
-  if (!is.null(mismatch)) {
-    return(mismatch)
-  }
-  unconnected <- attempt_address_unconnected(seen, transfer)
-  if (!is.null(unconnected)) {
-    return(unconnected)
-  }
-  if (!is.null(private)) {
-    private_headers(private, policy, transfer)
-  }
-  result <- attempt_address_recorded(seen, transfer, binding)
-  if (is.null(result)) {
-    result <- attempt_address_completed(seen, transfer, policy, binding)
-  }
-  if (!is.null(private)) {
-    private_extent(private, transfer, seen)
-    if (!is.null(result$cause)) {
-      private_prefix(
-        private,
-        policy,
-        seen$body,
-        private_accepted_size(seen, transfer)
-      )
-    }
-  }
-  result
 }
+
+# The account of an attempt whose peer was not confirmed, or whose connection
+# never opened, or NULL for one that connected to its pin. `transfer` is NULL
+# when the wrapper failed.
+attempt_unconnected <- function(attempt, transfer, binding) {
+  if (is.null(transfer)) {
+    return(new_account("pin-mismatch", 11L, check = "no-transfer"))
+  }
+  mismatch <- attempt_address_pin(
+    attempt$seen,
+    transfer,
+    attempt$address,
+    binding
+  )
+  if (is.null(mismatch)) {
+    attempt_address_unconnected(attempt$seen, transfer)
+  } else {
+    mismatch
+  }
+}
+
+# The account of an attempt that connected to its pin.
+attempt_connected <- function(attempt, transfer, binding) {
+  seen <- attempt$seen
+  account <- attempt_address_recorded(seen, transfer, binding)
+  if (is.null(account)) {
+    account <- attempt_address_completed(seen, transfer, binding)
+  }
+  account$accepted <- body_accepted(
+    seen$body,
+    confirmed = !is.null(account$response),
+    stored = !"data" %in% transfer$failed
+  )
+  account$cut_short <- transfer$aborted ||
+    length(transfer$failed) > 0L ||
+    !is.null(transfer$error) ||
+    !is.null(seen$abort)
+  account$accept_encoding <- attempt$opts$accept_encoding
+  account
+}
+
+# --- the body -----------------------------------------------------------------
+# The decoded body as the guard accepts it, and the one place that says which
+# bytes it accepted. An environment: `chunks`, the deliveries kept; `bytes`,
+# their sum; and, once a delivery passed max_response_size (§5.3), `before_cut`,
+# the sum before it, `reached`, the sum with it, and `cut`, whether the part of
+# it up to the limit was kept (truncate_body). That part is provisional: only
+# the status libcurl reports, known once the transfer has ended, makes the cut
+# body a response (attempt_address_recorded()).
+new_body <- function() {
+  body <- new.env(parent = emptyenv())
+  body$chunks <- list()
+  body$bytes <- 0
+  body$before_cut <- NULL
+  body$reached <- NULL
+  body$cut <- FALSE
+  body
+}
+
+body_keep <- function(body, x) {
+  body$bytes <- body$bytes + length(x)
+  body$chunks[[length(body$chunks) + 1L]] <- x
+}
+
+# Records that delivery `x` passed the limit. It comes before body_keep_cut(),
+# so the accepted boundary stands even if staging the cut fails.
+body_pass_limit <- function(body, x) {
+  body$before_cut <- body$bytes
+  body$reached <- body$bytes + length(x)
+}
+
+# Keeps the part of delivery `x` up to `limit` bytes in all, cut at a byte.
+body_keep_cut <- function(body, x, limit) {
+  keep <- limit - body$bytes
+  body$chunks[[length(body$chunks) + 1L]] <- x[seq_len(keep)]
+  body$bytes <- body$bytes + keep
+  body$cut <- TRUE
+}
+
+# The bytes accepted, once the transfer has ended: a list of `chunks` and
+# `size`, the first `size` bytes of which were accepted. `confirmed` says the
+# attempt is a response, which owns all that was kept; otherwise a cut's
+# provisional part is left out. `stored` is FALSE when the write callback
+# failed, perhaps between counting a delivery and keeping it: then the chunks
+# themselves are measured, and `size` is NULL when they cannot be.
+body_accepted <- function(body, confirmed, stored) {
+  size <- if (confirmed) {
+    body$bytes
+  } else if (!is.null(body$before_cut)) {
+    body$before_cut
+  } else if (stored) {
+    body$bytes
+  } else {
+    body_measured(body$chunks)
+  }
+  list(chunks = body$chunks, size = size)
+}
+
+body_measured <- function(chunks) {
+  size <- 0
+  for (chunk in chunks) {
+    if (!is.raw(chunk) || is.object(chunk)) {
+      return(NULL)
+    }
+    size <- size + length(chunk)
+  }
+  size
+}
+
+# --- the callbacks ------------------------------------------------------------
 
 # What the callbacks of one attempt record, before any has run.
 attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
   seen$header <- new_header()
-  seen$body <- list()
-  seen$bytes <- 0
-  # The decoded bytes reached by the delivery that passed max_response_size.
-  seen$observed_bytes <- NULL
-  # Whether the body kept is a 2xx body's first max_response_size bytes, cut
-  # there under the policy's truncate_body (§5.3).
-  seen$truncated <- FALSE
+  seen$body <- new_body()
   seen$body_started <- FALSE
   seen$body_since_progress <- FALSE
   seen$abort <- NULL
@@ -508,23 +435,20 @@ attempt_address_debug <- function(seen) {
 # when the first body byte arrives, so a header over its limits, or a 3xx
 # past the redirect budget, ends the transfer there, before any body byte is
 # counted (§6.6, §12 step 13). `received` is the transport wrapper's header
-# buffer reader.
+# buffer reader. `counter` counts every delivery first, whatever the guard
+# makes of it, and changes nothing here (§6.9).
 attempt_address_on_body <- function(
   seen,
   policy,
   remaining,
   header_check,
-  obs = NULL
+  counter = NULL
 ) {
   function(x, received) {
     if (!length(x)) {
       return(TRUE)
     }
-    if (!is.null(obs)) {
-      previous <- obs$delivery
-      obs$delivery <- NA_real_
-      observe(obs, obs$delivery <- delivery_total(previous, x))
-    }
+    count_delivery(counter, x)
     seen$body_since_progress <- TRUE
     if (!seen$body_started) {
       seen$body_started <- TRUE
@@ -538,18 +462,13 @@ attempt_address_on_body <- function(
     # §5.3: decoded bytes, counted on each delivery; the delivery that passes
     # the limit is not kept, but the bytes it reached are (§6.6). The
     # transfer ends here either way. Under truncate_body, a 2xx body keeps
-    # the part of that delivery up to the limit, cut at a byte;
-    # attempt_address_recorded() decides once libcurl's status is known.
-    if (seen$bytes + length(x) > policy$max_response_size) {
-      # Preserve the accepted boundary even if staging the cut fails.
-      seen$before_cut <- seen$bytes
-      seen$observed_bytes <- seen$bytes + length(x)
+    # the part of that delivery up to the limit; attempt_address_recorded()
+    # decides once libcurl's status is known.
+    if (seen$body$bytes + length(x) > policy$max_response_size) {
+      body_pass_limit(seen$body, x)
       status <- header_ended_status(seen$header)
       if (isTRUE(policy$truncate_body) && is_success(status)) {
-        keep <- policy$max_response_size - seen$bytes
-        seen$body[[length(seen$body) + 1L]] <- x[seq_len(keep)]
-        seen$bytes <- seen$bytes + keep
-        seen$truncated <- TRUE
+        body_keep_cut(seen$body, x, policy$max_response_size)
       }
       return(attempt_address_abort(
         seen,
@@ -558,8 +477,7 @@ attempt_address_on_body <- function(
         "max_response_size"
       ))
     }
-    seen$bytes <- seen$bytes + length(x)
-    seen$body[[length(seen$body) + 1L]] <- x
+    body_keep(seen$body, x)
     TRUE
   }
 }
@@ -592,7 +510,9 @@ attempt_address_progress <- function(seen, header_check) {
   }
 }
 
-# The pin-mismatch ending of a transfer, or NULL when the trace confirms the
+# --- how an attempt ended -----------------------------------------------------
+
+# The account of a transfer's pin mismatch, or NULL when the trace confirms the
 # pin. INV-5: the detector runs on every attempt, whatever its outcome.
 # Absent or unreadable evidence is a mismatch (§6.6), and so is a trace
 # whose callback failed: evidence it may have missed cannot confirm the pin.
@@ -609,13 +529,13 @@ attempt_address_pin <- function(seen, transfer, address, binding) {
     pin <- "trace-error"
   }
   if (pin != "match") {
-    return(list(ending = "pin-mismatch", check = pin, callback = failed))
+    return(new_account("pin-mismatch", 11L, check = pin, callback = failed))
   }
   NULL
 }
 
-# The ending of a transfer that libcurl ended before a connection was
-# established, "connect-timeout" or "connect-failed", or NULL. A transfer a
+# The account of a transfer that libcurl ended before a connection was
+# established, `connect-timeout` or `connect-failed`, or NULL. A transfer a
 # callback stopped (`transfer$aborted`) is never one: it leaves a record,
 # the limit reached (`seen$abort`) or the callback's failure
 # (`transfer$failed`), which attempt_address_recorded() reads.
@@ -624,38 +544,34 @@ attempt_address_unconnected <- function(seen, transfer) {
     any(startsWith(seen$trace, "Connected to "))
   if (!transfer$aborted && !is.null(transfer$error) && !connected) {
     timed_out <- transfer$error == "curl_error_operation_timedout"
-    return(list(
-      ending = if (timed_out) "connect-timeout" else "connect-failed"
+    return(new_account(
+      if (timed_out) "connect-timeout" else "connect-failed",
+      10L
     ))
   }
   NULL
 }
 
-# The ending of a connected attempt that failed with `cause`.
-attempt_address_ended <- function(
-  cause,
-  step,
-  check,
-  limit = NULL,
-  callback = NULL
-) {
-  list(
-    ending = "connected",
+# The account of a connected attempt that failed with `cause`; `...` are
+# further fields of it.
+attempt_address_ended <- function(cause, step, check, limit = NULL, ...) {
+  new_account(
+    "connected",
+    step,
     cause = cause,
-    step = step,
     check = check,
     limit = limit,
-    callback = callback
+    ...
   )
 }
 
 # A limit record, left by header_stop() or a callback, as the attempt's
-# ending.
-attempt_address_ended_at_limit <- function(record) {
-  attempt_address_ended(record$cause, 12L, record$check, record$limit)
+# account; `...` are further fields of it.
+attempt_address_ended_at_limit <- function(record, ...) {
+  attempt_address_ended(record$cause, 12L, record$check, record$limit, ...)
 }
 
-# The ending a callback's record decides, or NULL. The record a callback
+# The account a callback's record decides, or NULL. The record a callback
 # left decides, unless it is a 3xx past the redirect budget: one recorded in
 # flight is decided once more by attempt_address_completed(), with a
 # completed transfer's, now that libcurl's status is known (§2.3), so the
@@ -698,22 +614,22 @@ attempt_address_recorded <- function(seen, transfer, binding) {
   # reports is that 2xx: then the cut body is the response (§5.3).
   if (identical(record$check, "decoded-bytes")) {
     status <- observed_status(seen$header, transfer$status)
-    if (seen$truncated && is_success(status)) {
+    if (seen$body$cut && is_success(status)) {
       return(attempt_address_response(seen, transfer, binding))
     }
-    set_state(binding, status = status)
-    out <- attempt_address_ended_at_limit(record)
-    out$status <- status
-    out$observed_bytes <- seen$observed_bytes
-    return(out)
+    return(attempt_address_ended_at_limit(
+      record,
+      status = status,
+      observed_bytes = seen$body$reached
+    ))
   }
   attempt_address_ended_at_limit(record)
 }
 
-# The ending of a transfer no callback's record decided, read once it has
+# The account of a transfer no callback's record decided, read once it has
 # completed: a header limit or a 3xx past the redirect budget, a transport
 # error, a stopped transfer, or the parsed response.
-attempt_address_completed <- function(seen, transfer, policy, binding) {
+attempt_address_completed <- function(seen, transfer, binding) {
   # The header is complete before libcurl ends a transfer on its own limits,
   # so a header limit it passed was the first limit reached (§6.6), and a
   # 3xx past the redirect budget was decided at its status line, before
@@ -722,16 +638,16 @@ attempt_address_completed <- function(seen, transfer, policy, binding) {
   # before any response is recorded, for header and trailer lines that
   # arrived after the last progress call.
   header_read(seen$header, transfer$headers)
-  stop <- header_stop(seen$header, policy, binding, transfer$status)
+  stop <- header_stop(seen$header, binding$policy, binding, transfer$status)
   if (!is.null(stop)) {
     # A 3xx past the redirect budget carries its status (§12 step 13).
     if (!is.null(stop$redirect_limit)) {
-      return(list(ending = "connected", redirect_limit = stop$redirect_limit))
+      return(new_account("connected", 13L, status = stop$redirect_limit))
     }
     return(attempt_address_ended_at_limit(stop))
   }
   if (!is.null(transfer$error)) {
-    refused <- attempt_address_location_refused(seen, transfer, binding)
+    refused <- attempt_address_location_refused(seen, transfer)
     if (!is.null(refused)) {
       return(refused)
     }
@@ -756,8 +672,8 @@ attempt_address_completed <- function(seen, transfer, policy, binding) {
   attempt_address_response(seen, transfer, binding)
 }
 
-# The response of a completed transfer, which the binding records, or the
-# `protocol-error` its header block makes it.
+# The account of a completed transfer: its response, or the `protocol-error`
+# its header block makes it.
 attempt_address_response <- function(seen, transfer, binding) {
   # The status libcurl reports and the header block ssrfr reads must be the
   # same response's: the status is transport-observed (§2.3), and a
@@ -769,44 +685,54 @@ attempt_address_response <- function(seen, transfer, binding) {
     return(attempt_address_ended("protocol-error", 12L, "header"))
   }
   headers <- parsed$headers
+  status <- as.integer(transfer$status)
   locations <- header_locations(headers)
-  set_state(
-    binding,
-    status = as.integer(transfer$status),
-    location_count = length(locations),
-    location = if (length(locations) == 1L) locations else NULL
-  )
-  # §2.3, §6.6: more than one Location field line.
+  # §2.3, §6.6: more than one Location field line. The binding records the
+  # status and the count, and no target.
   if (length(locations) > 1L) {
-    return(attempt_address_ended("protocol-error", 12L, "location"))
+    return(attempt_address_ended(
+      "protocol-error",
+      12L,
+      "location",
+      status = status,
+      location_count = length(locations)
+    ))
   }
-  body <- if (length(seen$body)) do.call(c, seen$body) else raw()
-  response <- new_ssrf_response(transfer$status, headers, body)
+  chunks <- seen$body$chunks
+  body <- if (length(chunks)) do.call(c, chunks) else raw()
+  response <- new_ssrf_response(status, headers, body)
   # Under truncate_body, every response says whether its body was cut, and
   # the decoded bytes reached (§5.3); the default response is unchanged.
   if (isTRUE(binding$policy$truncate_body)) {
-    response$truncated <- seen$truncated
-    response$observed_bytes <- if (seen$truncated) {
-      seen$observed_bytes
+    response$truncated <- seen$body$cut
+    response$observed_bytes <- if (seen$body$cut) {
+      seen$body$reached
     } else {
       as.numeric(length(body))
     }
   }
-  list(ending = "connected", response = response)
+  new_account(
+    "connected",
+    12L,
+    status = status,
+    location_count = length(locations),
+    location = if (length(locations)) locations,
+    response = response
+  )
 }
 
 # libcurl 8.17.0 and later fail a transfer at a second Location field that
 # differs from the first (CURLE_WEIRD_SERVER_REPLY, "Multiple Location
 # headers"; curl commit 9596c4a), before writing that line to the header
 # buffer, where older libcurl let attempt_address_response() refuse it
-# (§2.3, §6.6). The ending of that refusal, the same `location` check, or
+# (§2.3, §6.6). The account of that refusal, the same `location` check, or
 # NULL. Both facts are required: the wrapper's `multiple_location`, its
 # reading of libcurl's message, and a buffer whose final header block, not
 # yet ended, has a 3xx status line and at least one Location field already.
 # The status is recorded only when libcurl reports the status line's
 # (transport-observed, §2.3). No Location and no count is: ssrfr read one
 # Location line, and libcurl refused the second, which ssrfr never saw.
-attempt_address_location_refused <- function(seen, transfer, binding) {
+attempt_address_location_refused <- function(seen, transfer) {
   if (
     !isTRUE(transfer$multiple_location) ||
       !identical(transfer$error, "curl_error_weird_server_reply")
@@ -817,10 +743,12 @@ attempt_address_location_refused <- function(seen, transfer, binding) {
   if (is.null(status)) {
     return(NULL)
   }
-  if (isTRUE(status_agrees(status, transfer$status))) {
-    set_state(binding, status = status)
-  }
-  attempt_address_ended("protocol-error", 12L, "location")
+  attempt_address_ended(
+    "protocol-error",
+    12L,
+    "location",
+    status = if (isTRUE(status_agrees(status, transfer$status))) status
+  )
 }
 
 # The 3xx status of `header`'s final block when that block is not yet ended
@@ -853,7 +781,8 @@ refused_location_status <- function(header) {
 # transport-observed (§2.3): when libcurl reports one that is not the
 # status line's, step 13 decides nothing, and the transfer ends as any
 # other whose two statuses disagree: a header limit reached first, here,
-# else the transport's error or `protocol-error` (attempt_address()).
+# else the transport's error or `protocol-error`
+# (attempt_address_completed()).
 header_stop <- function(header, policy, binding, reported = NULL) {
   final <- header_final(header)
   if (!is.null(final) && is_3xx(final$status) && budget_spent(binding)) {

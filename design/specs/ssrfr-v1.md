@@ -1997,7 +1997,7 @@ or promise wire fidelity. For instance, libcurl may reject a second
 `Location` before buffering it.
 
 Only the existing guard measures and parses the full original buffer
-([R/transport.R](../../R/transport.R), [R/fetch.R](../../R/fetch.R)).
+([R/header.R](../../R/header.R), [R/fetch.R](../../R/fetch.R)).
 Trailer bytes still count against both header limits as applicable.
 Neither a trailer nor an interim block can supply a redirect, change the
 status or repair an invalid final block. A capture cap can split a line.

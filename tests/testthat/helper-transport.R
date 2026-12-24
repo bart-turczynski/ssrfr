@@ -528,6 +528,9 @@ wire <- function(...) {
   charToRaw(paste0(...))
 }
 
+# The final response of a header buffer that arrived in one piece.
+parse_header <- function(buffer) header_response(header_of(buffer))
+
 # A raw server's response: `prefix`, then `chunk` every 20 ms until the
 # client goes away or 30 s pass.
 stream_forever <- function(prefix, chunk) {

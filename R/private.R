@@ -168,30 +168,10 @@ private_headers <- function(private, policy, transfer) {
   }
 }
 
-# Copy before parsing, then reuse the guard's final measurement. A status
+# Copy before parsing, then reuse the guard's final reading. A status
 # alone does not establish that the last header block ended.
 private_extent <- function(private, transfer, seen) {
-  private$extent <- private_read({
-    blocks <- seen$segments$blocks
-    last <- length(blocks$status)
-    if (
-      transfer$aborted ||
-        length(transfer$failed) ||
-        !is.null(transfer$error) ||
-        !is.null(seen$abort)
-    ) {
-      "incomplete"
-    } else if (
-      transfer$status >= 200 &&
-        last &&
-        identical(seen$segmented, transfer$headers) &&
-        blocks$status[[last]] >= 200L
-    ) {
-      if (blocks$complete[[last]]) "complete" else "incomplete"
-    } else {
-      "unknown"
-    }
-  })
+  private$extent <- private_read(private_extent_of(transfer, seen))
   if (!is.null(private$headers)) {
     private$headers <- private_read({
       if (!is.null(private$extent)) {
@@ -201,6 +181,28 @@ private_extent <- function(private, transfer, seen) {
       }
     })
   }
+}
+
+# "incomplete" for a transfer that did not run to its end, else whether the
+# final block ended, "unknown" when these bytes show no final status line.
+private_extent_of <- function(transfer, seen) {
+  if (
+    transfer$aborted ||
+      length(transfer$failed) ||
+      !is.null(transfer$error) ||
+      !is.null(seen$abort)
+  ) {
+    return("incomplete")
+  }
+  final <- header_final(seen$header)
+  if (
+    transfer$status < 200 ||
+      is.null(final) ||
+      !header_is_of(seen$header, transfer$headers)
+  ) {
+    return("unknown")
+  }
+  if (final$ended) "complete" else "incomplete"
 }
 
 # Only forced inside private_read() for a failure without a response.

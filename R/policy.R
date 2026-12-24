@@ -398,10 +398,15 @@ ascii_lower <- function(x) {
 # relayed, because it quotes the block.
 check_ranges <- function(x, field) {
   x <- check_entries(x, field)
-  probe <- if (length(x)) read_address("0.0.0.0")
+  if (!length(x)) {
+    return(x)
+  }
+  probe <- read_address("0.0.0.0")
+  if (is.null(probe)) {
+    policy_error(paste0("`", field, "` could not be checked with raddr."))
+  }
   for (i in seq_along(x)) {
-    # NULL is raddr's error, or a probe it could not read.
-    if (is.null(probe) || is.null(read_within_any(probe, x[[i]]))) {
+    if (is.null(read_within_any(probe, x[[i]]))) {
       policy_error(paste0(
         entry_label(field, i),
         " is not a range raddr can parse: write an address and a prefix ",

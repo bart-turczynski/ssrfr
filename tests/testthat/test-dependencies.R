@@ -305,10 +305,11 @@ test_that("the transfer wrapper keeps libcurl's Location refusal as a flag", {
 test_that("a failing wrapper is never a policy entry", {
   not_a_name <- "`deny_hosts[1]` is not a valid hostname rule: it is not a"
   not_a_range <- "`deny_ranges[1]` is not a range raddr can parse"
+  unchecked <- "`deny_ranges` could not be checked with raddr."
   cases <- list(
     dep_rurl_parse = list(deny_hosts = "example.com", says = not_a_name),
     dep_rurl_verdicts = list(deny_hosts = "example.com", says = not_a_name),
-    dep_raddr_pton = list(deny_ranges = "10.0.0.0/8", says = not_a_range),
+    dep_raddr_pton = list(deny_ranges = "10.0.0.0/8", says = unchecked),
     dep_raddr_within_any = list(deny_ranges = "10.0.0.0/8", says = not_a_range)
   )
   for (wrapper in names(cases)) {
@@ -387,7 +388,8 @@ test_that("a warning from a policy or display reading is muffled", {
 # R/dependencies.R is the only file that calls rurl, raddr or curl. The walk
 # runs on the namespace, since an installed package has no R/, so it knows the
 # file by its wrappers' names. Like "one place dials", it is a tripwire: a
-# call built from a string escapes it.
+# call built from a string, one in a function kept in a list and one made only
+# while the package loads all escape it.
 test_that("one file calls the dependencies", {
   wrappers <- c(
     "dep_rurl_verdicts",

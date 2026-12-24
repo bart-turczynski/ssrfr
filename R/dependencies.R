@@ -5,12 +5,13 @@
 # wrapper up by name at call time (r-binding.md §7, Rules).
 #
 # No caller uses a wrapper's value directly. It goes through dep_call(), which
-# turns an error, a NULL or a value of the wrong shape into NULL, and callers
-# read NULL as a refusal: `parse` for a parser (§5.3), `malformed-address` for
-# raddr (§6.5, §8 item 32), and the operational cause `unresolvable` for the
-# resolver (§6.6). Warnings and messages from a dependency are muffled: they
-# are not refusals (r-binding.md §2.2), and their text can quote the URL,
-# userinfo included, which ssrfr never relays (§2.3).
+# turns an error, a NULL or a value of the wrong shape into NULL, and a hop
+# reads NULL as a refusal: `parse` for a parser (§5.3), `malformed-address`
+# for raddr (§6.5, §8 item 32), and the operational cause `unresolvable` for
+# the resolver (§6.6). A policy that needed the value is an error, and a URL
+# shown or recorded is withheld. Warnings and messages from a dependency are
+# muffled: they are not refusals (r-binding.md §2.2), and their text can quote
+# the URL, userinfo included, which ssrfr never relays (§2.3).
 
 # pslr is reached only through rurl, so ssrfr calls none of it. The import
 # below exists to enforce the floor in DESCRIPTION's Imports: pslr (>= 1.2.2)

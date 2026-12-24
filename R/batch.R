@@ -133,7 +133,11 @@ ssrf_fetch_batch <- function(hops, max_active) {
       spend_binding(binding)
     }
   )
-  hops[bound] <- run_fetches(lapply(bindings, new_fetch), slots = max_active)
+  hops[bound] <- run_fetches(
+    lapply(bindings, new_fetch),
+    slots = max_active,
+    alone = FALSE
+  )
   hops
 }
 

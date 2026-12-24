@@ -14,9 +14,9 @@
 #
 # An attempt goes through three as well: start_attempt() opens its transfer,
 # service_fetch() runs that transfer one round at a time, which never waits
-# unless the engine runs only one fetch, and finish_attempt() reads it. What
-# the attempt came to is an account (new_account(), R/fetch.R): an attempt
-# returns facts, and only this file writes them into the binding's state.
+# unless the fetch is `alone`, and finish_attempt() reads it. What the attempt
+# came to is an account (new_account(), R/fetch.R): an attempt returns facts,
+# and only this file writes them into the binding's state.
 #
 # Failover (§2.5): the validated addresses are tried in resolver order, and
 # the next is tried only after an attempt that ended before a connection was
@@ -65,12 +65,19 @@ spend_binding <- function(binding) {
 # once. A transfer's first round follows its opening at once: libcurl counts
 # the time left, an option set when it opens, from that round. However the call
 # ends, an interrupt or an R error included, no connection stays open.
-run_fetches <- function(fetches, slots = length(fetches)) {
+#
+# A fetch by itself is `alone`: with no other to make way or account for, it
+# runs its transfer in one go, and an R error raised while it waits becomes its
+# outcome. ssrf_fetch_batch() says FALSE even for one hop, because such an
+# error has to end a batch with no outcomes (§2.7).
+run_fetches <- function(
+  fetches,
+  slots = length(fetches),
+  alone = length(fetches) == 1L
+) {
   on.exit(abandon_fetches(fetches), add = TRUE)
   active <- list()
   taken <- 0L
-  # One fetch by itself has no other to make way or account for.
-  alone <- length(fetches) == 1L
   while (length(active) || taken < length(fetches)) {
     turn <- if (!alone) now()
     wait <- Inf

@@ -637,6 +637,33 @@ test_that("an interrupt closes every connection of a batch", {
   )
 })
 
+# §2.7: so does an R error. A time limit reached while the call waits is one
+# an application can raise, and it ends a batch of one hop as it ends any.
+test_that("an R error while a batch waits closes it with no outcomes", {
+  withr::defer(setTimeLimit())
+  for (hosts in list("a", c("a", "b"))) {
+    hops <- batch_hops(hosts)
+    fake <- local_fake_transfer(ok_script())
+    whole <- dep_curl_transfer
+    local_mocked_bindings(dep_curl_transfer = function(...) {
+      transfer <- whole(...)
+      transfer$round <- function() {
+        setTimeLimit(elapsed = 0.05)
+        30
+      }
+      transfer
+    })
+    got <- tryCatch(ssrf_fetch_batch(hops, 2), error = function(e) "error")
+    setTimeLimit()
+    expect_identical(got, "error")
+    expect_identical(fake$most_open, length(hosts))
+    expect_identical(fake$open, integer())
+    for (hop in hops) {
+      expect_false(hop$state$fetchable)
+    }
+  }
+})
+
 # A pool keeps files open until R frees it (R/dependencies.R), so a long batch
 # must not leave that to chance: a process without files cannot connect.
 test_that("the pools of ended transfers do not pile up", {

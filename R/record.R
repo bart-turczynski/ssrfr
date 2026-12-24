@@ -353,13 +353,8 @@ record_url <- function(url, record_query) {
   if (!is_string(url)) {
     return(NA_character_)
   }
-  parsed <- dep_call(dep_rurl_parse, url, valid = function(p) {
-    is_string(p$scheme) &&
-      nzchar(p$scheme) &&
-      is_string(p$host) &&
-      nzchar(p$host)
-  })
-  if (is.null(parsed)) {
+  parsed <- read_rurl_parse(url)
+  if (!record_url_absolute(parsed)) {
     return(NA_character_)
   }
   port <- parsed$port
@@ -375,6 +370,14 @@ record_url <- function(url, record_query) {
       paste0("?", query)
     }
   )
+}
+
+# Whether read_rurl_parse()'s answer has a scheme and a host to show.
+record_url_absolute <- function(parsed) {
+  is_string(parsed$scheme) &&
+    nzchar(parsed$scheme) &&
+    is_string(parsed$host) &&
+    nzchar(parsed$host)
 }
 
 #' @export

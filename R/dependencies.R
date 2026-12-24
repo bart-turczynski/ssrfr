@@ -97,6 +97,11 @@ dep_rurl_diagnostics <- function(url) {
   )
 }
 
+# format_url() takes none of the fixed arguments.
+dep_rurl_format <- function(url) {
+  rurl::format_url(url)
+}
+
 # --- libcurl's parse ----------------------------------------------------------
 
 dep_curl_parse <- function(url) {
@@ -421,6 +426,9 @@ read_verdicts <- function(url) {
   )
 }
 
+# rurl's parse of `url`: the host and whether it is an address, then the other
+# components as rurl gives them, NA for an absent one. No shape is checked for
+# those, so their readers (rule_host(), record_url()) check what they use.
 read_rurl_parse <- function(url) {
   p <- dep_call(dep_rurl_parse, url, valid = function(p) {
     is.list(p) &&
@@ -432,7 +440,16 @@ read_rurl_parse <- function(url) {
   if (is.null(p)) {
     return(NULL)
   }
-  list(host = p$host, is_ip = isTRUE(p$is_ip_host))
+  c(
+    list(host = p$host, is_ip = isTRUE(p$is_ip_host)),
+    p[c("scheme", "port", "path", "user", "password", "query", "fragment")]
+  )
+}
+
+# The display form of `url`, without userinfo, or NULL when rurl cannot parse
+# it.
+read_display_url <- function(url) {
+  dep_call(dep_rurl_format, url, valid = is_string)
 }
 
 read_serialization <- function(url) {

@@ -181,15 +181,16 @@ test_that("an embedding record of the wrong shape refuses as malformed", {
 })
 
 test_that("raddr failing on a caller range refuses with the facts it read", {
+  # Built first: a policy asks raddr about its ranges too.
+  policies <- list(
+    deny = ssrf_policy(deny_ranges = "10.0.0.0/8"),
+    allow = ssrf_policy(allow_ranges = "10.0.0.0/8")
+  )
   within <- dep_raddr_within_any
   local_mocked_bindings(
     dep_raddr_within_any = function(x, blocks) {
       if ("10.0.0.0/8" %in% blocks) stop("raddr") else within(x, blocks)
     }
-  )
-  policies <- list(
-    deny = ssrf_policy(deny_ranges = "10.0.0.0/8"),
-    allow = ssrf_policy(allow_ranges = "10.0.0.0/8")
   )
   for (name in names(policies)) {
     res <- ssrf_inspect_url("http://93.184.216.34/", policies[[name]])
@@ -296,4 +297,133 @@ test_that("the transfer wrapper keeps libcurl's Location refusal as a flag", {
     kept <- unlist(lapply(r[names(r) != "headers"], as.character))
     expect_false(any(grepl("Location", kept, fixed = TRUE)), label = name)
   }
+})
+
+# The same for the readings outside the parse and the gates: a hostname rule,
+# a range, a URL shown to an operator and a hop record's URL. Each fails
+# closed, with the message or marker of an entry that cannot be read.
+test_that("a failing wrapper is never a policy entry", {
+  not_a_name <- "`deny_hosts[1]` is not a valid hostname rule: it is not a"
+  not_a_range <- "`deny_ranges[1]` is not a range raddr can parse"
+  cases <- list(
+    dep_rurl_parse = list(deny_hosts = "example.com", says = not_a_name),
+    dep_rurl_verdicts = list(deny_hosts = "example.com", says = not_a_name),
+    dep_raddr_pton = list(deny_ranges = "10.0.0.0/8", says = not_a_range),
+    dep_raddr_within_any = list(deny_ranges = "10.0.0.0/8", says = not_a_range)
+  )
+  for (wrapper in names(cases)) {
+    case <- cases[[wrapper]]
+    entry <- case[names(case) != "says"]
+    expect_s3_class(do.call(ssrf_policy, entry), "ssrfr_policy")
+    for (mode in names(failure_modes)) {
+      local({
+        do.call(
+          local_mocked_bindings,
+          stats::setNames(list(failure_modes[[mode]]), wrapper)
+        )
+        expect_error(
+          do.call(ssrf_policy, entry),
+          case$says,
+          fixed = TRUE,
+          class = "ssrfr_error_invalid_policy",
+          label = paste(wrapper, mode)
+        )
+      })
+    }
+  }
+})
+
+test_that("a rule needs every component of its probe, absent or read", {
+  whole <- dep_rurl_parse("http://example.com:1/")
+  expect_identical(rule_host("example.com")$a_label, "example.com")
+  for (field in c("port", "path", "user", "password", "query", "fragment")) {
+    local_mocked_bindings(dep_rurl_parse = function(url) {
+      whole[names(whole) != field]
+    })
+    expect_null(rule_host("example.com"), label = field)
+  }
+})
+
+test_that("a URL a failing wrapper cannot read is withheld", {
+  url <- "http://user:secret@example.com/a?b"
+  expect_identical(redact_url(url), "http://<redacted>@example.com/a?b")
+  expect_identical(record_url(url, "omit"), "http://example.com/a")
+  for (mode in names(failure_modes)) {
+    local_mocked_bindings(
+      dep_rurl_format = failure_modes[[mode]],
+      dep_rurl_parse = failure_modes[[mode]]
+    )
+    expect_identical(
+      redact_url(url),
+      "<withheld: not a parseable URL>",
+      label = mode
+    )
+    expect_identical(record_url(url, "omit"), NA_character_, label = mode)
+  }
+})
+
+test_that("a warning from a policy or display reading is muffled", {
+  warns <- function(wrapper) {
+    force(wrapper)
+    function(...) {
+      warning("a warning quoting http://user:secret@example.com/")
+      wrapper(...)
+    }
+  }
+  local_mocked_bindings(
+    dep_rurl_parse = warns(dep_rurl_parse),
+    dep_rurl_verdicts = warns(dep_rurl_verdicts),
+    dep_rurl_format = warns(dep_rurl_format),
+    dep_raddr_within_any = warns(dep_raddr_within_any)
+  )
+  expect_no_warning({
+    policy <- ssrf_policy(deny_hosts = ".corp", deny_ranges = "10.0.0.0/8")
+    shown <- redact_url("http://user:secret@example.com/")
+  })
+  expect_identical(policy$deny_hosts, ".corp")
+  expect_identical(shown, "http://<redacted>@example.com/")
+})
+
+# R/dependencies.R is the only file that calls rurl, raddr or curl. The walk
+# runs on the namespace, since an installed package has no R/, so it knows the
+# file by its wrappers' names. Like "one place dials", it is a tripwire: a
+# call built from a string escapes it.
+test_that("one file calls the dependencies", {
+  wrappers <- c(
+    "dep_rurl_verdicts",
+    "dep_rurl_parse",
+    "dep_rurl_serialize",
+    "dep_rurl_resolve",
+    "dep_rurl_diagnostics",
+    "dep_rurl_format",
+    "dep_curl_parse",
+    "dep_raddr_pton",
+    "dep_raddr_reachability",
+    "dep_raddr_category",
+    "dep_raddr_family",
+    "dep_raddr_embeddings",
+    "dep_raddr_within_any",
+    "dep_raddr_format",
+    "dep_nslookup",
+    "dep_curl_transfer",
+    "dep_curl_transfer_pause",
+    "dep_curl_version",
+    "dep_curl_options"
+  )
+  ns <- asNamespace("ssrfr")
+  expect_setequal(package_callers(ns, c("rurl", "raddr", "curl")), wrappers)
+  # Nor is one imported, which would let a call name no package.
+  imported <- names(getNamespaceImports(ns))
+  expect_false(any(c("rurl", "raddr", "curl") %in% imported))
+
+  # Positive control: a call, a function passed on, and a default argument.
+  planted <- new.env()
+  planted$calls <- function(u) function() rurl::get_host(u)
+  planted$passes <- function(u) do.call(raddr::addr_pton, list(u))
+  planted$defaults <- function(u, f = curl:::curl_escape) f(u)
+  planted$quiet <- function(u) paste0("rurl::get_host", u)
+  expect_setequal(
+    package_callers(planted, c("rurl", "raddr", "curl")),
+    c("calls", "passes", "defaults")
+  )
 })

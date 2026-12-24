@@ -132,8 +132,7 @@ redact_url <- function(url) {
   if (is.na(url)) {
     return(NA_character_)
   }
-  shown <- tryCatch(rurl::format_url(url)[[1L]], error = function(e) NA)
-  if (is.na(shown)) "<withheld: not a parseable URL>" else shown
+  default_if_null(read_display_url(url), "<withheld: not a parseable URL>")
 }
 
 # A URL as every ssrfr print method shows it: any fragment dropped and any

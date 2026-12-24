@@ -39,6 +39,7 @@ doc/
 Meta/
 tests/testthat/_snaps/
 tests/testthat/_problems/
+tests/testthat/testthat-problems.rds
 
 # Fiberplane local issue tracking
 .fp/

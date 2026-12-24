@@ -320,7 +320,7 @@ normalize_host_rule <- function(rule, label) {
   if (isTRUE(host$is_ip)) {
     invalid("it is an address literal; write it as a range instead.")
   }
-  normalized <- sub("[.]$", "", ascii_lower(host$a_label))
+  normalized <- normalize_host_name(host$a_label)
   if (!nzchar(normalized) || grepl("[^\\x21-\\x7e]", normalized, perl = TRUE)) {
     invalid("it has no IDNA A-label form.")
   }
@@ -354,48 +354,37 @@ rule_label_problem <- function(url) {
 }
 
 # Parses `http://<name>:1/` with rurl under WHATWG and returns that probe URL
-# with the host, or NULL unless the whole of `name` is the host: the probe port
-# and the empty path must survive, and no userinfo, query or fragment may
-# appear. Any rurl error is a NULL too.
+# with the host as an A-label, or NULL unless the whole of `name` is the host:
+# the probe port and the empty path must survive, and no userinfo, query or
+# fragment may appear. A reading that fails is a NULL too.
 rule_host <- function(name) {
   url <- paste0("http://", name, ":1/")
-  tryCatch(
-    {
-      p <- rurl::safe_parse_urls(url, url_standard = "whatwg")
-      verdict <- rurl::get_parse_verdicts(url, url_standard = "whatwg")
-      if (rule_host_whole(p, verdict)) {
-        list(
-          url = url,
-          a_label = rurl::get_host(
-            url,
-            host_encoding = "idna",
-            url_standard = "whatwg"
-          )[[1L]],
-          is_ip = p$is_ip_host[[1L]]
-        )
-      }
-    },
-    error = function(e) NULL
-  )
+  p <- read_rurl_parse(url)
+  if (is.null(p) || !rule_host_whole(p, read_verdicts(url))) {
+    return(NULL)
+  }
+  list(url = url, a_label = p$host, is_ip = p$is_ip)
 }
 
 # Whether rule_host()'s probe parsed with the whole name as its host: the
 # syntax verdict passed, a host was read, the probe port and the empty path
 # survived, and no userinfo, query or fragment appeared.
-rule_host_whole <- function(p, verdict) {
-  identical(verdict$layer1_syntax_verdict[[1L]], "pass") &&
-    !is.na(p$host[[1L]]) &&
-    identical(as.character(p$port[[1L]]), "1") &&
-    identical(p$path[[1L]], "/") &&
+rule_host_whole <- function(p, verdicts) {
+  identical(verdicts$layer1, "pass") &&
+    !is.na(p$host) &&
+    identical(as.character(p$port), "1") &&
+    identical(p$path, "/") &&
     rule_host_bare(p)
 }
 
-# Whether the probe's parse holds no userinfo, query or fragment.
+# Whether the probe's parse holds no userinfo, query or fragment. rurl gives
+# NA for an absent component; anything else is not one.
 rule_host_bare <- function(p) {
-  is.na(p$user[[1L]]) &&
-    is.na(p$password[[1L]]) &&
-    is.na(p$query[[1L]]) &&
-    is.na(p$fragment[[1L]])
+  absent <- function(x) length(x) == 1L && is.na(x)
+  absent(p$user) &&
+    absent(p$password) &&
+    absent(p$query) &&
+    absent(p$fragment)
 }
 
 # Locale-independent ASCII case folding (§5.0).
@@ -409,16 +398,15 @@ ascii_lower <- function(x) {
 # relayed, because it quotes the block.
 check_ranges <- function(x, field) {
   x <- check_entries(x, field)
-  probe <- raddr::addr_pton("0.0.0.0")
+  if (!length(x)) {
+    return(x)
+  }
+  probe <- read_address("0.0.0.0")
+  if (is.null(probe)) {
+    policy_error(paste0("`", field, "` could not be checked with raddr."))
+  }
   for (i in seq_along(x)) {
-    ok <- tryCatch(
-      {
-        raddr::addr_within_any(probe, x[[i]])
-        TRUE
-      },
-      error = function(e) FALSE
-    )
-    if (!ok) {
+    if (is.null(read_within_any(probe, x[[i]]))) {
       policy_error(paste0(
         entry_label(field, i),
         " is not a range raddr can parse: write an address and a prefix ",

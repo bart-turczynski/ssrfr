@@ -444,8 +444,7 @@ attempt_address_transfer <- function(
 attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
-  seen$header_bytes <- 0
-  seen$header_fields <- 0L
+  seen$header <- new_header()
   seen$body <- list()
   seen$bytes <- 0
   # The decoded bytes reached by the delivery that passed max_response_size.
@@ -466,18 +465,18 @@ attempt_address_abort <- function(seen, cause, check, limit) {
   FALSE
 }
 
-# The header check: measures the header buffer and answers FALSE, through the
+# The header check: reads the header buffer and answers FALSE, through the
 # same record as attempt_address_abort(), when what it holds ends the
 # transfer: a header limit, or a 3xx past the chain's redirect budget
-# (header_stop()). Answers TRUE to go on. The decision reads only what
-# measure_header() records, so a buffer that has not grown since the last
-# one, which went on, is not decided again; every buffer that has grown is.
+# (header_stop()). Answers TRUE to go on. The decision reads only the header,
+# so a buffer that has not grown since the last one, which went on, is not
+# decided again; every buffer that has grown is.
 attempt_address_header_check <- function(seen, policy, binding) {
   function(buffer) {
-    if (!measure_header(seen, buffer)) {
+    if (!header_read(seen$header, buffer)) {
       return(TRUE)
     }
-    stop <- header_stop(seen, policy, binding)
+    stop <- header_stop(seen$header, policy, binding)
     if (is.null(stop)) {
       return(TRUE)
     }
@@ -545,7 +544,8 @@ attempt_address_on_body <- function(
       # Preserve the accepted boundary even if staging the cut fails.
       seen$before_cut <- seen$bytes
       seen$observed_bytes <- seen$bytes + length(x)
-      if (isTRUE(policy$truncate_body) && is_success(final_status_line(seen))) {
+      status <- header_ended_status(seen$header)
+      if (isTRUE(policy$truncate_body) && is_success(status)) {
         keep <- policy$max_response_size - seen$bytes
         seen$body[[length(seen$body) + 1L]] <- x[seq_len(keep)]
         seen$bytes <- seen$bytes + keep
@@ -697,7 +697,7 @@ attempt_address_recorded <- function(seen, transfer, binding) {
   # a 2xx body's first max_response_size bytes and the status libcurl
   # reports is that 2xx: then the cut body is the response (§5.3).
   if (identical(record$check, "decoded-bytes")) {
-    status <- observed_status(seen, transfer$status)
+    status <- observed_status(seen$header, transfer$status)
     if (seen$truncated && is_success(status)) {
       return(attempt_address_response(seen, transfer, binding))
     }
@@ -718,11 +718,11 @@ attempt_address_completed <- function(seen, transfer, policy, binding) {
   # so a header limit it passed was the first limit reached (§6.6), and a
   # 3xx past the redirect budget was decided at its status line, before
   # anything libcurl did afterwards (§12 step 13), unless libcurl reports
-  # another status (header_stop()). The buffer is measured once more here,
+  # another status (header_stop()). The buffer is read once more here,
   # before any response is recorded, for header and trailer lines that
   # arrived after the last progress call.
-  measure_header(seen, transfer$headers)
-  stop <- header_stop(seen, policy, binding, transfer$status)
+  header_read(seen$header, transfer$headers)
+  stop <- header_stop(seen$header, policy, binding, transfer$status)
   if (!is.null(stop)) {
     # A 3xx past the redirect budget carries its status (§12 step 13).
     if (!is.null(stop$redirect_limit)) {
@@ -761,15 +761,15 @@ attempt_address_completed <- function(seen, transfer, policy, binding) {
 attempt_address_response <- function(seen, transfer, binding) {
   # The status libcurl reports and the header block ssrfr reads must be the
   # same response's: the status is transport-observed (§2.3), and a
-  # disagreement records neither. The parse reads the segments the measure
-  # took of these same bytes, never segmenting them again.
-  segments <- if (identical(seen$segmented, transfer$headers)) seen$segments
-  parsed <- parse_response_headers(transfer$headers, segments)
-  if (is.null(parsed) || parsed$status != transfer$status) {
+  # disagreement records neither.
+  parsed <- header_response(header_of(transfer$headers, seen$header))
+  if (
+    is.null(parsed) || !isTRUE(status_agrees(parsed$status, transfer$status))
+  ) {
     return(attempt_address_ended("protocol-error", 12L, "header"))
   }
   headers <- parsed$headers
-  locations <- unname(headers[names(headers) == "location"])
+  locations <- header_locations(headers)
   set_state(
     binding,
     status = as.integer(transfer$status),
@@ -813,57 +813,40 @@ attempt_address_location_refused <- function(seen, transfer, binding) {
   ) {
     return(NULL)
   }
-  status <- refused_location_status(seen, transfer$headers)
+  status <- refused_location_status(header_of(transfer$headers, seen$header))
   if (is.null(status)) {
     return(NULL)
   }
-  if (is.numeric(transfer$status) && transfer$status == status) {
+  if (isTRUE(status_agrees(status, transfer$status))) {
     set_state(binding, status = status)
   }
   attempt_address_ended("protocol-error", 12L, "location")
 }
 
-# The 3xx status of the final header block of `buffer`, libcurl's header
-# buffer, when that block is not yet ended and already holds a Location
-# field, or NULL. The buffer is read as attempt_address_response() reads
-# it: a NUL byte reads as no header, and every line after the status line
-# must be a header field line. `seen` holds the segments the measure took of
-# these same bytes, which are not segmented again.
-refused_location_status <- function(seen, buffer) {
-  if (!is.raw(buffer) || any(buffer == as.raw(0L))) {
+# The 3xx status of `header`'s final block when that block is not yet ended
+# and already holds a Location field, or NULL. The block is read as
+# attempt_address_response() reads it: a NUL byte reads as no header, and
+# every line after the status line must be a header field line.
+refused_location_status <- function(header) {
+  final <- header_final(header)
+  if (is.null(final) || final$ended || !is_3xx(final$status)) {
     return(NULL)
   }
-  segments <- if (identical(seen$segmented, buffer)) {
-    seen$segments
-  } else {
-    header_segments(buffer)
-  }
-  blocks <- segments$blocks
-  n <- length(blocks$status)
-  if (!n || blocks$complete[[n]] || blocks$status[[n]] %/% 100L != 3L) {
-    return(NULL)
-  }
-  first <- blocks$start[[n]] + 1L
-  lines <- segments$lines[seq_len(blocks$end[[n]] - first + 1L) + first - 1L]
-  fields <- parse_response_headers_fields(lines)
-  if (!any(names(fields) == "location")) {
-    return(NULL)
-  }
-  blocks$status[[n]]
+  if (length(header_locations(header_fields(header)))) final$status
 }
 
-# What the header buffer measure_header() last measured ends the transfer
-# with, or NULL: a header limit (§5.3), as an abort record, or, once the
-# final response's status line is a 3xx and the chain's redirect budget is
-# spent, `redirect_limit`, that status (§2.3, §12 step 13, §8 item 33). The
-# status line decides: a header limit that the bytes up to its end passed,
-# in interim 1xx blocks or in the line itself, was reached first and wins
-# (§6.6), and nothing after it (its fields, a second Location, the body,
-# trailers, a stall or an error of libcurl's) changes the outcome, unless
-# libcurl reports another status: then step 13 decides nothing, and a step
-# 12 limit or a transport error that came first decides (`reported`,
-# below; §12). A status line is final when it is not 1xx, whether or not
-# its block has ended; libcurl writes whole lines to the buffer.
+# What `header`, as far as it has arrived, ends the transfer with, or NULL: a
+# header limit (§5.3), as an abort record, or, once the final response's
+# status line is a 3xx and the chain's redirect budget is spent,
+# `redirect_limit`, that status (§2.3, §12 step 13, §8 item 33). The status
+# line decides: a header limit that the bytes up to its end passed, in interim
+# 1xx blocks or in the line itself, was reached first and wins (§6.6), and
+# nothing after it (its fields, a second Location, the body, trailers, a stall
+# or an error of libcurl's) changes the outcome, unless libcurl reports
+# another status: then step 13 decides nothing, and a step 12 limit or a
+# transport error that came first decides (`reported`, below; §12). It decides
+# whether or not its block has ended; libcurl writes whole lines to the
+# buffer.
 #
 # `reported` is the status libcurl reports, NULL while it is not known (in
 # flight), or 0 when libcurl reports none. The status step 13 records is
@@ -871,71 +854,44 @@ refused_location_status <- function(seen, buffer) {
 # status line's, step 13 decides nothing, and the transfer ends as any
 # other whose two statuses disagree: a header limit reached first, here,
 # else the transport's error or `protocol-error` (attempt_address()).
-header_stop <- function(seen, policy, binding, reported = NULL) {
-  final <- header_stop_final_redirect(seen$segments$blocks, binding)
-  if (!is.null(final)) {
-    stop <- header_stop_redirect(seen, policy, final, reported)
+header_stop <- function(header, policy, binding, reported = NULL) {
+  final <- header_final(header)
+  if (!is.null(final) && is_3xx(final$status) && budget_spent(binding)) {
+    stop <- header_stop_redirect(header, policy, final$status, reported)
     if (!is.null(stop)) {
       return(stop)
     }
   }
-  over <- header_limit(seen, policy)
-  if (!is.null(over)) header_limit_stop(over)
+  header_limit_stop(header_size(header), policy)
 }
 
-# The block of the final status line when it is a 3xx past the chain's
-# redirect budget, which header_stop_redirect() decides on, or NULL: no
-# final status line yet, a budget not spent, or a status that is not 3xx.
-header_stop_final_redirect <- function(blocks, binding) {
-  final <- which(blocks$status >= 200L)
-  if (!length(final) || !budget_spent(binding)) {
-    return(NULL)
-  }
-  status <- blocks$status[[final]]
-  if (status < 300L || status > 399L) {
-    return(NULL)
-  }
-  final
-}
-
-# What the 3xx status line of block `final` decides for header_stop(): a
-# header limit passed through that line, else `redirect_limit`, its status,
-# or NULL when libcurl reports another status, so step 13 decides nothing.
-header_stop_redirect <- function(seen, policy, final, reported) {
-  status <- seen$segments$blocks$status[[final]]
+# What the final status line, whose `status` is a 3xx past the redirect
+# budget, decides for header_stop(): a header limit passed through that line,
+# else `redirect_limit`, its status, or NULL when libcurl reports another
+# status, so step 13 decides nothing.
+header_stop_redirect <- function(header, policy, status, reported) {
   # The bytes and fields through the status line, which count before the
   # decision (§6.6: a limit the line itself passes was reached first), by
   # the rule the whole buffer is counted by.
-  through <- header_size(seen$segments, seen$segments$blocks$start[[final]])
-  over <- header_limit(through, policy)
+  over <- header_limit_stop(header_size(header, to_status = TRUE), policy)
   if (!is.null(over)) {
-    return(header_limit_stop(over))
+    return(over)
   }
-  if (is.null(reported) || reported == 0 || reported == status) {
-    return(list(redirect_limit = status))
+  if (!isFALSE(status_agrees(status, reported))) {
+    list(redirect_limit = status)
   }
-  NULL
 }
 
 # The final status of a transfer a body limit ended (§6.6), or NULL: the
-# status libcurl reports, when it is the status line of the final header
-# block measure_header() last measured, which held the whole header once a
-# body byte arrived. The status is transport-observed (§2.3): when the two
-# disagree, or libcurl reports none, none is recorded.
-observed_status <- function(seen, reported) {
-  status <- final_status_line(seen)
-  if (is.null(status) || !is.numeric(reported) || reported == 0) {
-    return(NULL)
+# status libcurl reports, when it is the status line of `header`'s ended final
+# block, which had arrived whole once a body byte did. The status is
+# transport-observed (§2.3): when the two disagree, or libcurl reports none,
+# none is recorded.
+observed_status <- function(header, reported) {
+  status <- header_ended_status(header)
+  if (!is.null(status) && isTRUE(status_agrees(status, reported))) {
+    as.integer(status)
   }
-  if (status != reported) NULL else as.integer(status)
-}
-
-# The status of the final header block measure_header() last measured,
-# its first complete block that is not 1xx, or NULL when it has none yet.
-final_status_line <- function(seen) {
-  blocks <- seen$segments$blocks
-  final <- which(blocks$complete & blocks$status >= 200L)
-  if (length(final)) blocks$status[[final[[1L]]]]
 }
 
 # Whether `status` is a 2xx; NULL, an unknown status, is not.
@@ -943,62 +899,23 @@ is_success <- function(status) {
   !is.null(status) && status >= 200L && status <= 299L
 }
 
-header_limit_stop <- function(limit) {
-  list(cause = "response-too-large", check = "header", limit = limit)
+# Whether `status` is a 3xx.
+is_3xx <- function(status) {
+  status >= 300L && status <= 399L
 }
 
-# The header limit the response has passed (§5.3), or NULL. A chunked
-# body's trailer fields count against the same limits as the header.
-header_limit <- function(seen, policy) {
-  if (seen$header_bytes > policy$max_header_bytes) {
-    return("max_header_bytes")
+# The abort record of the header limit that `size`, a header_size(), has
+# passed (§5.3), or NULL. A chunked body's trailer fields count against the
+# same limits as the header.
+header_limit_stop <- function(size, policy) {
+  limit <- if (size$bytes > policy$max_header_bytes) {
+    "max_header_bytes"
+  } else if (size$fields > policy$max_header_fields) {
+    "max_header_fields"
   }
-  if (seen$header_fields > policy$max_header_fields) {
-    return("max_header_fields")
+  if (!is.null(limit)) {
+    list(cause = "response-too-large", check = "header", limit = limit)
   }
-  NULL
-}
-
-# Records the size of `buffer`, libcurl's header buffer so far, as
-# header_size() counts it through its last line. The lines are read as
-# header_segments() (R/transport.R) reads them for the parse, by the block
-# before each: a block cut short is still a header block, and every line
-# after a complete final block is a trailer line, so a count taken while the
-# buffer arrives and one taken once it is whole agree. The buffer only
-# grows, so a buffer of the length last measured is not scanned again, and
-# one that extends the last is segmented on from where that reading
-# stopped, which keeps the scans of every growth together linear in the
-# buffer; any other buffer is segmented whole.
-# Returns, invisibly, whether it measured.
-measure_header <- function(seen, buffer) {
-  # The bytes last measured, which seen$segments read.
-  last <- seen$segmented
-  if (!is.raw(buffer) || (is.raw(last) && length(buffer) == length(last))) {
-    return(invisible(FALSE))
-  }
-  extends <- length(buffer) > length(last) &&
-    identical(buffer[seq_along(last)], last)
-  segments <- header_segments(buffer, if (extends) seen$segments)
-  size <- header_size(segments, length(segments$lines))
-  seen$header_bytes <- size$header_bytes
-  seen$header_fields <- size$header_fields
-  # Kept for the parse of a completed transfer, with the bytes they read.
-  seen$segmented <- buffer
-  seen$segments <- segments
-  invisible(TRUE)
-}
-
-# The size of a segmented header buffer through its line `n`, the one
-# counting rule the header limits read (§5.3): every byte through that
-# line's end, and as fields every line but an empty one and the status line
-# that opens a header block: every other header line, and every trailer
-# line that is not empty.
-header_size <- function(segments, n) {
-  list(
-    header_bytes = if (n > 0L) segments$ends[[n]] else 0L,
-    header_fields = sum(nzchar(segments$lines[seq_len(n)])) -
-      sum(segments$blocks$start <= n)
-  )
 }
 
 new_ssrf_response <- function(status, headers, body) {

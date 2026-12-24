@@ -682,6 +682,7 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 | L0 makes no network call | §1 | L0 | both seams mocked to `stop()` | runs |
 | Every handle carries the pin; TLS never weakened; §5 "never set" options absent | INV-6, INV-9, §14 | L0 | option-list builder | runs |
 | One place dials | INV-5, §14 | L0 | namespace walk | runs |
+| One file, `R/dependencies.R`, calls `rurl`, `raddr` and `curl` | §4, §5.3 | L0 | namespace walk | runs |
 | One bad address refuses the set | INV-4 | L1 | mock returns mixed sets | runs |
 | Empty answer or resolver error refuses as `unresolvable` | INV-11, §6.6 | L1 | mock returns `character(0)` or errors | runs |
 | One resolution per hop | INV-5, INV-7 | L1 | counting mock: calls == hops | runs |

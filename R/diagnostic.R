@@ -38,9 +38,10 @@ ssrf_prepare_hop_diagnostic <- function(
   request = NULL,
   from = NULL
 ) {
+  prepared <- prepare_entry(url, policy, request, from)
   obs <- new_observations()
-  value <- prepare_entry(url, policy, request, from, obs)
-  private_pair(value, obs)
+  observe_preparation(obs, prepared$hop, prepared$checks)
+  private_pair(prepare_outcome(prepared), obs)
 }
 
 #' @rdname ssrf_prepare_hop_diagnostic
@@ -60,8 +61,7 @@ new_observations <- function() {
 }
 
 private_pair <- function(value, obs) {
-  obs$seconds <- obs$literal_read <- NULL
-  obs$start <- obs$current <- obs$delivery <- NULL
+  obs$current <- obs$delivery <- NULL
   data <- as.list(obs)
   data <- data[!vapply(data, is.null, logical(1))]
   structure(
@@ -94,6 +94,80 @@ print.ssrfr_observations <- function(x, ...) print_formatted(x, ...)
 str.ssrfr_diagnostic <- function(object, ...) cat(format(object), "\n")
 #' @exportS3Method utils::str
 str.ssrfr_observations <- str.ssrfr_diagnostic
+
+# The observations of a preparation (§6.9), built from what the steps read
+# before the hop's elapsed time is taken, so they count against it: `hop`,
+# parse_hop()'s list, and `checks`, check_hop()'s, or NULL for a hop that did
+# not reach it. A fault in one group loses that group and no other.
+observe_preparation <- function(obs, hop, checks) {
+  observe_parse(obs, hop$readings)
+  if (is.null(checks)) {
+    return(invisible(NULL))
+  }
+  # On a first hop the string received is the one parsed, already observed.
+  if (!identical(hop$received, hop$url)) {
+    observe(obs, obs$received <- diagnostic_tokens(obs, checks$received))
+  }
+  literal <- checks$literal
+  if (!is.null(literal)) {
+    observe(
+      obs,
+      obs$literal <- address_row(
+        obs,
+        1L,
+        literal$address,
+        literal$readable,
+        literal
+      )
+    )
+  }
+  if (!is.null(checks$resolution)) {
+    observe(obs, observe_dns(obs, checks$resolution))
+  }
+}
+
+# The observations of parse_boundary()'s `readings`, NULL when the hop did not
+# reach it. A reading that was never made leaves no observation; one that
+# failed is NULL there, and unavailable here.
+observe_parse <- function(obs, readings) {
+  read <- function(name, expr) {
+    if (name %in% names(readings)) observe(obs, expr)
+  }
+  read("verdicts", {
+    verdicts <- readings$verdicts
+    obs$syntax <- obs_token(obs, verdicts$layer1, c("pass", "fail"))
+    obs$policy <- obs_token(
+      obs,
+      verdicts$layer2,
+      c(
+        "admitted",
+        "admitted-ftp",
+        "rejected-scheme",
+        "admitted-scheme-relative"
+      )
+    )
+  })
+  read("input", obs$input <- diagnostic_tokens(obs, readings$input))
+  read("is_ip", obs$is_ip <- plain_flag(readings$is_ip))
+  read("wire", obs$wire <- diagnostic_tokens(obs, readings$wire))
+  read("agree", observe_agreement(obs, readings$agree, readings$hosts))
+}
+
+# Whether the two parsers agreed on the host, and the `hosts` they read, which
+# are kept only on agreement and when both are safe to retain.
+observe_agreement <- function(obs, agree, hosts) {
+  obs$agreement <- if (is.na(agree)) {
+    "indeterminate"
+  } else if (agree) {
+    "agree"
+  } else {
+    "disagree"
+  }
+  if (isTRUE(agree)) {
+    hosts <- c(obs_text(obs, hosts[[1L]]), obs_text(obs, hosts[[2L]]))
+    if (!anyNA(hosts)) obs$hosts <- hosts
+  }
+}
 
 # Only force observation expressions here. Guard work runs outside this scope.
 observe <- function(obs, expr) {
@@ -209,7 +283,7 @@ address_row <- function(obs, i, text, readable, record) {
   if (is.null(f)) {
     return(row)
   }
-  row$admission <- f$admission
+  row$admission <- record$admission
   row$family <- obs_token(obs, f$family, c("v4", "v6", "v6_4in6"))
   row$category <- obs_token(
     obs,
@@ -219,7 +293,6 @@ address_row <- function(obs, i, text, readable, record) {
       "global",
       "protocol",
       "documentation",
-      "reserved",
       "benchmarking",
       "future_use",
       "broadcast",
@@ -228,10 +301,7 @@ address_row <- function(obs, i, text, readable, record) {
       "discovery",
       "special",
       "unallocated",
-      "unique_local",
-      "discard",
-      "translation",
-      "deprecated"
+      "discard"
     )
   )
   row$reachable <- plain_flag(f$reachability)
@@ -240,28 +310,21 @@ address_row <- function(obs, i, text, readable, record) {
   row
 }
 
-observe_dns <- function(obs, out, readable) {
+# The lookup's observation, from resolve_hop()'s list `out`: at most 64 answer
+# rows, the decisive one among them (§6.9).
+observe_dns <- function(obs, out) {
   n <- length(out$answers)
-  decisive <- NULL
-  if (!is.null(out$finding) && n > 0L) {
-    for (i in seq_len(n)) {
-      if (isFALSE(readable[[i]]) || !is.null(out$addresses[[i]]$finding)) {
-        decisive <- i
-        break
-      }
-    }
-  }
   indices <- seq_len(min(n, 64L))
-  if (isTRUE(decisive > 64L)) {
-    indices[[64L]] <- decisive
+  if (isTRUE(out$decided_by > 64L)) {
+    indices[[64L]] <- out$decided_by
   }
   obs$omitted <- n - length(indices)
-  if (obs$omitted > 0L) {
+  if (obs$omitted > 0L || is.null(out$seconds)) {
     obs$complete <- FALSE
   }
   obs$dns <- list(
     query = obs_text(obs, out$query),
-    seconds = obs$seconds,
+    seconds = out$seconds,
     result = default_if_null(
       out$finding$detail$check,
       if (is.null(out$finding)) "validated" else "refused"
@@ -276,13 +339,12 @@ observe_dns <- function(obs, out, readable) {
         obs,
         i,
         .subset2(out$answers, i),
-        readable[[i]],
+        out$readable[[i]],
         out$addresses[[i]]
       )
     )
     row
   })
-  obs$seconds <- NULL
 }
 
 delivery_total <- function(previous, x) previous + length(x)

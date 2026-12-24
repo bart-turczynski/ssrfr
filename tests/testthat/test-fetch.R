@@ -311,7 +311,7 @@ test_that("a trailer field never joins the header", {
 test_that("a status that disagrees with the header block is a protocol error", {
   mock_answers("127.0.0.1")
   # The second buffer holds two final blocks: the first is the one read,
-  # and the second, trailer lines (R/transport.R, header_segments()).
+  # and the second, trailer lines (R/header.R, header_segments()).
   buffers <- list(
     one = wire("HTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n"),
     two = wire(

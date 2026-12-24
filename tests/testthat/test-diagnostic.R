@@ -190,6 +190,102 @@ test_that("failed literal reads cannot confirm the address", {
   expect_true(is.na(pair$observations$literal$address))
 })
 
+# §6.9: a check never reached, and a reading that failed, are two states.
+test_that("a refusal keeps the readings made before it, and no others", {
+  observed <- function(url) {
+    pair <- ssrf_prepare_hop_diagnostic(url, ssrf_policy(), list())
+    sort(setdiff(names(pair$observations), c("complete", "omitted")))
+  }
+  expect_identical(observed("gopher://example.org/"), c("policy", "syntax"))
+  parsed <- c(
+    "agreement",
+    "hosts",
+    "input",
+    "is_ip",
+    "policy",
+    "syntax",
+    "tokens_omitted",
+    "wire"
+  )
+  expect_identical(observed("http://u@example.org/"), parsed)
+  expect_identical(
+    observed("http://127.0.0.1/"),
+    sort(c(parsed, "literal"))
+  )
+  local_mocked_bindings(read_rurl_parse = function(url) NULL)
+  pair <- ssrf_prepare_hop_diagnostic(
+    "http://example.org/",
+    ssrf_policy(),
+    list()
+  )
+  expect_identical(pair$value$detail$check, "syntax")
+  expect_identical(pair$observations$is_ip, NA)
+  expect_null(pair$observations$wire)
+  expect_null(pair$observations$agreement)
+})
+
+test_that("a fault in one group of a preparation loses only that group", {
+  local_mocked_bindings(observe_agreement = function(...) stop("sentinel"))
+  pair <- ssrf_prepare_hop_diagnostic(
+    "http://127.0.0.1/",
+    ssrf_policy(),
+    list()
+  )
+  expect_private(pair)
+  expect_identical(pair$value$code, "loopback")
+  expect_false(pair$observations$complete)
+  expect_null(pair$observations$agreement)
+  expect_identical(pair$observations$syntax, "pass")
+  expect_identical(pair$observations$literal$decision, "loopback")
+})
+
+# §2.5: the observations are built on the hop's time, so slow ones use it up.
+test_that("a preparation's observations count against total_timeout", {
+  mock_answers("8.8.8.8")
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 0
+  original <- address_row
+  local_mocked_bindings(
+    now = function() clock$at,
+    elapsed_since = function(start) clock$at - start,
+    address_row = function(...) {
+      clock$at <- clock$at + 2
+      original(...)
+    }
+  )
+  prepare <- function(limit) {
+    policy <- ssrf_policy(total_timeout = limit)
+    ssrf_prepare_hop_diagnostic(private_url, policy, list())
+  }
+  expect_identical(prepare(1)$value$cause, "timeout")
+  expect_identical(prepare(3)$value$budget$elapsed, 2)
+})
+
+test_that("a clock that fails around the lookup costs only the duration", {
+  seen <- mock_answers("8.8.8.8")
+  for (fault in list(stop, warning)) {
+    local({
+      calls <- new.env(parent = emptyenv())
+      calls$n <- 0L
+      local_mocked_bindings(
+        now = function() {
+          calls$n <- calls$n + 1L
+          if (calls$n == 2L) fault("sentinel") else 0
+        },
+        elapsed_since = function(start) 0
+      )
+      policy <- ssrf_policy()
+      pair <- ssrf_prepare_hop_diagnostic(private_url, policy, list())
+      expect_private(pair)
+      expect_s3_class(pair$value, "ssrfr_binding")
+      expect_false(pair$observations$complete)
+      expect_null(pair$observations$dns$seconds)
+      expect_identical(pair$observations$dns$result, "validated")
+    })
+  }
+  expect_length(seen$queries, 2L)
+})
+
 test_that("the original redirect reading survives canonicalization", {
   obs <- new_observations()
   policy <- ssrf_policy()
@@ -197,11 +293,11 @@ test_that("the original redirect reading survives canonicalization", {
     "http://0177.0.0.1/",
     policy,
     base = private_url,
-    base_scheme = "http",
-    obs = obs
+    base_scheme = "http"
   )
-  finding <- host_policy(hop, policy, obs)
-  expect_equal(finding$code, "numeric-literal")
+  checks <- check_hop(hop, policy)
+  observe_preparation(obs, hop, checks)
+  expect_equal(checks$finding$code, "numeric-literal")
   expect_true(any(obs$received %in% numeric_literal_shapes))
 })
 

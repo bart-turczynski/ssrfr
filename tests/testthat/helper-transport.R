@@ -528,6 +528,9 @@ wire <- function(...) {
   charToRaw(paste0(...))
 }
 
+# The final response of a header buffer that arrived in one piece.
+parse_header <- function(buffer) header_response(header_of(buffer))
+
 # A raw server's response: `prefix`, then `chunk` every 20 ms until the
 # client goes away or 30 s pass.
 stream_forever <- function(prefix, chunk) {
@@ -727,6 +730,31 @@ network_callers <- function(env) {
     character(1)
   )
   hits[nzchar(hits)]
+}
+
+# The closures in `env` that name a function of one of `packages` with `::` or
+# `:::`, in call position or not, in the body or a default argument.
+package_callers <- function(env, packages) {
+  named <- function(expr) {
+    if (is.function(expr)) {
+      return(c(named(formals(expr)), named(body(expr))))
+    }
+    if (is.pairlist(expr) || is.list(expr)) {
+      return(unlist(lapply(expr, named)))
+    }
+    if (!is.call(expr)) {
+      return(character())
+    }
+    if (is.name(expr[[1L]]) && as.character(expr[[1L]]) %in% c("::", ":::")) {
+      return(as.character(expr[[2L]]))
+    }
+    named(as.list(expr))
+  }
+  fns <- Filter(
+    is.function,
+    mget(ls(env, all.names = TRUE), envir = env, inherits = FALSE)
+  )
+  names(Filter(function(f) any(named(f) %in% packages), fns))
 }
 
 # What is wrong with one attempt's option list (r-binding.md §5, §7): an

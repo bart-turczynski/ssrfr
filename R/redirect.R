@@ -203,3 +203,34 @@ redirect_plan <- function(plan, status, cross_origin) {
     kept = which(keep)
   )
 }
+
+# A redirect hop's plan (§2.3): `from`'s plan transformed for the previous
+# response and the new origin, then checked under this hop's policy, which
+# raises on a field it refuses. Returns a list: `plan`, what the hop sends,
+# and `redirect`, the binding's record of the redirect.
+prepare_hop_redirect <- function(hop, plan, policy, from) {
+  origin <- list(scheme = hop$scheme, host = hop$host, port = hop$port)
+  inherited <- redirect_plan(
+    plan,
+    from$state$status,
+    cross_origin = !same_origin(from$origin, origin)
+  )
+  # §2.3, §2.5: the plan this hop sends, once the redirect has dropped
+  # what it drops, is checked under this hop's policy, which may not admit
+  # a field the previous hop's did. A dropped field is not checked. The
+  # caller passed `from`, not `request`, so a message names an entry by
+  # its place in `from$request`, the plan inherited, not in the plan
+  # derived from it.
+  label <- plan_label("from$request", function(field, i) {
+    switch(
+      field,
+      headers = inherited$kept[[i]],
+      carry = match(inherited$plan$carry[[i]], from$request$carry),
+      i
+    )
+  })
+  list(
+    plan = check_request(inherited$plan, policy, label),
+    redirect = c(list(from_hop = from$hop), inherited$record)
+  )
+}

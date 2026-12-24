@@ -69,9 +69,9 @@ test_that("a redirect hop parses its own URL, not the previous one again", {
   parsed <- new.env(parent = emptyenv())
   parsed$urls <- character()
   boundary <- parse_boundary
-  local_mocked_bindings(parse_boundary = function(url, obs = NULL) {
+  local_mocked_bindings(parse_boundary = function(url) {
     parsed$urls <- c(parsed$urls, url)
-    boundary(url, obs)
+    boundary(url)
   })
   b2 <- ssrf_prepare_hop(b1$state$location, policy, from = b1)
   expect_s3_class(b2, "ssrfr_binding")
@@ -879,13 +879,13 @@ test_that("a transfer stopped at a 3xx needs its statuses to agree too", {
   short <- c(line, wire("Location: /a\r\nContent-Length: 0\r\n\r\n"))
   long <- c(line, wire(strrep("X-F: 1\r\n", 6), "Location: /a\r\n\r\n"))
   scripted <- new.env(parent = emptyenv())
-  parse <- parse_response_headers
+  parse <- header_response
   local_mocked_bindings(
     # A parse that reads `scripted$parsed` as the status, when it is set,
     # and counts its calls.
-    parse_response_headers = function(raw, segments = NULL) {
+    header_response = function(header) {
       scripted$parses <- scripted$parses + 1L
-      parsed <- parse(raw, segments)
+      parsed <- parse(header)
       if (!is.null(scripted$parsed)) {
         parsed$status <- scripted$parsed
       }
@@ -1018,9 +1018,7 @@ test_that("header_stop decides at the final status line", {
   left <- list(hop = 1L, budget = list(max_redirects = 1))
   policy <- ssrf_policy(max_header_fields = 4, max_header_bytes = 200)
   stop_for <- function(text, binding = spent, reported = NULL) {
-    seen <- new.env(parent = emptyenv())
-    measure_header(seen, charToRaw(text))
-    header_stop(seen, policy, binding, reported)
+    header_stop(header_of(charToRaw(text)), policy, binding, reported)
   }
   many <- strrep("X-F: 1\r\n", 6)
   final <- "HTTP/1.1 302 Found\r\n"
@@ -1094,13 +1092,11 @@ test_that("the status line counts against the header limits it decides", {
   final <- "HTTP/1.1 302 Found\r\n"
   expect_identical(nchar(final, type = "bytes"), 20L)
   stop_for <- function(text, max_bytes, max_fields = 128) {
-    seen <- new.env(parent = emptyenv())
-    measure_header(seen, charToRaw(text))
     policy <- ssrf_policy(
       max_header_bytes = max_bytes,
       max_header_fields = max_fields
     )
-    header_stop(seen, policy, spent)
+    header_stop(header_of(charToRaw(text)), policy, spent)
   }
   too_large <- list(
     cause = "response-too-large",

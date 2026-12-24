@@ -5,12 +5,13 @@
 # wrapper up by name at call time (r-binding.md §7, Rules).
 #
 # No caller uses a wrapper's value directly. It goes through dep_call(), which
-# turns an error, a NULL or a value of the wrong shape into NULL, and callers
-# read NULL as a refusal: `parse` for a parser (§5.3), `malformed-address` for
-# raddr (§6.5, §8 item 32), and the operational cause `unresolvable` for the
-# resolver (§6.6). Warnings and messages from a dependency are muffled: they
-# are not refusals (r-binding.md §2.2), and their text can quote the URL,
-# userinfo included, which ssrfr never relays (§2.3).
+# turns an error, a NULL or a value of the wrong shape into NULL, and a hop
+# reads NULL as a refusal: `parse` for a parser (§5.3), `malformed-address`
+# for raddr (§6.5, §8 item 32), and the operational cause `unresolvable` for
+# the resolver (§6.6). A policy that needed the value is an error, and a URL
+# shown or recorded is withheld. Warnings and messages from a dependency are
+# muffled: they are not refusals (r-binding.md §2.2), and their text can quote
+# the URL, userinfo included, which ssrfr never relays (§2.3).
 
 # pslr is reached only through rurl, so ssrfr calls none of it. The import
 # below exists to enforce the floor in DESCRIPTION's Imports: pslr (>= 1.2.2)
@@ -95,6 +96,11 @@ dep_rurl_diagnostics <- function(url) {
     scheme_policy = "require",
     scheme_acceptance = "web"
   )
+}
+
+# format_url() takes none of the fixed arguments.
+dep_rurl_format <- function(url) {
+  rurl::format_url(url)
 }
 
 # --- libcurl's parse ----------------------------------------------------------
@@ -421,6 +427,9 @@ read_verdicts <- function(url) {
   )
 }
 
+# rurl's parse of `url`: the host and whether it is an address, then the other
+# components as rurl gives them, NA for an absent one. No shape is checked for
+# those, so their readers (rule_host(), record_url()) check what they use.
 read_rurl_parse <- function(url) {
   p <- dep_call(dep_rurl_parse, url, valid = function(p) {
     is.list(p) &&
@@ -432,7 +441,16 @@ read_rurl_parse <- function(url) {
   if (is.null(p)) {
     return(NULL)
   }
-  list(host = p$host, is_ip = isTRUE(p$is_ip_host))
+  c(
+    list(host = p$host, is_ip = isTRUE(p$is_ip_host)),
+    p[c("scheme", "port", "path", "user", "password", "query", "fragment")]
+  )
+}
+
+# The display form of `url`, without userinfo, or NULL when rurl cannot parse
+# it.
+read_display_url <- function(url) {
+  dep_call(dep_rurl_format, url, valid = is_string)
 }
 
 read_serialization <- function(url) {

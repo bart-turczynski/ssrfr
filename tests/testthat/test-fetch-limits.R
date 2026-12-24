@@ -37,9 +37,10 @@ test_that("total_timeout is re-checked after decoding", {
   # a sleep, so a slow machine cannot spend the budget before step 12.
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress) {
-      out <- transfer(opts, on_body, debug, progress)
-      decoded$done <- TRUE
-      out
+      change_result(transfer(opts, on_body, debug, progress), function(out) {
+        decoded$done <- TRUE
+        out
+      })
     },
     elapsed_since = function(start) {
       if (decoded$done) 1e6 else elapsed(start)
@@ -710,12 +711,12 @@ test_that("the transport refuses every scheme but http and https", {
   schemes <- setdiff(curl::curl_version()$protocols, c("http", "https"))
   expect_gt(length(schemes), 0L)
   for (scheme in schemes) {
-    got <- dep_curl_transfer(
+    got <- transfer_result(dep_curl_transfer(
       replace(opts, "url", target(scheme)),
       function(x, received) TRUE,
       function(type, msg) NULL,
       function(down, up, received) TRUE
-    )
+    ))
     expect_identical(
       got$error,
       "curl_error_unsupported_protocol",
@@ -867,7 +868,12 @@ test_that("a stop in the write callback aborts, without the error hook", {
             debug(type, msg)
           }
           t <- transfer(opts, counted, traced, progress)
-          seen$error <- t$error
+          result <- t$result
+          t$result <- function() {
+            out <- result()
+            seen$error <- out$error
+            out
+          }
           t
         },
         .package = "ssrfr"

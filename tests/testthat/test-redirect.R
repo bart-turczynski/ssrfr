@@ -684,10 +684,11 @@ test_that("past the budget, a 3xx refuses whatever follows its status", {
   last <- new.env(parent = emptyenv())
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress) {
-      out <- transfer(opts, on_body, debug, progress)
-      last$aborted <- out$aborted
-      last$error <- out$error
-      out
+      change_result(transfer(opts, on_body, debug, progress), function(out) {
+        last$aborted <- out$aborted
+        last$error <- out$error
+        out
+      })
     }
   )
   # A server that sends `bytes` and then stalls.

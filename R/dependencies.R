@@ -164,6 +164,18 @@ dep_nslookup <- function(query) {
 # §4.1), and no pooled connection can carry even the first request.
 # handle_reset() is never used.
 #
+# It starts the transfer and returns it open, so that several can overlap, as
+# a list of three functions:
+#
+#   round()   runs one round of libcurl, which never waits, and returns the
+#             seconds the caller may wait before the next one, or NA once the
+#             transfer has ended
+#   result()  what the ended transfer did, as below
+#   close()   cancels the handle if it is still in the pool, which closes its
+#             connection. Whoever holds the transfer calls it however the
+#             transfer ends, an interrupt included; a start that fails has
+#             called it already
+#
 # No R error is raised inside a curl callback: curl evaluates each callback
 # as a top-level call, so an error there would run the user's
 # options(error = ) hook, which may quit the process. Nor does ssrfr raise an
@@ -180,32 +192,31 @@ dep_nslookup <- function(query) {
 # (design/evidence/2026-09-29-abort-post-stop-reads.txt). curl documents
 # none of this, so a test with a quitting hook checks it. curl evaluates its
 # final, empty delivery with Rf_eval(), where an abort would escape, so that
-# one never aborts. A stop with no delivery after it ends at the loop below,
-# which runs one round of libcurl at a time and then cancels the transfer,
-# within the round the stop came in. Each callback runs with interrupts
-# suspended: a top-level call would otherwise swallow a user's interrupt that
-# R acted on inside it, so it stays pending until curl or the loop checks for
-# it, outside any callback, and propagates, leaving the caller to find the
-# binding spent. However the call ends, an interrupt included, every handle
-# still in the pool is canceled, which closes its connection.
+# one never aborts. A stop with no delivery after it ends in round(), which
+# then cancels the transfer, within the round the stop came in. Each callback
+# runs with interrupts suspended: a top-level call would otherwise swallow a
+# user's interrupt that R acted on inside it, so it stays pending until curl
+# or the caller's loop checks for it, outside any callback, and propagates,
+# leaving the caller to find the binding spent.
 #
-# Returns a list: `aborted` (TRUE when a callback ended the transfer),
-# `failed` (the labels of the callbacks that raised an error, in the order
-# they first did, or NULL: "data" for `on_body`, "progress" and "debug"),
-# `error` (the curl error class of a failed transfer, or NULL:
+# result() returns a list: `aborted` (TRUE when a callback ended the
+# transfer), `failed` (the labels of the callbacks that raised an error, in
+# the order they first did, or NULL: "data" for `on_body`, "progress" and
+# "debug"), `error` (the curl error class of a failed transfer, or NULL:
 # `curl_error_write_error` when the write callback ended a stopped one),
 # `multiple_location` (TRUE when that error is libcurl's refusal of a
 # second, differing Location field; dep_curl_multiple_location()),
-# `status`, `headers` (the raw response header bytes), and `connect`
-# (seconds until the TCP connection was established; 0 when it never was).
+# `status`, `headers` (the raw response header bytes), `connect` (seconds
+# until the TCP connection was established; 0 when it never was) and `times`.
 dep_curl_transfer <- function(opts, on_body, debug, progress) {
   pool <- curl::new_pool(total_con = 1L, host_con = 1L, multiplex = FALSE)
-  on.exit(
+  close <- function() {
     for (h in curl::multi_list(pool)) {
       curl::multi_cancel(h)
-    },
-    add = TRUE
-  )
+    }
+  }
+  started <- FALSE
+  on.exit(if (!started) close(), add = TRUE)
   outcome <- dep_curl_transfer_outcome()
   handle <- curl::new_handle()
   received <- function() curl::handle_data(handle)$headers
@@ -232,30 +243,35 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   )
   # One round of libcurl per multi_run(timeout = 0), then a check, so a stop
   # takes effect before libcurl reads again.
-  nap <- 0.001
-  repeat {
+  round <- function() {
     events <- outcome$events
     curl::multi_run(timeout = 0, pool = pool)
     if (outcome$stopped) {
       curl::multi_cancel(handle)
-      break
+      return(NA_real_)
     }
     if (!length(curl::multi_list(pool))) {
-      break
+      return(NA_real_)
     }
-    nap <- dep_curl_transfer_pause(pool, nap, outcome$events == events)
+    dep_curl_transfer_pause(pool, outcome, outcome$events == events)
   }
-  dep_curl_transfer_result(outcome, curl::handle_data(handle))
+  result <- function() {
+    dep_curl_transfer_result(outcome, curl::handle_data(handle))
+  }
+  started <- TRUE
+  list(round = round, result = result, close = close)
 }
 
 # A transfer's shared state before its first round, which its callbacks and
-# loop record into: no stop, no failed callback, no event yet. curl's `fail`
-# callback adds `fail`, the error of a failed transfer.
+# rounds record into: no stop, no failed callback, no event yet, and the
+# shortest `nap`. curl's `fail` callback adds `fail`, the error of a failed
+# transfer.
 dep_curl_transfer_outcome <- function() {
   outcome <- new.env(parent = emptyenv())
   outcome$stopped <- FALSE
   outcome$failed <- NULL
   outcome$events <- 0L
+  outcome$nap <- 0.001
   outcome
 }
 
@@ -345,18 +361,21 @@ dep_curl_transfer_callbacks_deliver <- function(
   }
 }
 
-# How long the transfer loop waits before its next round, and the wait
-# itself; returns the nap for the next round. curl's own wait returns only on
-# a whole second, so the loop waits itself, only when libcurl has nothing to
-# do at once: 1 ms after a round that traced or delivered anything (`idle`
-# FALSE), doubling while idle, up to 8 ms.
-dep_curl_transfer_pause <- function(pool, nap, idle) {
-  nap <- if (idle) min(2 * nap, 0.008) else 0.001
+# The seconds until a transfer's next round is due. curl's own wait returns
+# only on a whole second, so the caller waits itself, and only when libcurl
+# has nothing to do at once: 1 ms after a round that traced or delivered
+# anything (`idle` FALSE), doubling while idle, up to 8 ms. `outcome` keeps
+# the last nap.
+dep_curl_transfer_pause <- function(pool, outcome, idle) {
+  outcome$nap <- if (idle) min(2 * outcome$nap, 0.008) else 0.001
   due <- curl::multi_fdset(pool)$timeout
-  if (due != 0) {
-    Sys.sleep(if (due < 0) nap else min(due / 1000, nap))
+  if (due == 0) {
+    0
+  } else if (due < 0) {
+    outcome$nap
+  } else {
+    min(due / 1000, outcome$nap)
   }
-  nap
 }
 
 # The wrapper's answer from the transfer's recorded `outcome` and the handle's
@@ -624,19 +643,22 @@ read_embeddings_lengths <- function(f, n) {
 
 # One transfer through dep_curl_transfer(), or NULL when the wrapper fails or
 # answers in the wrong shape. An interrupt is not an error: it propagates, and
-# the wrapper has already canceled the transfer.
+# the transfer has already been closed.
 read_transfer <- function(opts, on_body, debug, progress) {
-  dep_call(
-    dep_curl_transfer,
-    opts,
-    on_body,
-    debug,
-    progress,
-    valid = read_transfer_valid
-  )
+  run <- function() {
+    transfer <- dep_curl_transfer(opts, on_body, debug, progress)
+    on.exit(transfer$close())
+    while (!is.na(wait <- transfer$round())) {
+      if (wait > 0) {
+        Sys.sleep(wait)
+      }
+    }
+    transfer$result()
+  }
+  dep_call(run, valid = read_transfer_valid)
 }
 
-# Whether dep_curl_transfer() answered in the shape read_transfer() promises:
+# Whether a transfer's result() has the shape read_transfer() promises:
 # a list whose ending fields, then whose response fields, are well formed.
 read_transfer_valid <- function(t) {
   is.list(t) && read_transfer_valid_ending(t) && read_transfer_valid_response(t)

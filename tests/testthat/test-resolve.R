@@ -405,6 +405,73 @@ test_that("an answer raddr cannot report missing or not is malformed", {
   expect_identical(res$step, 8L)
 })
 
+# INV-11 (ssrfr#30): raddr is asked about each answer twice, whether it is an
+# address and then what it is. A first call that fails refuses the set, even
+# when the second would succeed.
+test_that("an answer raddr failed to check once is refused", {
+  pton <- dep_raddr_pton
+  calls <- new.env(parent = emptyenv())
+  modes <- list(
+    stop = function() stop("raddr"),
+    null = function() NULL,
+    wrong_shape = function() list(unexpected = 42)
+  )
+  # The first call for 1.1.1.1 fails, and every later one succeeds.
+  resolve <- function(answers, mode, value) {
+    calls$n <- 0L
+    local_mocked_bindings(dep_raddr_pton = function(text) {
+      if (identical(text, "1.1.1.1")) {
+        calls$n <- calls$n + 1L
+        if (calls$n == 1L) {
+          return(modes[[mode]]())
+        }
+      }
+      pton(text)
+    })
+    mock_answers(answers)
+    value()
+  }
+  url <- "http://set.example/"
+  resolved <- function() {
+    resolve_hop(parse_hop(url, ssrf_policy()), ssrf_policy())
+  }
+  for (mode in names(modes)) {
+    out <- resolve(c("8.8.8.8", "1.1.1.1", "::1"), mode, resolved)
+    expect_identical(out$finding$code, "malformed-address", label = mode)
+    expect_identical(out$finding$address, "1.1.1.1")
+    expect_identical(out$finding$host, "set.example")
+    expect_identical(out$finding$detail$step, 8L)
+    expect_identical(out$decided_by, 2L)
+    expect_identical(out$validated, character())
+    expect_null(out$addresses[[2L]]$facts)
+    # An answer refused before it still decides, as does one that is no
+    # address, wherever it is.
+    out <- resolve(c("::1", "1.1.1.1"), mode, resolved)
+    expect_identical(out$finding$code, "loopback", label = mode)
+    expect_identical(out$decided_by, 1L)
+    out <- resolve(c("1.1.1.1", "nope"), mode, resolved)
+    expect_identical(out$finding$cause, "unresolvable", label = mode)
+    expect_identical(out$decided_by, 2L)
+
+    # The records keep the names of the answers, when they have any.
+    out <- resolve(c(a = "8.8.8.8", b = "1.1.1.1"), mode, resolved)
+    expect_named(out$addresses, c("a", "b"))
+
+    # Both callers refuse, and the private row says what happened.
+    prepared <- resolve("1.1.1.1", mode, function() {
+      ssrf_prepare_hop_diagnostic(url, ssrf_policy(), list())
+    })
+    expect_s3_class(prepared$value, "ssrfr_refusal")
+    expect_identical(prepared$value$code, "malformed-address", label = mode)
+    row <- prepared$observations$dns$answers[[1L]]
+    expect_identical(row$readable, NA)
+    expect_identical(row$decision, "malformed-address")
+    expect_false(prepared$observations$complete)
+    inspected <- resolve("1.1.1.1", mode, function() inspect_l1(url))
+    expect_identical(inspected$code, "malformed-address", label = mode)
+  }
+})
+
 # INV-4, INV-5: the one resolver call asks libcurl for every address of both
 # families and raises on failure, which the caller turns into `unresolvable`.
 test_that("the resolver asks libcurl once for every address of both families", {

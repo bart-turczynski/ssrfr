@@ -216,7 +216,7 @@ test_that("invalid options do not spend a binding or reveal input", {
       class = "ssrfr_error_invalid_argument"
     )
   }
-  local_mocked_bindings(guarded_transfer = function(...) stop("guard"))
+  local_mocked_bindings(new_attempt = function(...) stop("guard"))
   expect_error(ssrf_fetch_private(b), "guard")
   expect_error(ssrf_fetch_private(b), class = "ssrfr_error_spent_binding")
 })

@@ -151,18 +151,18 @@ dep_nslookup <- function(query) {
 
 # --- the transport ------------------------------------------------------------
 # The only place ssrfr dials (r-binding.md §7, "One place dials"): one
-# connection attempt of the guarded fetch (R/fetch.R). `opts` is the option
-# list transport_options() builds (R/transport.R), pin included; `on_body`,
-# `debug` and `progress` are the per-delivery, trace and progress callbacks.
-# `on_body(x, received)` gets each delivery of body bytes, and libcurl calls
-# `progress(down, up, received)` as bytes arrive, the header's included, and
-# whenever it waits; each answers TRUE to go on. `received` is a function
-# returning the header buffer received so far: every header block, interim
-# ones included, then a chunked body's trailer lines. Each attempt gets a new
-# handle in a private pool, so no DNS cache, connection or cookie is shared
-# with another attempt or with other curl users in the process (r-binding.md
-# §4.1), and no pooled connection can carry even the first request.
-# handle_reset() is never used.
+# connection attempt of the guarded fetch (R/fetch.R, R/engine.R). `opts` is
+# the option list transport_options() builds (R/transport.R), pin included;
+# `on_body`, `debug` and `progress` are the per-delivery, trace and progress
+# callbacks. `on_body(x, received)` gets each delivery of body bytes, and
+# libcurl calls `progress(down, up, received)` as bytes arrive, the header's
+# included, and whenever it waits; each answers TRUE to go on. `received` is a
+# function returning the header buffer received so far: every header block,
+# interim ones included, then a chunked body's trailer lines. Each attempt gets
+# a new handle in a private pool, so no DNS cache, connection or cookie is
+# shared with another attempt or with other curl users in the process
+# (r-binding.md §4.1), and no pooled connection can carry even the first
+# request. handle_reset() is never used.
 #
 # It starts the transfer and returns it open, so that several can overlap, as
 # a list of three functions:
@@ -641,21 +641,48 @@ read_embeddings_lengths <- function(f, n) {
   length(f$kind) == n && length(f$role) == n && length(f$address) == n
 }
 
-# One transfer through dep_curl_transfer(), or NULL when the wrapper fails or
-# answers in the wrong shape. An interrupt is not an error: it propagates, and
-# the transfer has already been closed.
-read_transfer <- function(opts, on_body, debug, progress) {
-  run <- function() {
-    transfer <- dep_curl_transfer(opts, on_body, debug, progress)
-    on.exit(transfer$close())
-    while (!is.na(wait <- transfer$round())) {
-      if (wait > 0) {
-        Sys.sleep(wait)
-      }
+# A transfer for `attempt`, a new_attempt(), opened through
+# dep_curl_transfer(), or NULL when the wrapper fails or answers in the wrong
+# shape. An interrupt is not an error, here or below: it propagates, and the
+# engine closes the transfer (R/engine.R).
+open_transfer <- function(attempt) {
+  dep_call(
+    dep_curl_transfer,
+    attempt$opts,
+    attempt$on_body,
+    attempt$debug,
+    attempt$progress,
+    valid = function(t) {
+      is.list(t) &&
+        is.function(t$round) &&
+        is.function(t$result) &&
+        is.function(t$close)
     }
+  )
+}
+
+# One round of an open transfer: the seconds until its next is due, NA once it
+# has ended, or NULL when the wrapper fails.
+run_round <- function(transfer) {
+  dep_call(transfer$round, valid = function(wait) {
+    is.numeric(wait) && length(wait) == 1L && (is.na(wait) || wait >= 0)
+  })
+}
+
+# What an ended transfer did, or NULL when the wrapper fails, in closing it as
+# in reading it, or answers in the wrong shape.
+read_transfer <- function(transfer) {
+  read <- function() {
+    on.exit(transfer$close())
     transfer$result()
   }
-  dep_call(run, valid = read_transfer_valid)
+  dep_call(read, valid = read_transfer_valid)
+}
+
+# Closes a transfer that has no result to read, and so returns NULL.
+close_transfer <- function(transfer) {
+  dep_call(transfer$close, valid = is.null)
+  NULL
 }
 
 # Whether a transfer's result() has the shape read_transfer() promises:

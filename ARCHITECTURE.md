@@ -65,8 +65,9 @@ tried and reverted (`19f08fb`).
   set of checks inspection and the guard share (`checks.R`), and the L2
   guarded hop: the request plan (`request.R`), the binding (`binding.R`),
   the transport's option builder and trace matcher (`transport.R`), the
-  reader of the response header (`header.R`) and the fetch (`fetch.R`),
-  redirect hops (`redirect.R`) and the loop helper (`chain.R`).
+  reader of the response header (`header.R`), one connection attempt
+  (`fetch.R`), the loop that runs the attempts of one fetch or several
+  (`engine.R`), redirect hops (`redirect.R`) and the loop helper (`chain.R`).
 - `tests/testthat/` — testthat tests;
   `fixtures/` holds the conformance corpus (`ssrfr-v1.md` §7).
 - `vignettes/` — long-form documentation.

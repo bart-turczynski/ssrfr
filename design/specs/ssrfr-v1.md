@@ -1855,7 +1855,7 @@ check never reached, even when one bad slot prevents classification of all.
 Withhold unverified address text. Never complete missing facts by parsing,
 classifying or resolving again. No TTL or CNAME inference.
 
-**Fetch.** Index rows by actual attempt ordinal in R/fetch.R, including
+**Fetch.** Index rows by actual attempt ordinal in R/engine.R, including
 unsuccessful attempts and callback stops. Never split the state strings to
 recover facts. Record the validated index, applied connect and total
 timeouts in milliseconds, protocol restriction mode, pin check result,

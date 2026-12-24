@@ -815,7 +815,7 @@ test_that("a progress callback that fails on its first call is named", {
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress) {
       recording <- function(type, msg) {
-        # A `Trying` line as attempt_address() collects it for pin_check().
+        # A `Trying` line as the debug callback collects it for pin_check().
         if (type == 0L) {
           lines <- trimws(strsplit(rawToChar(msg), "\n", fixed = TRUE)[[1L]])
           if (any(startsWith(lines, "Trying "))) {

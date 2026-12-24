@@ -1,14 +1,11 @@
-# ssrf_fetch() (ssrfr-v1.md §2.2, §2.5, §12 steps 9-13, §14): consumes a
-# binding, connects only to its validated addresses through a `connect_to`
-# pin, checks the pin held, reads the whole response within the limits, and
-# refuses a 3xx past the chain's redirect budget (step 13, R/redirect.R).
-#
-# Failover (§2.5): the validated addresses are tried in resolver order, and
-# the next is tried only after an attempt that ended before a connection was
-# established. `pin-mismatch` ends the fetch at once. When every address has
-# been tried, the cause is `timeout` if every attempt's connect timed out and
-# `connect-failed` otherwise (§6.6). There are no retries: the request is sent
-# at most once.
+# ssrf_fetch() (ssrfr-v1.md §2.2, §2.5, §12 steps 9-13, §14) and the one
+# connection attempt it is made of: the callbacks that enforce the limits while
+# a transfer runs, and the account of what it came to once it has ended. The
+# attempt connects only to a validated address through a `connect_to` pin,
+# checks the pin held, reads the whole response within the limits, and refuses
+# a 3xx past the chain's redirect budget (step 13, R/redirect.R). The loop that
+# starts the attempts, services them and records what they came to is the
+# engine (R/engine.R).
 
 # Causes of an attempt that established a connection, by curl error class.
 # Every TLS failure is `tls-failed`; a class not listed is `protocol-error`.
@@ -178,175 +175,8 @@ fetch_entry <- function(binding, obs, private = NULL) {
       fn = "ssrf_fetch"
     )
   }
-  # §2.5: fetchability is spent on entry, before anything can fail.
-  set_state(binding, fetchable = FALSE)
-  started <- now()
-  on.exit(
-    set_state(
-      binding,
-      elapsed = binding$budget$elapsed + elapsed_since(started)
-    ),
-    add = TRUE
-  )
-  # A 3xx past the chain's redirect budget comes back as the redirect-limit
-  # refusal (§12 step 13), decided in the attempt at its status line.
-  result <- guarded_transfer(binding, started, obs, private)
-  set_state(
-    binding,
-    outcome = if (inherits(result, "ssrfr_response")) {
-      "response"
-    } else if (inherits(result, "ssrfr_refusal")) {
-      result$code
-    } else {
-      result$cause
-    }
-  )
-  result
-}
-
-# Steps 9-13 over the validated addresses, in resolver order.
-guarded_transfer <- function(binding, started, obs = NULL, private = NULL) {
-  budget <- binding$budget$total_timeout - binding$budget$elapsed
-  remaining <- function() budget - elapsed_since(started)
-  capabilities <- session_curl_capabilities()
-  endings <- character()
-  # §6.6: no attempt is made once total_timeout is spent, the first
-  # included; the check after a failed attempt below covers each later one.
-  if (remaining() <= 0) {
-    return(total_timeout_failure(binding, NA_character_, endings, step = 10L))
-  }
-  for (address in binding$validated) {
-    account <- attempt_address(
-      binding,
-      address,
-      remaining,
-      capabilities,
-      length(endings) + 1L,
-      obs,
-      private
-    )
-    endings <- c(endings, paste(address, account$ending))
-    set_state(binding, attempts = endings)
-    if (account$ending == "pin-mismatch") {
-      return(attempt_failure(
-        binding,
-        "pin-mismatch",
-        address,
-        endings,
-        account
-      ))
-    }
-    if (account$ending %in% c("connect-failed", "connect-timeout")) {
-      if (remaining() <= 0) {
-        return(total_timeout_failure(binding, address, endings, step = 10L))
-      }
-      next
-    }
-    result <- guarded_transfer_connected(
-      binding,
-      account,
-      address,
-      endings,
-      remaining
-    )
-    private_result(private, length(endings), binding$policy, account, result)
-    return(result)
-  }
-  timed_out <- all(endsWith(endings, " connect-timeout"))
-  fetch_failure(
-    binding,
-    if (timed_out) "timeout" else "connect-failed",
-    NA_character_,
-    endings,
-    step = 10L,
-    check = "failover-exhausted"
-  )
-}
-
-# What the fetch returns once an attempt at `address` connected, which ends
-# the failover: the redirect-limit refusal, the attempt's failure, a
-# total_timeout spent while decoding, or the response.
-guarded_transfer_connected <- function(
-  binding,
-  account,
-  address,
-  endings,
-  remaining
-) {
-  # §6.8: the Accept-Encoding is kept with the pin, once a connection opened
-  # that the request could be sent on; the hop record reads it from here.
-  set_state(
-    binding,
-    pin_used = address,
-    accept_encoding = account$accept_encoding,
-    status = account$status,
-    location_count = account$location_count,
-    location = account$location
-  )
-  # §12 step 13, decided at the status: the binding records the status it
-  # observed, and no response, so it is never a `from`.
-  if (account$step == 13L) {
-    return(redirect_limit_refusal(binding))
-  }
-  if (!is.null(account$cause)) {
-    return(attempt_failure(binding, account$cause, address, endings, account))
-  }
-  # §5.3: elapsed time is re-checked after decoding, which the transport's
-  # own timer does not preempt.
-  if (remaining() <= 0) {
-    return(total_timeout_failure(binding, address, endings, step = 12L))
-  }
-  # The binding records a successful response only now (§2.3).
-  set_state(binding, fetched = TRUE)
-  account$response
-}
-
-# The failure the attempt at `address` ended the fetch with, as its `account`
-# says.
-attempt_failure <- function(binding, cause, address, endings, account) {
-  fetch_failure(
-    binding,
-    cause,
-    address,
-    endings,
-    step = account$step,
-    check = account$check,
-    limit = account$limit,
-    callback = account$callback,
-    # At the decoded-body check alone the failure carries the status, beside
-    # the bytes reached (§6.6).
-    status = if (!is.null(account$observed_bytes)) account$status,
-    observed_bytes = account$observed_bytes
-  )
-}
-
-# §6.6: total_timeout elapsing is `timeout` wherever it happens; `address`
-# is the one last attempted.
-total_timeout_failure <- function(binding, address, endings, step) {
-  fetch_failure(
-    binding,
-    "timeout",
-    address,
-    endings,
-    step = step,
-    check = "total",
-    limit = "total_timeout"
-  )
-}
-
-fetch_failure <- function(binding, cause, address, endings, step, ...) {
-  detail <- c(list(step = as.integer(step)), Filter(Negate(is.null), list(...)))
-  if (length(endings)) {
-    detail$attempts <- endings
-  }
-  new_ssrf_failure(
-    cause,
-    binding$hop,
-    host = binding$origin$host,
-    address = address,
-    url = binding$url,
-    detail = detail
-  )
+  spend_binding(binding)
+  run_fetches(list(new_fetch(binding, obs, private)))[[1L]]
 }
 
 # --- the account of one attempt -----------------------------------------------
@@ -399,36 +229,6 @@ new_account <- function(
     cut_short = NULL,
     accept_encoding = NULL
   )
-}
-
-# One connection attempt at `address`, the fetch's number `i`, from its start
-# to its account.
-attempt_address <- function(
-  binding,
-  address,
-  remaining,
-  capabilities,
-  i,
-  obs = NULL,
-  private = NULL
-) {
-  counter <- if (!is.null(obs)) new_delivery_counter()
-  attempt <- new_attempt(binding, address, remaining, capabilities, counter)
-  transfer <- read_transfer(
-    attempt$opts,
-    attempt$on_body,
-    attempt$debug,
-    attempt$progress
-  )
-  account <- attempt_unconnected(attempt, transfer, binding)
-  if (is.null(account)) {
-    # §6.10: the header is copied before anything parses it.
-    private_headers(private, binding$policy, transfer)
-    account <- attempt_connected(attempt, transfer, binding)
-    private_extent(private, transfer, attempt$seen$header, account)
-  }
-  observe_attempt(obs, i, attempt, transfer, account)
-  account
 }
 
 # An attempt at `address` that is ready to start: its options, what its
@@ -709,7 +509,7 @@ attempt_address_progress <- function(seen, header_check) {
   }
 }
 
-# --- how an attempt ended ------------------------------------------------------
+# --- how an attempt ended -----------------------------------------------------
 
 # The account of a transfer's pin mismatch, or NULL when the trace confirms the
 # pin. INV-5: the detector runs on every attempt, whatever its outcome.
@@ -980,7 +780,8 @@ refused_location_status <- function(header) {
 # transport-observed (§2.3): when libcurl reports one that is not the
 # status line's, step 13 decides nothing, and the transfer ends as any
 # other whose two statuses disagree: a header limit reached first, here,
-# else the transport's error or `protocol-error` (attempt_address()).
+# else the transport's error or `protocol-error`
+# (attempt_address_completed()).
 header_stop <- function(header, policy, binding, reported = NULL) {
   final <- header_final(header)
   if (!is.null(final) && is_3xx(final$status) && budget_spent(binding)) {

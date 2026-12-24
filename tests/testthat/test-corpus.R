@@ -4,10 +4,11 @@
 # the files' shape and vocabulary are checked, and the rows the implemented
 # layers decide are evaluated: every L0 and L1 verdict vector through
 # ssrf_inspect_url(), at L1 with the row's `answers` fed through the mocked
-# resolver wrapper; every L2 row and every redirect row through the guarded
-# hop, a redirect row's previous hop served for real; and every parse vector
-# through the parse boundary. The readers and the L2 harness live in
-# helper-corpus.R.
+# resolver wrapper; every first-hop row again through ssrf_prepare_hop(), the
+# guard itself, with the same answers; every L2 row and every redirect row
+# through the guarded hop, a redirect row's previous hop served for real; and
+# every parse vector through the parse boundary. The readers and the L2
+# harness live in helper-corpus.R.
 #
 # A pending row is never skipped (§7.2): its marker is asserted, and so is the
 # fact that its expectation still does not hold, so the day the upstream fix
@@ -313,6 +314,53 @@ test_that("L1 redirect rows resolve the new hop once, against their base", {
       base = corpus_base(rows$hop[i])
     )$host
     expect_identical(got$queries, paste0(host, "."), label = label)
+  }
+})
+
+# Inspection is not a defense (§1.1), and it puts the shared steps in order in
+# code of its own, so the rows it passed don't show that the guard runs the
+# same ones. Here ssrf_prepare_hop() decides every first-hop row, and must
+# reach the table's verdict and its code or cause. The row's layer says how
+# often the resolver may be asked: never for a row the steps before step 7
+# decide, or an address host (L0), and once, for the host's absolute name, for
+# any other (INV-5). An admitted hop is pinned to its whole answer set, or to
+# the address its host spells (INV-4, INV-5). With the redirect rows below,
+# every active row runs through the guard.
+test_that("every active first-hop verdict vector is decided by the guard", {
+  local_no_network()
+  v <- read_corpus("verdict-vectors.tsv")
+  v <- v[v$status == "active", ]
+  rows <- v[v$hop == "first" & v$layer %in% c("L0", "L1"), ]
+  expect_setequal(c(rows$id, v$id[v$group == "redirect"]), v$id)
+  for (i in seq_len(nrow(rows))) {
+    label <- paste(rows$id[i], rows$group[i], rows$input[i], rows$answers[i])
+    got <- decide_row_l2(rows[i, ])
+    expect_identical(got$verdict, rows$verdict[i], label = label)
+    expect_identical(got$outcome, rows$code[i], label = label)
+    resolved <- rows$layer[i] == "L1"
+    admitted <- rows$verdict[i] == "admit"
+    if (!resolved) {
+      expect_identical(got$queries, character(), label = label)
+    }
+    if (!resolved && !admitted) {
+      next
+    }
+    host <- ssrf_inspect_url(
+      unescape_field(rows$input[i]),
+      corpus_policy(rows$policy[i])
+    )$host
+    if (resolved) {
+      name <- paste0(sub("[.]$", "", host), ".")
+      expect_identical(got$queries, name, label = label)
+    }
+    if (admitted) {
+      pins <- if (resolved) {
+        strsplit(rows$answers[i], ",", fixed = TRUE)[[1L]]
+      } else {
+        raddr::addr_format(raddr::addr_pton(gsub("[][]", "", host)))
+      }
+      expect_identical(got$validated, pins, label = label)
+    }
   }
 })
 

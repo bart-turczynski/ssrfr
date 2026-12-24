@@ -230,11 +230,11 @@ local_corpus_servers <- function(env = parent.frame()) {
 }
 
 # A verdict-vector row decided by the guarded hop (§7, L2). A first-hop row
-# is prepared with an empty plan. A redirect row's previous hop, its `hop`
-# column's URL with the server's port added, is prepared under a policy that
-# reopens loopback with the row's chain budgets, and fetched for real: the
-# app answers 302 with the row's input as Location (the X-Corpus-Location
-# field of the plan). The row is then decided by
+# is prepared with an empty plan and needs no `ports`. A redirect row's
+# previous hop, its `hop` column's URL with the server's port added, is
+# prepared under a policy that reopens loopback with the row's chain budgets,
+# and fetched for real: the app answers 302 with the row's input as Location
+# (the X-Corpus-Location field of the plan). The row is then decided by
 # ssrf_prepare_hop(input, policy, from = that binding), under the row's
 # policy with the server's port allowed, so a relative Location that keeps
 # the port is judged on everything else. When the fetch does not return a
@@ -243,10 +243,12 @@ local_corpus_servers <- function(env = parent.frame()) {
 # to loopback; every later query gets the row's `answers`.
 #
 # Returns the outcome, its verdict class, the hop that decided it, `via`
-# ("first", "fetch" or "from") and the resolver queries after the first hop;
-# NULL for a row served over TLS where the fixture CA cannot be trusted
-# (helper-transport.R), which the caller skips once every other row ran.
-decide_row_l2 <- function(row, ports) {
+# ("first", "fetch" or "from"), the addresses an admitted hop is pinned to
+# (`validated`), and the resolver queries, for a redirect row those after its
+# previous hop; NULL for a row served over TLS where the fixture CA cannot be
+# trusted (helper-transport.R), which the caller skips once every other row
+# ran.
+decide_row_l2 <- function(row, ports = NULL) {
   input <- unescape_field(row$input)
   base <- corpus_base(row$hop)
   resolver <- answers_resolver(row$answers)
@@ -318,6 +320,7 @@ l2_outcome <- function(out, via, queries) {
     verdict = verdict,
     hop = out$hop,
     via = via,
+    validated = out$validated,
     queries = queries
   )
 }

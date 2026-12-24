@@ -118,23 +118,12 @@ test_that("a refused redirect cannot inherit observations or reuse a binding", {
   prep <- ssrf_prepare_hop_diagnostic(private_url, policy, list())
   b <- prep$value
   expect_equal(prep$observations$dns$answers[[1]]$admission, "reachable")
-  local_mocked_bindings(dep_curl_transfer = function(
-    opts,
-    on_body,
-    debug,
-    progress
-  ) {
-    debug(0L, charToRaw("Trying 8.8.8.8:80...\n"))
-    headers <- "HTTP/1.1 302 OK\r\nLocation: http://127.0.0.1/?sentinel\r\n\r\n"
-    list(
-      aborted = FALSE,
-      failed = NULL,
-      error = NULL,
-      status = 302L,
-      headers = charToRaw(headers),
-      connect = 0.1
-    )
-  })
+  local_fake_transfer(transfer_script(
+    headers = wire(
+      "HTTP/1.1 302 OK\r\nLocation: http://127.0.0.1/?sentinel\r\n\r\n"
+    ),
+    status = 302L
+  ))
   fetch <- ssrf_fetch_diagnostic(b)
   expect_private(fetch)
   expect_error(ssrf_fetch_diagnostic(b), class = "ssrfr_error_spent_binding")

@@ -301,31 +301,16 @@ test_that("unused defaults and plausible reports are never copied", {
 test_that("a private POST cannot carry evidence or credentials to a new hop", {
   policy <- loopback_policy()
   calls <- mock_answers("127.0.0.1")
-  local_mocked_bindings(dep_curl_transfer = function(
-    opts,
-    on_body,
-    debug,
-    progress
-  ) {
-    debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-    calls$requests <- c(calls$requests, list(opts))
-    first <- length(calls$requests) == 1L
-    list(
-      aborted = FALSE,
-      failed = NULL,
-      error = NULL,
-      connect = 0.1,
-      status = if (first) 302L else 200L,
-      headers = charToRaw(
-        if (first) {
-          paste0(
-            "HTTP/1.1 302 Found\r\nLocation: http://next.invalid/\r\n",
-            "Set-Cookie: private-marker\r\n\r\nLocation: /wrong\r\n"
-          )
-        } else {
-          "HTTP/1.1 200 OK\r\n\r\n"
-        }
-      )
+  fake <- local_fake_transfer(function(opts, i) {
+    if (i > 1L) {
+      return(transfer_script(headers = wire("HTTP/1.1 200 OK\r\n\r\n")))
+    }
+    transfer_script(
+      headers = wire(
+        "HTTP/1.1 302 Found\r\nLocation: http://next.invalid/\r\n",
+        "Set-Cookie: private-marker\r\n\r\nLocation: /wrong\r\n"
+      ),
+      status = 302L
     )
   })
   b <- ssrf_prepare_hop(
@@ -349,10 +334,10 @@ test_that("a private POST cannot carry evidence or credentials to a new hop", {
   expect_equal(next_result$capture$headers$state, "disabled")
   expect_equal(next_result$capture$reported_method$state, "disabled")
   expect_equal(calls$queries, c(paste0(pinned_host, "."), "next.invalid."))
-  expect_length(calls$requests, 2L)
+  expect_length(fake$options, 2L)
   for (obj in list(
     next_result,
-    calls$requests[[2]],
+    fake$options[[2]],
     ssrf_hop_record(b, x$diagnostic$value)
   )) {
     expect_length(grepRaw("private-marker", serialize(obj, NULL)), 0L)

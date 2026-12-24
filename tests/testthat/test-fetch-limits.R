@@ -300,28 +300,17 @@ test_that("a status-shaped first trailer counts before any body byte", {
   for (name in names(buffers)) {
     local({
       buffer <- buffers[[name]]
-      seen <- new.env(parent = emptyenv())
-      local_mocked_bindings(
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
-          debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-          seen$go <- progress(0, 0, function() buffer)
-          list(
-            aborted = !isTRUE(seen$go),
-            failed = NULL,
-            error = NULL,
-            status = 200L,
-            headers = buffer,
-            connect = 0.01
-          )
-        }
-      )
+      fake <- local_fake_transfer(transfer_script(
+        headers = buffer,
+        progress = list(buffer)
+      ))
       b <- ssrf_prepare_hop(
         paste0("http://", pinned_host, "/"),
         loopback_policy(max_header_fields = 2),
         request = list()
       )
       r <- ssrf_fetch(b)
-      expect_false(seen$go, label = name)
+      expect_false(fake$progress, label = name)
       expect_identical(
         paste(r$cause, r$detail$check, r$detail$limit),
         "response-too-large header max_header_fields",
@@ -347,28 +336,25 @@ test_that("a header buffer is decided once per growth", {
       header_stop = function(seen, policy, binding, reported = NULL) {
         calls$n <- calls$n + 1L
         stop_at(seen, policy, binding, reported)
-      },
-      dep_curl_transfer = function(opts, on_body, debug, progress) {
-        debug(0L, charToRaw("Trying 127.0.0.1:80...\n"))
-        calls$go <- logical()
-        for (buffer in list(first, first, first, whole, whole)) {
-          calls$go <- c(calls$go, progress(0, 0, function() buffer))
-        }
-        calls$in_flight <- calls$n
-        list(
-          aborted = !all(calls$go),
-          failed = NULL,
-          error = NULL,
-          status = 200L,
-          headers = whole,
-          connect = 0.01
-        )
       }
     )
+    buffers <- list(first, first, first, whole, whole)
+    fake <- local_fake_transfer(transfer_script(
+      headers = whole,
+      progress = buffers,
+      on_end = function() calls$in_flight <- calls$n
+    ))
     r <- guarded_get(
       paste0("http://", pinned_host, "/"),
       loopback_policy(max_header_fields = max_fields)
     )
+    # The wrapper calls progress no more after a stop. Were it to, the
+    # callback would still refuse.
+    calls$go <- fake$progress
+    for (buffer in buffers[-seq_along(calls$go)]) {
+      again <- fake$callbacks$progress(0, 0, function() buffer)
+      calls$go <- c(calls$go, again)
+    }
     list(result = r, calls = calls)
   }
   within <- run(2)

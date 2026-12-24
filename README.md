@@ -116,9 +116,14 @@ ssrf_public_reason(refused)
 
 `ssrf_inspect_url()` reports what a URL is under a policy, with no
 network I/O or with one resolution. It is a pre-filter and a way to lint
-a configuration, not a defense. `ssrf_vocabulary()` lists the reason
-codes, operational causes and error classes, which are a closed,
-versioned vocabulary you can log and match on.
+a configuration, not a defense. Inspection checks only the URL you give
+it. It does not contact the server, so it cannot see where the URL
+redirects. Use `ssrf_fetch_chain()` to follow redirects with every hop
+checked.
+
+`ssrf_vocabulary()` lists the reason codes, operational causes and error
+classes, which are a closed, versioned vocabulary you can log and match
+on.
 
 The
 [introduction](https://bart-turczynski.gitlab.io/ssrfr/articles/introduction.html)

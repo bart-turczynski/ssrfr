@@ -22,8 +22,10 @@
 #   attempt_address_response()   a response needs an ended block that parses
 #   refused_location_status()    libcurl refused the second Location before
 #                        writing it, so the block must not have ended
-#   private_extent()     a final status line makes the extent known, and the
-#                        block's end says which (§6.10)
+#   private_extent()     once the transfer ran to its end, with a final status
+#                        reported and these bytes measured, a final status
+#                        line makes the extent known, and the block's end says
+#                        which (§6.10)
 #
 # Everything is read as bytes, never translated, and no condition quotes them
 # (INV-12).
@@ -39,9 +41,11 @@ new_header <- function() {
 
 # Reads `buffer`, libcurl's header buffer so far, into `header`. The buffer
 # only grows, so one of the length last read is not read again, and one that
-# extends the last is segmented on from where that reading stopped, which
-# keeps the readings of every growth together linear in the buffer; any other
-# buffer is segmented whole. Returns, invisibly, whether it read.
+# extends the last is segmented on from where that reading stopped, so no line
+# is split or classified twice; any other buffer is segmented whole. Telling
+# the two apart compares the bytes held, and the lines kept are copied, on each
+# growth: both are bounded by max_header_bytes, which stops the transfer.
+# Returns, invisibly, whether it read.
 header_read <- function(header, buffer) {
   last <- header$bytes
   if (!is.raw(buffer) || (is.raw(last) && length(buffer) == length(last))) {
@@ -182,8 +186,8 @@ status_line <- "^HTTP/[^ ]* +([0-9]{3})( |$)"
 # interrupts suspended. `from` is this function's reading of an earlier buffer
 # that `buffer` extends, or NULL: the lines that reading ended with an LF are
 # kept, with the classification it left after them, and only the bytes after
-# them are read and classified. So the readings of every growth together cost
-# time linear in the last buffer, however it arrives. A last line with no LF
+# them are read and classified. So the splitting and classifying of every
+# growth together is linear in the last buffer. A last line with no LF
 # is read again with the next growth: its bytes, and whether it is empty or a
 # status line, may change.
 header_segments <- function(buffer, from = NULL) {

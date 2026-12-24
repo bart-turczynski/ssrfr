@@ -184,14 +184,10 @@ private_extent <- function(private, transfer, seen) {
 }
 
 # "incomplete" for a transfer that did not run to its end, else whether the
-# final block ended, "unknown" when these bytes show no final status line.
+# final block ended. "unknown" when these bytes show no final status line, when
+# libcurl reports no final status, and when they are not the bytes measured.
 private_extent_of <- function(transfer, seen) {
-  if (
-    transfer$aborted ||
-      length(transfer$failed) ||
-      !is.null(transfer$error) ||
-      !is.null(seen$abort)
-  ) {
+  if (private_cut_short(transfer, seen)) {
     return("incomplete")
   }
   final <- header_final(seen$header)
@@ -203,6 +199,14 @@ private_extent_of <- function(transfer, seen) {
     return("unknown")
   }
   if (final$ended) "complete" else "incomplete"
+}
+
+# Whether libcurl, a callback or the guard ended the transfer early.
+private_cut_short <- function(transfer, seen) {
+  transfer$aborted ||
+    length(transfer$failed) ||
+    !is.null(transfer$error) ||
+    !is.null(seen$abort)
 }
 
 # Only forced inside private_read() for a failure without a response.

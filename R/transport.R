@@ -2,8 +2,9 @@
 # INV-5, INV-6, INV-9, INV-10; r-binding.md §4-§6). Everything here is pure:
 # the option list a connection attempt is made with, the reading of libcurl's
 # trace that checks the pin held, and the media type a print shows. The
-# response header is read in R/header.R. The attempt itself is dep_curl_transfer() (R/dependencies.R), and the
-# lifecycle around it is ssrf_fetch() (R/fetch.R).
+# response header is read in R/header.R. The attempt itself is
+# dep_curl_transfer() (R/dependencies.R), and the lifecycle around it is
+# ssrf_fetch() (R/fetch.R).
 
 # The options every attempt carries, whatever the hop (r-binding.md §5).
 # ssrfr never relies on a default of curl's new_handle(): each row that the

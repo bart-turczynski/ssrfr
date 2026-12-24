@@ -13,7 +13,8 @@
 request_fields <- c("method", "headers", "body", "carry")
 
 # RFC 9110 §5.6.2 token, one or more tchar: the syntax of a method, of a
-# field name, and of a media type's type and subtype (R/transport.R).
+# field name (R/header.R too), and of a media type's type and subtype
+# (R/transport.R).
 http_tchars <- "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 http_token <- paste0("^", http_tchars, "$")
 

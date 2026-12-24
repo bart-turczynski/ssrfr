@@ -63,8 +63,9 @@ tried and reverted (`19f08fb`).
   data, the dependency, resolver and transport wrappers, the L0 parse boundary
   and gates, L1 resolution and answer-set classification, and the L2 guarded
   hop: the request plan (`request.R`), the binding (`binding.R`), the
-  transport's option builder and trace matcher (`transport.R`) and the fetch
-  (`fetch.R`), redirect hops (`redirect.R`) and the loop helper (`chain.R`).
+  transport's option builder and trace matcher (`transport.R`), the reader of
+  the response header (`header.R`) and the fetch (`fetch.R`), redirect hops
+  (`redirect.R`) and the loop helper (`chain.R`).
 - `tests/testthat/` — testthat tests;
   `fixtures/` holds the conformance corpus (`ssrfr-v1.md` §7).
 - `vignettes/` — long-form documentation.

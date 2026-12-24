@@ -42,6 +42,8 @@ Most important, the guarded hop (L2), the only layer that is a defense:
 - `R/resolve.R`: exactly one resolution per hop, wholesale refusal of the answer set (INV-4, INV-5).
 - `R/transport.R`: the libcurl option builder, the `connect_to` pin key, the trace matcher behind
   the peer check (INV-5, INV-6, INV-9, INV-10, §14).
+- `R/header.R`: the one reader of the server's header bytes: header blocks, the final status line,
+  the fields, `Location` and the sizes the header limits count (§5.3, §6.6, §12).
 - `R/fetch.R`: `ssrf_fetch()`, failover, size, header and time limits, decoding.
 - `R/redirect.R` and `R/chain.R`: `Location` handling, per-hop revalidation (INV-7), credential
   stripping across origins (INV-8), `downgrade`, the redirect budget; `ssrf_fetch_chain()`.

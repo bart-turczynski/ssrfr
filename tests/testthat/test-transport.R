@@ -1,7 +1,7 @@
 # The pure parts of the transport (ssrfr-v1.md §14, INV-5, INV-6, INV-9,
 # INV-10; r-binding.md §5-§7): the option-list builder every attempt's
-# options come from, the one-place-dials tripwire, the trace matcher, and the
-# reading of response headers. No test here opens a connection.
+# options come from, the one-place-dials tripwire and the trace matcher. No
+# test here opens a connection.
 
 caps_modern <- list(
   version = numeric_version("8.14.1"),

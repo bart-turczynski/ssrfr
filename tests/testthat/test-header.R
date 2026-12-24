@@ -379,6 +379,10 @@ test_that("a header measured as it grows reads as the whole measured once", {
       "HTTP/1.1 200 OK\r\nX: 1\r"
     ),
     bare = wire("HTTP/1.1 100 X\n\nHTTP/1.1 204 N\n\n\r\nT: 1\n"),
+    folded = wire(
+      "HTTP/1.1 307 T\r\nLocation: /a\r\n b\r\n\tc\r\n",
+      "location: /b\r\nLocation: /a\r\n\r\n"
+    ),
     bytes = c(
       wire("HTTP/1.1 100 X\r\n\rY: 1\r\n\r\nHTTP/1.1 200 OK\r\nX: a"),
       as.raw(c(0L, 0xffL)),

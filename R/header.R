@@ -42,10 +42,10 @@ new_header <- function() {
 # Reads `buffer`, libcurl's header buffer so far, into `header`. The buffer
 # only grows, so one of the length last read is not read again, and one that
 # extends the last is segmented on from where that reading stopped, so no line
-# is split or classified twice; any other buffer is segmented whole. Telling
-# the two apart compares the bytes held, and the lines kept are copied, on each
-# growth: both are bounded by max_header_bytes, which stops the transfer.
-# Returns, invisibly, whether it read.
+# that ended is split or classified twice; any other buffer is segmented
+# whole. Each growth still compares the bytes held and copies the lines kept,
+# and header_size() counts them again: max_header_bytes, which stops the
+# transfer, bounds all three. Returns, invisibly, whether it read.
 header_read <- function(header, buffer) {
   last <- header$bytes
   if (!is.raw(buffer) || (is.raw(last) && length(buffer) == length(last))) {

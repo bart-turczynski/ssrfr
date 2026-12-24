@@ -164,7 +164,7 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
 - **`NOT_CRAN=true` in T1 and the T2 check legs.** The former `verify` ran
   its tests with `NOT_CRAN=true` and its check with `NOT_CRAN=false`; now
   one check, with `NOT_CRAN=true`, does both, so the `skip_on_cran()` tests
-  (`test-fetch-tls.R`, `test-transport.R`) run in it. The T2 check legs also
+  (`test-fetch-tls.R`, `test-header.R`) run in it. The T2 check legs also
   run `test-osv.R` and `test-security.R` against the network (the latter
   skips there without the OSS Index credentials); T1 excludes both
   (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit` and `security-audit`

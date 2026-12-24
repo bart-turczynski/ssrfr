@@ -163,9 +163,8 @@ ssrf_hop_record <- function(
   if (is.na(kind)) {
     bad("`outcome` must be a response, a refusal or an operational failure.")
   }
-  step <- if (kind == "response") NA_integer_ else outcome_step(outcome)
   if (is.null(binding)) {
-    if (kind == "response" || is.na(step) || step > 8L) {
+    if (!is_prepare_outcome(outcome)) {
       bad(paste0(
         "`binding` is required for a response, and for a refusal or failure ",
         "ssrf_fetch() returned; only an outcome of ssrf_prepare_hop() has none."
@@ -173,6 +172,7 @@ ssrf_hop_record <- function(
     }
     return(hop_record_prepared(outcome, kind, record_query))
   }
+  step <- if (kind == "response") NA_integer_ else outcome_step(outcome)
   check_hop_record_binding(binding, outcome, kind, step, bad)
   hop_record_fetched(binding, outcome, kind, record_query)
 }
@@ -214,6 +214,16 @@ outcome_step <- function(outcome) {
   } else {
     NA_integer_
   }
+}
+
+# Whether `x` is a refusal or failure ssrf_prepare_hop() returned: one that
+# names a step from 1 to 8 (§6.8).
+is_prepare_outcome <- function(x) {
+  hop_record_kind(x) %in%
+    c("refusal", "failure") &&
+    is.list(x) &&
+    is.list(x$detail) &&
+    outcome_step(x) %in% 1:8
 }
 
 # Checks that `outcome`, of `kind`, is what the spent `binding` records

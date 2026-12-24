@@ -46,7 +46,10 @@ Most important, the guarded hop (L2), the only layer that is a defense:
   the peer check (INV-5, INV-6, INV-9, INV-10, §14).
 - `R/header.R`: the one reader of the server's header bytes: header blocks, the final status line,
   the fields, `Location` and the sizes the header limits count (§5.3, §6.6, §12).
-- `R/fetch.R`: `ssrf_fetch()`, failover, size, header and time limits, decoding.
+- `R/fetch.R`: `ssrf_fetch()`, one connection attempt, size, header and time limits, decoding.
+- `R/engine.R`: the one loop that connects, for one hop or several at once: failover, slots, clocks,
+  and closing every connection when a call ends early.
+- `R/batch.R`: `ssrf_fetch_batch()`, which checks a list of prepared hops and spends their bindings.
 - `R/redirect.R` and `R/chain.R`: `Location` handling, per-hop revalidation (INV-7), credential
   stripping across origins (INV-8), `downgrade`, the redirect budget; `ssrf_fetch_chain()`.
 - `R/request.R`: request-plan validation (header syntax, CR/LF/NUL, carryable fields).
@@ -105,9 +108,9 @@ of the R process reached through `ssrfr`'s use of libcurl is still in scope. Sev
 a connection goes and what it carries.
 
 - **Critical**: under the default `ssrf_policy()`, or under a policy whose allow fields do not cover
-  the target, a URL, DNS answer set or redirect chain makes `ssrf_fetch()` or `ssrf_fetch_chain()`
-  open a connection to a loopback address or a cloud-metadata endpoint (gate 2's table, such as
-  `169.254.169.254`, `fd00:ec2::254`, `168.63.129.16`, or gate 5's names, such as
+  the target, a URL, DNS answer set or redirect chain makes `ssrf_fetch()`, `ssrf_fetch_batch()`
+  or `ssrf_fetch_chain()` open a connection to a loopback address or a cloud-metadata endpoint
+  (gate 2's table, such as `169.254.169.254`, `fd00:ec2::254`, `168.63.129.16`, or gate 5's names, such as
   `metadata.google.internal`), whatever the encoding: an embedded or alternative spelling, a
   rebinding answer, a pin that fails open so libcurl resolves the name itself, a host libcurl reads
   differently from the host `ssrfr` checked, a redirect hop that skips revalidation, or an ambient

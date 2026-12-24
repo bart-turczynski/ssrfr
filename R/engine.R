@@ -14,7 +14,7 @@
 #
 # An attempt goes through three as well: start_attempt() opens its transfer,
 # service_fetch() runs that transfer one round at a time, which never waits
-# unless the fetch is the only one left, and finish_attempt() reads it. What
+# unless the engine runs only one fetch, and finish_attempt() reads it. What
 # the attempt came to is an account (new_account(), R/fetch.R): an attempt
 # returns facts, and only this file writes them into the binding's state.
 #
@@ -69,9 +69,9 @@ run_fetches <- function(fetches, slots = length(fetches)) {
   on.exit(abandon_fetches(fetches), add = TRUE)
   active <- list()
   taken <- 0L
+  # One fetch by itself has no other to make way or account for.
+  alone <- length(fetches) == 1L
   while (length(active) || taken < length(fetches)) {
-    # The last one left has no other to make way or account for.
-    alone <- length(active) + length(fetches) - taken == 1L
     turn <- if (!alone) now()
     wait <- Inf
     for (fetch in active) {

@@ -496,13 +496,15 @@ test_that("a transfer runs to its end only when it is alone", {
   expect_identical(run_round(x$transfer, alone = TRUE), NA_real_)
   expect_length(x$waits, 1L)
   # An answer that is no time and no end stops it there, as it does a round.
-  for (bad in list(NaN, Inf, -1, NULL, "0", c(0, 0))) {
+  classed <- structure(NA_real_, class = "ssrfr_test_odd")
+  for (bad in list(NaN, Inf, -1, NULL, "0", c(0, 0), classed)) {
     x <- answers(0, bad, 0)
     expect_null(run_round(x$transfer, alone = TRUE))
     expect_length(x$waits, 1L)
   }
 
-  # In a run, that is the last hop left, and only from then on.
+  # The engine says so of a run of one fetch only. The last one left of several
+  # still waits outside dep_call(): there an R error leaves no outcomes (§2.7).
   one <- run_round
   seen <- new.env(parent = emptyenv())
   local_mocked_bindings(run_round = function(transfer, alone) {
@@ -513,5 +515,9 @@ test_that("a transfer runs to its end only when it is alone", {
     transfer_script(headers = wire("HTTP/1.1 200 OK\r\n\r\n"), waits = i)
   })
   run_bindings(spent_bindings(c("a", "b")), slots = 2L)
-  expect_identical(seen$alone, c(FALSE, FALSE, FALSE, FALSE, TRUE))
+  expect_length(seen$alone, 5L)
+  expect_false(any(seen$alone))
+  seen$alone <- NULL
+  run_bindings(spent_bindings("a"), slots = 1L)
+  expect_true(seen$alone)
 })

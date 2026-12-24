@@ -169,6 +169,10 @@ purpose and unsafe for this one.
   …) as diagnostics, which can drive the published `numeric-literal` code without
   a separate raw-host argument. The inherited signature's vestigial `is_ip_host`
   argument is dropped (ADR 0001 §2.4).
+  A redirect reference that starts with two slashes is read with the base's
+  scheme written in front, because under WHATWG a bare `//host` is no URL and
+  `rurl` 4.0.0 reports nothing about it. *Amended 2026-12-24* (was the
+  reference as received; ssrfr#25).
 
 ### 2.4 Reference resolution
 

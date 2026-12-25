@@ -103,10 +103,13 @@ compare_transfers <- function(port, script, answers = list()) {
       calls$debug,
       calls$progress
     )
-    expect_named(transfer, c("round", "result", "close"))
+    expect_named(transfer, c("round", "result", "close", "message"))
     result <- transfer_result(transfer)
     expect_true(read_transfer_valid(result))
-    transfer_facts(result, calls$log)
+    facts <- transfer_facts(result, calls$log)
+    # The text is libcurl's own; both give one only with an error.
+    facts$message <- typeof(transfer$message())
+    facts
   }
   real <- run()
   local_fake_transfer(script)

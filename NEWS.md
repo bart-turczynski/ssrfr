@@ -6,6 +6,7 @@
 * A fetch that runs out of time before libcurl starts to connect, as on a machine that stood still, now fails as `"timeout"`, not `"pin-mismatch"` (#33).
 * A small body compressed several times over no longer outlasts `total_timeout`: `ssrf_fetch()` unpacks one layer of `gzip` itself, and any other `Content-Encoding`, or damaged or cut-off `gzip`, fails as `"protocol-error"` (#36).
 * A response whose body `ssrf_fetch()` gives up on, too large or not readable, keeps its status in the failure (#40).
+* `ssrf_fetch_private(errors = TRUE)` keeps the class and the text of curl's error for each attempt that failed, so that an expired certificate can be told from a wrong one (#29).
 * `ssrf_fetch_private()` can retain bounded response headers and accepted failure prefixes for sensitive extraction (SSRF-wfrlbgaj).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).
 * `ssrf_prepare_hop_diagnostic()` and `ssrf_fetch_diagnostic()` return private DNS and attempt observations alongside ordinary results (SSRF-spredjia).

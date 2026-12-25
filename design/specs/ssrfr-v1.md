@@ -2034,13 +2034,13 @@ what the operator selects for this hop, from the original guarded attempt.
 #### One owner and one attempt
 
 - A separate `ssrf_fetch_private(binding, header_bytes = 0,
-  failure_bytes = 0, reports = FALSE)` spends the binding once through
-  the same fetch core as §6.9. Only a trusted operator selects these
+  failure_bytes = 0, reports = FALSE, errors = FALSE)` spends the binding once
+  through the same fetch core as §6.9. Only a trusted operator selects these
   options. Each byte budget enables only its own sensitive component.
-  Zero disables it. Reports alone never enable content capture.
+  Zero disables it. Neither reports nor errors ever enable content capture.
 - Require one finite whole number per budget, from zero through 65536 bytes for headers
-  and 1048576 bytes for the decoded prefix, and a single nonmissing logical for
-  reports. Reject invalid options before starting the fetch with
+  and 1048576 bytes for the decoded prefix, and a single nonmissing logical each
+  for reports and errors. Reject invalid options before starting the fetch with
   `ssrfr_error_invalid_argument`, without quoting values. These ceilings
   bound the extra copy independently of raisable policy limits.
 - Return the unchanged §6.9 pair and a separate private capture in one
@@ -2051,8 +2051,9 @@ what the operator selects for this hop, from the original guarded attempt.
   collector, caller callback, file, live handle or automatic logging.
 - Select only the attempt that passed the existing pin check and did not end as
   `connect-failed` or `connect-timeout`: the one that ends failover. Associate it by original one-based attempt
-  ordinal, even beyond §6.9's row limit. Discard provisional data between
-  attempts. Never substitute an earlier attempt or carry options to a
+  ordinal, even beyond §6.9's row limit. Transport errors are the exception:
+  each row belongs to its own attempt, by ordinal. Discard provisional data
+  between attempts. Never substitute an earlier attempt or carry options to a
   redirect. No attempt, exhausted failover or a deadline before connection
   yields no selected attempt. On `pin-mismatch`, including missing transfer,
   missing or malformed evidence and trace failure, discard **all** capture
@@ -2126,13 +2127,14 @@ qualification applies to the observed count. The retained count can include
 a provisional slice that private extraction must exclude. Neither count
 measures transfer bytes or private storage.
 
-**Allocation and failure.** At most 1114112 bytes of extra payload per call,
+**Allocation and failure.** At most 1179648 bytes of extra payload per call,
 plus fixed metadata. Check lengths before copying. Fill bounded storage
 directly from the existing buffer and accepted chunks. Never concatenate
 the whole body for capture, retain a larger backing object, accumulate
-per-chunk metadata or hold a copy per address. Keep temporary allocations
-bounded by the selected caps as well. This bound excludes the ordinary
-transfer, §6.9 pair and any history the operator separately keeps.
+per-chunk metadata or, the rows of transport errors apart, hold a copy per
+address. Keep temporary allocations bounded by the selected caps as well. This
+bound excludes the ordinary transfer, §6.9 pair and any history the operator
+separately keeps.
 
 Isolate capture operations from guard operations. On a recoverable capture
 fault, including a warning promoted to an error, discard the affected
@@ -2141,6 +2143,30 @@ swallow guard errors. Those still propagate without a result. Preserve
 callback returns, cancellation, limit precedence, elapsed accounting and
 all deadline checks. Extra work costs time and can affect a wall-clock
 race. No extra reads, lookups, requests, retries or budget extensions.
+
+#### Transport errors (#29)
+
+With `errors = TRUE`, keep one row for each attempt of this hop that libcurl
+ended with an error, those that failed over included: the attempt's original
+one-based ordinal, `class` and `message`. `class` is the name of curl's error
+class: `curl_error_` and at most 64 lowercase letters, digits and underscores,
+else unavailable. `message` is the text curl reported with it, as an
+attribute-free raw vector of at most 1024 bytes, with `source_bytes`,
+`kept_bytes` and `capped`. Never decode it. An attempt a callback of `ssrfr`
+stopped has no row, since curl's error then describes the stop. Keep at most 64
+rows, chosen as in §6.9, and report how many were left out. In a row, `NA` marks
+what is unavailable; an unavailable message is `NULL`, an empty one `raw(0)`. No
+such attempt at all gives `not-applicable`.
+
+The message is libcurl's text for people. It can hold the requested host, the
+pinned address and port, and text the server chose, such as a name from its
+certificate or a header value. It differs between versions and TLS backends
+([measured](../evidence/2026-12-25-transport-errors.txt)). No decision of the
+guard reads it, and no cause, check or reason follows from it.
+
+The transport wrapper hands the message over only when the operator asked for
+it. In every other fetch as little as before leaves the wrapper: the class, and
+one flag read from the text (`r-binding.md` §5). *Amended 2026-12-25* (#29).
 
 #### Reported method and HTTP version (SSRF-jnfjvntj)
 
@@ -2182,12 +2208,13 @@ counts. Never report an unknown transfer count as zero or a lower bound.
 Only a deliberate operator action through
 `ssrf_extract_sensitive(result, component)` returns one selected component
 invisibly, with its metadata. Require an exact component name from
-`headers`, `failure_prefix`, `reported_method` and `reported_http_version`.
-No bulk export. Package print, format and structure methods for the wrapper,
-capture and extracted component show fixed labels only. No raw bytes, URL, query, header value or
-reported token in those renderings, warnings, errors, messages or logs.
-Never collect request headers, compressed debug bytes, trace buffers,
-condition text, proxy settings or TLS secrets.
+`headers`, `failure_prefix`, `reported_method`, `reported_http_version` and
+`errors`. No bulk export. Package print, format and structure methods for the
+wrapper, capture and extracted component show fixed labels only. No raw bytes,
+URL, query, header value or reported token in those renderings, warnings,
+errors, messages or logs.
+Never collect request headers, compressed debug bytes, trace buffers, proxy
+settings or TLS secrets, nor any condition text but the transport errors above.
 
 Response bytes can contain cookies, query secrets, echoed credentials,
 control sequences and arbitrary binary data. Extraction provides no access
@@ -2614,6 +2641,12 @@ From 2026-09-30 they are also logged here:
   three of its timers have to be unset, not the connect time alone, which can stay 0
   in a TLS handshake and over a connection that was open already. No reason code,
   cause, check or misuse class changes.
+- **2026-12-25** (#29). The maintainer ratified one more component of §6.10's
+  private capture, `errors`: the class and the text of curl's error for each
+  attempt libcurl ended with one. It is off unless the operator asks. In a crawl
+  of a million sites, 3,373 TLS failures could not be told apart afterwards. No
+  reason code, cause, check or misuse class changes, and nothing decides
+  anything from the text.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

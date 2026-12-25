@@ -11,7 +11,7 @@
 #            is called after it. The wrapper may trace until its round ends;
 #            the fake does not;
 #   result   every field the wrapper returns, with its type;
-#   shape    an open transfer: round(), result() and close().
+#   shape    an open transfer: round(), result(), close() and message().
 #
 # test-helper-fake-transfer.R runs the fake and the wrapper on the same
 # loopback exchanges and compares the result, the stop rule and the order of
@@ -32,6 +32,8 @@
 #             After a stop in a progress call, `headers`, `status` and
 #             `error` are what the rest of libcurl's round brought, so script
 #             only what had arrived unless the test is about that rest
+#   message   libcurl's text about `error`, which message() gives when there
+#             is one
 #   connect   seconds until the connection was open, 0 when it never was
 #   address   the address the trace names; by default the one `opts` pins,
 #             as libcurl dials it
@@ -55,6 +57,7 @@ transfer_script <- function(
   body = list(),
   status = 200L,
   error = NULL,
+  message = "libcurl's text",
   connect = 0.01,
   address = NULL,
   trace = NULL,
@@ -152,7 +155,10 @@ fake_transfer <- function(script, opts, log, callbacks, attempt) {
       NA_real_
     },
     result = function() state$result,
-    close = function() log$open <- setdiff(log$open, attempt)
+    close = function() log$open <- setdiff(log$open, attempt),
+    message = function() {
+      if (!is.null(state$result$error)) charToRaw(script$message)
+    }
   )
 }
 

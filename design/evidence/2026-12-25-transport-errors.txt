@@ -1,0 +1,174 @@
+# Output of design/evidence/2026-12-25-transport-errors.R on 2026-12-25: this Mac, then
+# Ubuntu 24.04 in a container.
+
+R 4.6.2, curl 8.3.0, libcurl 8.14.1-DEV, LibreSSL/3.3.6 (SecureTransport), macOS Tahoe 26.7.1, aarch64
+
+a valid certificate
+  status 200
+
+an expired certificate
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [expired.example.invalid]:
+  | SSL certificate problem: certificate has expired
+
+one that is not valid yet
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [future.example.invalid]:
+  | SSL certificate problem: certificate is not yet valid
+
+one for another host
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [wanted.example.invalid]:
+  | SSL: no alternative certificate subject name matches target hostname 'wanted.example.invalid'
+
+one with only a common name
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [wanted.example.invalid]:
+  | SSL: certificate subject name 'SERVER-NAME' does not match target hostname 'wanted.example.invalid'
+
+a self-signed one
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [self.example.invalid]:
+  | SSL certificate problem: self signed certificate
+
+one whose issuer is not sent
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [missing.example.invalid]:
+  | SSL certificate problem: unable to get local issuer certificate
+
+a server that wants a client certificate
+  curl_error_ssl_connect_error
+  | SSL connect error [good.example.invalid]:
+  | TLS connect error: error:1404B41A:SSL routines:ST_CONNECT:tlsv1 alert decode error
+
+plain text on a TLS port
+  curl_error_ssl_connect_error
+  | SSL connect error [raw.example.invalid]:
+  | TLS connect error: error:1404B42E:SSL routines:ST_CONNECT:tlsv1 alert protocol version
+
+a connection closed without an answer
+  curl_error_got_nothing
+  | Server returned nothing (no headers, no data) [raw.example.invalid]:
+  | Empty reply from server
+
+an answer that is not HTTP
+  curl_error_unsupported_protocol
+  | Unsupported protocol [raw.example.invalid]:
+  | Received HTTP/0.9 when not allowed
+
+an unknown version of HTTP
+  curl_error_unsupported_protocol
+  | Unsupported protocol [raw.example.invalid]:
+  | Unsupported HTTP version in response
+
+a header line without a colon
+  curl_error_weird_server_reply
+  | Weird server reply [raw.example.invalid]:
+  | Header without colon
+
+a body shorter than announced
+  curl_error_partial_file
+  | Transferred a partial file [raw.example.invalid]:
+  | end of response with 37 bytes missing
+
+a length that is no number
+  curl_error_weird_server_reply
+  | Weird server reply [raw.example.invalid]:
+  | Invalid Content-Length: value
+
+a chunk size that is no number
+  curl_error_recv_error
+  | Failure when receiving data from the peer [raw.example.invalid]:
+  | chunk hex-length char not a hex digit: 0x53
+
+an unknown transfer coding
+  curl_error_bad_content_encoding
+  | Unrecognized or bad HTTP Content or Transfer-Encoding [raw.example.invalid]:
+  | Unsolicited Transfer-Encoding (SERVER-TEXT) found
+
+of 16 messages, 2 repeat the server's words, 0 the path or the query
+
+R 4.6.1, curl 8.1.0, libcurl 8.5.0, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, aarch64
+
+a valid certificate
+  status 200
+
+an expired certificate
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [expired.example.invalid]:
+  | SSL certificate problem: certificate has expired
+
+one that is not valid yet
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [future.example.invalid]:
+  | SSL certificate problem: certificate is not yet valid
+
+one for another host
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [wanted.example.invalid]:
+  | SSL: no alternative certificate subject name matches target host name 'wanted.example.invalid'
+
+one with only a common name
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [wanted.example.invalid]:
+  | SSL: certificate subject name 'SERVER-NAME' does not match target host name 'wanted.example.invalid'
+
+a self-signed one
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [self.example.invalid]:
+  | SSL certificate problem: self-signed certificate
+
+one whose issuer is not sent
+  curl_error_peer_failed_verification
+  | SSL peer certificate or SSH remote key was not OK [missing.example.invalid]:
+  | SSL certificate problem: unable to get local issuer certificate
+
+a server that wants a client certificate
+  curl_error_recv_error
+  | Failure when receiving data from the peer [good.example.invalid]:
+  | OpenSSL SSL_read: OpenSSL/3.0.13: error:0A00045C:SSL routines::tlsv13 alert certificate required, errno 0
+
+plain text on a TLS port
+  curl_error_ssl_connect_error
+  | SSL connect error [raw.example.invalid]:
+  | OpenSSL/3.0.13: error:0A00010B:SSL routines::wrong version number
+
+a connection closed without an answer
+  curl_error_got_nothing
+  | Server returned nothing (no headers, no data) [raw.example.invalid]:
+  | Empty reply from server
+
+an answer that is not HTTP
+  curl_error_unsupported_protocol
+  | Unsupported protocol [raw.example.invalid]:
+  | Received HTTP/0.9 when not allowed
+
+an unknown version of HTTP
+  curl_error_unsupported_protocol
+  | Unsupported protocol [raw.example.invalid]:
+  | Unsupported HTTP version in response
+
+a header line without a colon
+  curl_error_weird_server_reply
+  | Weird server reply [raw.example.invalid]:
+  | Header without colon
+
+a body shorter than announced
+  curl_error_partial_file
+  | Transferred a partial file [raw.example.invalid]:
+  | transfer closed with 37 bytes remaining to read
+
+a length that is no number
+  curl_error_weird_server_reply
+  | Weird server reply [raw.example.invalid]:
+  | Invalid Content-Length: value
+
+a chunk size that is no number
+  curl_error_recv_error
+  | Failure when receiving data from the peer [raw.example.invalid]:
+  | Illegal or missing hexadecimal sequence in chunked-encoding
+
+an unknown transfer coding
+  status 200
+
+of 15 messages, 1 repeat the server's words, 0 the path or the query

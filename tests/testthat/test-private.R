@@ -129,7 +129,8 @@ test_that("opt-ins are independent and no platform reports are qualified", {
     list(),
     list(reports = TRUE),
     list(header_bytes = 1),
-    list(failure_bytes = 1)
+    list(failure_bytes = 1),
+    list(errors = TRUE)
   )) {
     x <- paired_capture(options = options, status = 404L)
     for (field in c("reported_method", "reported_http_version")) {
@@ -146,6 +147,10 @@ test_that("opt-ins are independent and no platform reports are qualified", {
       x$capture$failure_prefix$state,
       if (is.null(options$failure_bytes)) "disabled" else "available"
     )
+    expect_equal(
+      ssrf_extract_sensitive(x, "errors")$state,
+      if (is.null(options$errors)) "disabled" else "not-applicable"
+    )
     expect_named(
       x$capture,
       c(
@@ -153,7 +158,8 @@ test_that("opt-ins are independent and no platform reports are qualified", {
         "headers",
         "failure_prefix",
         "reported_method",
-        "reported_http_version"
+        "reported_http_version",
+        "errors"
       )
     )
   }
@@ -200,7 +206,10 @@ test_that("invalid options do not spend a binding or reveal input", {
     list("sentinel"),
     list(c(0, 1)),
     list(reports = 1),
-    list(reports = NA)
+    list(reports = NA),
+    list(errors = "sentinel"),
+    list(errors = NA),
+    list(errors = c(x = TRUE))
   )) {
     err <- expect_error(
       do.call(ssrf_fetch_private, c(list(b), options)),
@@ -459,4 +468,308 @@ test_that("a failed callback alone makes the capture incomplete", {
   expect_identical(x$diagnostic$value$detail$check, "callback-error")
   expect_identical(x$capture$headers$extent, "incomplete")
   expect_identical(x$capture$failure_prefix$extent, "incomplete")
+})
+
+# --- transport errors (§6.10, #29) --------------------------------------------
+
+# `x`'s errors, as the message of each in text.
+error_messages <- function(x) {
+  rows <- ssrf_extract_sensitive(x, "errors")$attempts
+  vapply(rows, function(row) rawToChar(row$message), "")
+}
+
+test_that("each attempt libcurl failed keeps its class and message", {
+  for (mode in c("exhausted", "tls", "timeout")) {
+    x <- paired_capture(mode = mode, chunks = list(charToRaw("ab")))
+    got <- ssrf_extract_sensitive(x, "errors")
+    expect_named(got, c("state", "attempts", "omitted"))
+    expect_identical(got$state, "available")
+    expect_identical(got$omitted, 0L)
+    class <- switch(
+      mode,
+      exhausted = "curl_error_couldnt_connect",
+      tls = "curl_error_ssl_connect_error",
+      timeout = "curl_error_operation_timedout"
+    )
+    text <- charToRaw("libcurl's text")
+    expect_identical(
+      got$attempts,
+      list(list(
+        attempt = 1L,
+        class = class,
+        message = text,
+        source_bytes = 14,
+        kept_bytes = 14,
+        capped = FALSE
+      )),
+      label = mode
+    )
+  }
+  # Those that failed over are kept too, though no other component is theirs.
+  x <- paired_capture(mode = "failover")
+  got <- ssrf_extract_sensitive(x, "errors")
+  expect_identical(vapply(got$attempts, `[[`, 1L, "attempt"), 1:64)
+  expect_identical(x$capture$attempt, 65L)
+})
+
+test_that("an attempt that ssrfr stopped, or that worked, has no error row", {
+  # `normal` stops at a size limit; so does `timeout`, though libcurl's error
+  # is the timeout's. No attempt is made when the time was over before.
+  for (mode in c("abort", "callback", "normal", "timeout", "expired")) {
+    x <- paired_capture(mode = mode, status = 404L)
+    expect_named(x$capture$errors, "state")
+    expect_identical(x$capture$errors$state, "not-applicable", label = mode)
+  }
+  x <- paired_capture(chunks = list(charToRaw("ab")))
+  expect_s3_class(x$diagnostic$value, "ssrfr_response")
+  expect_identical(x$capture$errors$state, "not-applicable")
+})
+
+test_that("a pin mismatch withholds the errors of earlier attempts too", {
+  mock_answers(c("127.0.0.1", "127.0.0.2"))
+  local_fake_transfer(function(opts, i) {
+    if (i == 1L) {
+      unconnected_script(message = "marker")
+    } else {
+      transfer_script(address = "127.0.0.3", error = "curl_error_recv_error")
+    }
+  })
+  b <- ssrf_prepare_hop(private_url, loopback_policy(), list())
+  x <- ssrf_fetch_private(b, errors = TRUE)
+  expect_identical(x$diagnostic$value$cause, "pin-mismatch")
+  expect_named(x$capture, "state")
+  expect_identical(ssrf_extract_sensitive(x, "errors")$state, "withheld")
+  expect_length(grepRaw("marker", serialize(x, NULL)), 0L)
+})
+
+test_that("the first 63 errors and the last are kept, each of bounded size", {
+  mock_answers(rep("127.0.0.1", 66L))
+  local_fake_transfer(function(opts, i) {
+    unconnected_script(
+      error = if (i == 2L) "curl_error_NOT ONE" else "curl_error_recv_error",
+      message = strrep(as.character(i %% 10L), if (i == 1L) 1025L else 1024L)
+    )
+  })
+  b <- ssrf_prepare_hop(private_url, loopback_policy(), list())
+  got <- ssrf_extract_sensitive(ssrf_fetch_private(b, errors = TRUE), "errors")
+  expect_identical(vapply(got$attempts, `[[`, 1L, "attempt"), c(1:63, 66L))
+  expect_identical(got$omitted, 2L)
+  first <- got$attempts[[1L]]
+  expect_identical(first$message, rep(charToRaw("1"), 1024L))
+  expect_identical(first$source_bytes, 1025)
+  expect_identical(first$kept_bytes, 1024)
+  expect_true(first$capped)
+  expect_false(got$attempts[[3L]]$capped)
+  expect_identical(got$attempts[[2L]]$class, NA_character_)
+})
+
+test_that("an error's text that can't be read leaves its class", {
+  row <- private_error_row(3L, "curl_error_recv_error", NULL)
+  expect_identical(row$class, "curl_error_recv_error")
+  expect_null(row$message)
+  for (field in c("source_bytes", "kept_bytes", "capped")) {
+    expect_true(is.na(row[[field]]), label = field)
+  }
+  for (class in list(
+    NULL,
+    NA_character_,
+    8,
+    "curl_error_",
+    "curl_error_recv\n",
+    paste0("curl_error_", strrep("a", 65L))
+  )) {
+    expect_identical(private_error_row(1L, class, raw())$class, NA_character_)
+  }
+  # The wrapper gives the text of a string or of a condition, else none.
+  invalid <- rawToChar(as.raw(c(0x61, 0xff)))
+  expect_identical(dep_curl_transfer_message(invalid), as.raw(c(0x61, 0xff)))
+  expect_identical(
+    dep_curl_transfer_message(simpleCondition("said")),
+    charToRaw("said")
+  )
+  for (fail in list(NULL, NA_character_, 8, c("a", "b"))) {
+    expect_null(dep_curl_transfer_message(fail))
+  }
+  # Anything else but plain bytes is no text either.
+  for (text in list("said", structure(charToRaw("said"), class = "x"))) {
+    expect_identical(private_error_row(3L, "curl_error_recv_error", text), row)
+  }
+})
+
+test_that("a fault while an error is kept loses that component alone", {
+  withr::local_options(list(warn = 2))
+  original <- private_error_row
+  for (fault in list(stop, warning, message)) {
+    local({
+      local_mocked_bindings(private_error_row = function(i, class, text) {
+        if (i == 2L) {
+          fault("sentinel")
+        }
+        original(i, class, text)
+      })
+      mock_answers(rep("127.0.0.1", 3L))
+      local_fake_transfer(unconnected_script())
+      b <- ssrf_prepare_hop(private_url, loopback_policy(), list())
+      expect_silent(x <- ssrf_fetch_private(b, 10, errors = TRUE))
+      expect_identical(x$diagnostic$value$cause, "connect-failed")
+      expect_identical(unclass(x$capture$errors), list(state = "unavailable"))
+      expect_identical(x$capture$headers$state, "not-applicable")
+    })
+  }
+})
+
+test_that("a text that can't be read loses the errors, never the outcome", {
+  withr::local_options(list(warn = 2))
+  fetch <- function(said) {
+    mock_answers("127.0.0.1")
+    local_fake_transfer(unconnected_script())
+    fake <- dep_curl_transfer
+    local_mocked_bindings(dep_curl_transfer = function(...) {
+      open <- fake(...)
+      open$message <- said
+      open
+    })
+    b <- ssrf_prepare_hop(private_url, loopback_policy(), list())
+    ssrf_fetch_private(b, 10, errors = TRUE)
+  }
+  for (fault in list(stop, warning, message)) {
+    expect_silent(x <- fetch(function() fault("not readable")))
+    expect_identical(x$diagnostic$value$cause, "connect-failed")
+    expect_identical(unclass(x$capture$errors), list(state = "unavailable"))
+    expect_identical(x$capture$headers$state, "not-applicable")
+    expect_length(grepRaw("not readable", serialize(x, NULL)), 0L)
+  }
+  # An interrupt is no fault of the capture: it ends the fetch.
+  stopped <- tryCatch(
+    fetch(function() {
+      signalCondition(structure(
+        class = c("interrupt", "condition"),
+        list(message = "", call = NULL)
+      ))
+    }),
+    interrupt = function(cnd) "interrupted"
+  )
+  expect_identical(stopped, "interrupted")
+})
+
+# Fails when `marker` is in anything of the private result `x`, of the spent
+# binding `b` it came from, or of what prints of them, apart from the messages.
+expect_only_in_errors <- function(x, b, marker) {
+  value <- x$diagnostic$value
+  shown <- list(
+    x$diagnostic,
+    b,
+    as.list(b$state),
+    ssrf_hop_record(b, value),
+    ssrf_public_reason(value)
+  )
+  rest <- x$capture[setdiff(names(x$capture), "errors")]
+  for (item in c(shown, list(rest))) {
+    expect_length(grepRaw(marker, serialize(item, NULL)), 0L)
+  }
+  for (item in c(shown, list(x, x$capture, x$capture$errors))) {
+    text <- capture.output(print(item), str(item), cat(format(item)))
+    expect_false(any(grepl(marker, text, fixed = TRUE)))
+  }
+}
+
+test_that("libcurl's text leaves the wrapper only for a caller who asked", {
+  marker <- basename(tempfile("said-by-the-server-"))
+  asked <- new.env(parent = emptyenv())
+  asked$times <- 0L
+  run <- function(fetch) {
+    mock_answers("127.0.0.1")
+    local_fake_transfer(transfer_script(
+      error = "curl_error_peer_failed_verification",
+      message = marker,
+      status = 0L
+    ))
+    fake <- dep_curl_transfer
+    local_mocked_bindings(dep_curl_transfer = function(...) {
+      open <- fake(...)
+      said <- open$message
+      open$message <- function() {
+        asked$times <- asked$times + 1L
+        said()
+      }
+      open
+    })
+    b <- ssrf_prepare_hop(private_url, loopback_policy(), list())
+    list(got = fetch(b), binding = b)
+  }
+  plain <- run(ssrf_fetch)
+  run(ssrf_fetch_diagnostic)
+  without <- run(function(b) ssrf_fetch_private(b, 65536, 1048576, TRUE))
+  expect_length(grepRaw(marker, serialize(without$got, NULL)), 0L)
+  expect_identical(asked$times, 0L)
+  private <- run(function(b) ssrf_fetch_private(b, errors = TRUE))
+  expect_identical(asked$times, 1L)
+  x <- private$got
+  expect_identical(error_messages(x), marker)
+  value <- x$diagnostic$value
+  expect_identical(value, plain$got)
+  expect_identical(ssrf_public_reason(value), ssrf_public_reason(plain$got))
+  expect_only_in_errors(x, private$binding, marker)
+})
+
+# A real transfer: newer versions of libcurl quote this header's value.
+test_that("a header value libcurl quotes stays in its message", {
+  marker <- basename(tempfile("said-by-the-server-"))
+  server <- local_raw_server(
+    wire("HTTP/1.1 200 OK\r\nTransfer-Encoding: ", marker, "\r\n\r\nabc")
+  )
+  mock_answers("127.0.0.1")
+  b <- ssrf_prepare_hop(
+    pinned_url(server$port, scheme = "http"),
+    loopback_policy(server$port),
+    list()
+  )
+  x <- ssrf_fetch_private(b, errors = TRUE)
+  # An older libcurl doesn't mind an unknown coding, and ssrfr's own check
+  # refuses it: no error of libcurl's, so no message.
+  expect_identical(x$diagnostic$value$cause, "protocol-error")
+  if (identical(x$diagnostic$value$detail$check, "content-coding")) {
+    expect_identical(x$capture$errors$state, "not-applicable")
+  } else {
+    expect_length(x$capture$errors$attempts, 1L)
+  }
+  expect_only_in_errors(x, b, marker)
+})
+
+# What the class alone doesn't say: these pairs share a cause, and the first a
+# class too. Real transfers, so libcurl's own text.
+test_that("the errors tell certificates and broken replies apart", {
+  skip_if_no_webfakes()
+  tls <- local_test_server(tls = TRUE)
+  port <- tls$get_port()
+  mock_answers("127.0.0.1")
+  fetch <- function(host, port, scheme) {
+    b <- ssrf_prepare_hop(
+      pinned_url(port, scheme = scheme, host = host),
+      loopback_policy(port),
+      list()
+    )
+    x <- ssrf_fetch_private(b, errors = TRUE)
+    rows <- x$capture$errors$attempts
+    expect_length(rows, 1L)
+    list(
+      cause = x$diagnostic$value$cause,
+      class = rows[[1L]]$class,
+      message = rawToChar(rows[[1L]]$message)
+    )
+  }
+  silent <- local_raw_server(raw())
+  garbled <- local_raw_server(wire("not HTTP\r\n\r\n"))
+  nothing <- fetch(pinned_host, silent$port, "http")
+  other <- fetch(pinned_host, garbled$port, "http")
+  expect_identical(nothing$cause, "protocol-error")
+  expect_identical(other$cause, "protocol-error")
+  expect_false(identical(nothing$class, other$class))
+  untrusted <- fetch("alpha.example.invalid", port, "https")
+  local_trust_test_ca()
+  misnamed <- fetch("beta.example.invalid", port, "https")
+  expect_identical(untrusted$cause, "tls-failed")
+  expect_identical(misnamed$cause, "tls-failed")
+  expect_false(identical(untrusted$message, misnamed$message))
+  expect_match(misnamed$message, "beta.example.invalid", fixed = TRUE)
 })

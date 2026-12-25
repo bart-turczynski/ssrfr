@@ -211,6 +211,12 @@ service_fetch <- function(fetch, run) {
   # A round that failed leaves no result to read, and a transfer that can't be
   # closed is not read either.
   transfer <- if (!is.null(wait)) read_transfer(fetch$transfer)
+  private_error(
+    fetch$private,
+    length(fetch$endings) + 1L,
+    fetch$transfer,
+    transfer
+  )
   closed <- close_transfer(fetch$transfer)
   fetch$transfer <- NULL
   finish_attempt(fetch, if (closed) transfer)

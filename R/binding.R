@@ -171,7 +171,7 @@ look_at_limits <- function() {
 #'   `"parse"`.
 #' @param policy The policy to decide under, from [ssrf_policy()].
 #' @param request The request plan for a first hop, a list as described
-#'   above; `list()` for a plain `GET`. Exactly one of `request` and `from`
+#'   below; `list()` for a plain `GET`. Exactly one of `request` and `from`
 #'   is required.
 #' @param from The binding of the previous hop, for a redirect hop: fetched,
 #'   and holding a followed redirect. Its plan, origin, status and chain

@@ -32,34 +32,81 @@ budgets decide the new hop's plan.}
 \item{binding}{An unspent binding from a successful preparation.}
 }
 \value{
-A private pair with the ordinary \code{value} and \code{observations}.
-Preparation reports parser checks, literal facts or \code{dns} with the
-absolute question, elapsed seconds and ordered answer rows. Fetch reports
-\code{attempts} with validated indices, pin checks, limits, decoded byte
-counts and available curl times in seconds. Pinned name lookup time
-does not measure upstream DNS. Missing groups were never reached,
-\code{NA} means unavailable. A failed measurement or omission sets
-\code{complete} to false. At most 64 rows survive, including a decisive
-refusal or final attempt. Original positions and omission counts remain.
-Each address keeps up to eight embeddings. Up to 32 diagnostic tokens
-and 255 bytes per string are retained. Measurement uses elapsed budget.
+A list of two: \code{value}, what \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} or \code{\link[=ssrf_fetch]{ssrf_fetch()}}
+returns, and \code{observations}, a list. A group the hop never reached is
+missing from it, and \code{NA} is something that could not be read.
+
+Always there:
+\describe{
+\item{\code{complete}}{\code{FALSE} when a measurement failed or something was
+left out.}
+\item{\code{omitted}}{How many address or attempt rows were left out. At most
+64 are kept, the one that decided the hop among them.}
+}
+From \code{ssrf_prepare_hop_diagnostic()}:
+\describe{
+\item{\code{syntax}, \code{policy}, \code{input}, \code{wire}, \code{received}}{What \code{rurl}
+reported: whether the URL is well formed, whether its scheme is one
+\code{rurl} admits, and its diagnostics for the URL you gave, for the one
+libcurl is handed and for a redirect's \code{Location}.}
+\item{\code{tokens_omitted}}{How many of those diagnostics were left out, past
+the first 32.}
+\item{\code{is_ip}, \code{agreement}, \code{hosts}}{Whether the host is an address,
+whether the two parsers read the same host, and what each read.}
+\item{\code{literal}}{For an address in the URL, one address row.}
+\item{\code{dns}}{For a name: the \code{query}, the \code{seconds} it took, its \code{result}
+and \code{answers}, one address row for each answer, in order.}
+}
+An address row has the \code{address}, the \code{decision} (\code{"admitted"} or a reason
+code), the \code{gate} and \code{tier} that refused it, as in the \code{detail} of a
+refusal (see \code{\link[=ssrf_inspect_url]{ssrf_inspect_url()}}), and what \code{raddr} says of it, such as
+its \code{category} and the addresses it embeds (\code{embeddings}, at most eight).
+
+From \code{ssrf_fetch_diagnostic()}, \code{attempts}, one row for each address
+tried, in order:
+\describe{
+\item{\code{index}, \code{pin}, \code{ending}, \code{step}, \code{cause}, \code{check}, \code{limit},
+\code{callback}}{Which address in the binding's \code{validated} it was, whether
+the connection went to it, and how the attempt ended.}
+\item{\code{connect_ms}, \code{total_ms}, \code{protocols}, \code{stopped}}{The time limits
+set, how the allowed protocols were set, and whether \code{ssrfr} stopped
+the transfer.}
+\item{\code{observed}, \code{retained}, \code{measurement}}{The decoded bytes of the
+body that arrived and that were kept, and whether the first is
+\code{"exact"}, a \code{"lower-bound"} or \code{"unavailable"}.}
+\item{\code{times}}{Seconds from curl. \code{namelookup} is no measure of DNS:
+curl is given the address.}
+}
 }
 \description{
-These opt-in variants of \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} and \code{\link[=ssrf_fetch]{ssrf_fetch()}} run the
-same checks once. Pass only the binding in \code{value} to fetch or as \code{from}.
-A fetch spends the binding. Either variant can be used alone.
+For trusted operators only. These variants of \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} and
+\code{\link[=ssrf_fetch]{ssrf_fetch()}} make the same checks and the same request, and also return
+what \code{ssrfr} observed on the way: what the parsers read, the addresses a
+name resolved to and why each was admitted or refused, and how each
+connection attempt ended. Either can be used alone. To fetch the hop, or to
+go on from it with \code{from}, pass on \code{result$value}, not the whole result.
 }
 \details{
-Keep the pair private. Serialization can expose network facts and the
-entire ordinary result, including secrets. Use \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} on
-a refusal or failure before crossing a trust boundary. No automatic logging.
+The observations hold internal addresses, and \code{value} holds the ordinary
+result with everything in it. Printing the result shows neither, but
+inspecting or saving it discloses both, so keep it out of logs and public
+archives. Of a refusal or failure, pass only \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} to an
+untrusted party. \code{ssrfr} logs nothing itself.
 }
 \examples{
 result <- ssrf_prepare_hop_diagnostic(
   "http://127.0.0.1/", ssrf_policy(), request = list()
 )
-result$observations
-if (inherits(result$value, "ssrfr_binding")) {
-  fetched <- ssrf_fetch_diagnostic(result$value)
+result$value$code
+result$observations$literal$category
+result$observations$agreement
+
+\dontrun{
+result <- ssrf_prepare_hop_diagnostic(
+  "https://example.com/", ssrf_policy(), request = list()
+)
+result$observations$dns$answers[[1]]$address
+fetched <- ssrf_fetch_diagnostic(result$value)
+fetched$observations$attempts[[1]]$times
 }
 }

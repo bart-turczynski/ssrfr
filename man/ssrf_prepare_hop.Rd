@@ -20,7 +20,7 @@ URL whose bytes are not valid text in the encoding it is marked with
 \item{policy}{The policy to decide under, from \code{\link[=ssrf_policy]{ssrf_policy()}}.}
 
 \item{request}{The request plan for a first hop, a list as described
-above; \code{list()} for a plain \code{GET}. Exactly one of \code{request} and \code{from}
+below; \code{list()} for a plain \code{GET}. Exactly one of \code{request} and \code{from}
 is required.}
 
 \item{from}{The binding of the previous hop, for a redirect hop: fetched,

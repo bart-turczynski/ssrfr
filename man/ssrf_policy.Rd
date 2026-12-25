@@ -51,7 +51,9 @@ that points to \code{allow_provider_endpoints}.}
 
 \item{connect_timeout}{Seconds allowed for each connection attempt.}
 
-\item{total_timeout}{Seconds allowed for the whole redirect chain.}
+\item{total_timeout}{Seconds allowed for the whole redirect chain. A name
+lookup is not cut short: the time is checked when it returns. Unpacking a
+body can run a little over it too (see \code{\link[=ssrf_fetch]{ssrf_fetch()}}).}
 
 \item{max_response_size}{Bytes of decoded response body allowed per hop. A
 compressed body may be a little larger than that on the wire.}
@@ -106,8 +108,8 @@ refuses more than it says.
 Allow fields are exceptions to the built-in refusals, not a destination
 allowlist: \code{allow_ranges} reopens addresses the built-in rules refuse,
 \code{allow_hosts} reopens names the built-in metadata hostname list refuses, and
-\code{allow_provider_endpoints} reopens cloud-metadata endpoints, which no range
-reopens. A caller deny rule always wins over a caller allow rule.
+\code{allow_provider_endpoints} reopens provider endpoints, the addresses of a
+cloud's metadata service, which no range reopens. A caller deny rule always wins over a caller allow rule.
 
 Hostname rules match the host's normalized form: IDNA A-label,
 ASCII-lowercased, one trailing root dot removed. A rule matches that name

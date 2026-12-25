@@ -81,7 +81,7 @@ hop_record_fields <- c(
 #'     \item{`address`}{The address a refusal or failure names; `NA` for a
 #'       response or when it names none.}
 #'     \item{`pin_used`}{The address the fetch connected to; `NA` when no
-#'       connection opened.}
+#'       connection to a validated address was confirmed.}
 #'     \item{`attempts`}{Each connection attempt, as the address and how it
 #'       ended; empty when none was made.}
 #'     \item{`status`}{The status the transport observed, an integer; `NA`
@@ -100,8 +100,8 @@ hop_record_fields <- c(
 #'     \item{`accept_encoding`}{The `Accept-Encoding` value [ssrf_fetch()]
 #'       asked libcurl to send for the hop's request, `"gzip"`, kept once its
 #'       connection opened: what `ssrfr` asked for, not proof of what reached
-#'       the wire. `NA` exactly when `pin_used` is: when no connection
-#'       opened, and without a binding.}
+#'       the wire. `NA` exactly when `pin_used` is: when no connection to a
+#'       validated address was confirmed, and without a binding.}
 #'   }
 #'   A pair that does not belong together is an error of class
 #'   `ssrfr_error_invalid_argument`: an outcome that is not a response,

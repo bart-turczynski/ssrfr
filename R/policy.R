@@ -10,8 +10,8 @@
 #' Allow fields are exceptions to the built-in refusals, not a destination
 #' allowlist: `allow_ranges` reopens addresses the built-in rules refuse,
 #' `allow_hosts` reopens names the built-in metadata hostname list refuses, and
-#' `allow_provider_endpoints` reopens cloud-metadata endpoints, which no range
-#' reopens. A caller deny rule always wins over a caller allow rule.
+#' `allow_provider_endpoints` reopens provider endpoints, the addresses of a
+#' cloud's metadata service, which no range reopens. A caller deny rule always wins over a caller allow rule.
 #'
 #' Hostname rules match the host's normalized form: IDNA A-label,
 #' ASCII-lowercased, one trailing root dot removed. A rule matches that name
@@ -46,7 +46,9 @@
 #'   (`user:password@`). `TRUE` or `FALSE`.
 #' @param max_redirects Redirects a chain may follow. `0` refuses any redirect.
 #' @param connect_timeout Seconds allowed for each connection attempt.
-#' @param total_timeout Seconds allowed for the whole redirect chain.
+#' @param total_timeout Seconds allowed for the whole redirect chain. A name
+#'   lookup is not cut short: the time is checked when it returns. Unpacking a
+#'   body can run a little over it too (see [ssrf_fetch()]).
 #' @param max_response_size Bytes of decoded response body allowed per hop. A
 #'   compressed body may be a little larger than that on the wire.
 #' @param max_header_bytes Bytes of response header allowed per hop.

@@ -50,8 +50,8 @@ connected_cause <- function(error) {
 #' from the call that fetched the binding, so it is near 0 unless the hop was
 #' prepared inside that call or waited in [ssrf_fetch_batch()], and `NULL`
 #' before. A recorded status alone does not mean the fetch succeeded: a
-#' `"redirect-limit"` refusal and a body that `ssrfr` gave up on record one
-#' too.
+#' `"redirect-limit"` refusal records one too, and so does a body that was too
+#' large or could not be unpacked, but not a fetch that ran out of time.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be
@@ -1107,6 +1107,13 @@ format.ssrfr_response <- function(x, ...) {
     "<ssrfr_response>",
     paste0("  status: ", x$status),
     paste0("  type: ", if (is.na(type)) "none" else type),
-    paste0("  body: ", length(x$body), " bytes (read it with $body)")
+    paste0(
+      "  body: ",
+      if (isTRUE(x$truncated)) "the first ",
+      length(x$body),
+      " bytes",
+      if (isTRUE(x$truncated)) " of a larger one",
+      " (read it with $body)"
+    )
   )
 }

@@ -38,9 +38,11 @@ both.}
 \item{\code{step}}{The step of a guarded hop that reported \code{code} or
 \code{cause}, from 1 (parse) to 7 (resolution) and 8 (address
 classification), or \code{NA}.}
-\item{\code{detail}}{Operator detail for \code{code} or \code{cause}: the gate and
-precedence tier, the address category, embedding kind or
-provider-endpoint kind behind a code, or which resolution failure.}
+\item{\code{detail}}{Operator detail for \code{code} or \code{cause}: the address
+category, embedding kind or provider-endpoint kind behind a code, or
+which resolution failure. \code{gate} names the check that refused and
+\code{tier} its rank, a lower one winning, as \code{ssrfr}'s design
+specification numbers them.}
 \item{\code{layer}}{\code{"L0"} or \code{"L1"}, the layer inspected.}
 \item{\code{url}}{The URL for display, as \code{rurl} writes it, without
 userinfo. The inspection prints it with its query as

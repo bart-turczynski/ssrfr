@@ -143,9 +143,11 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'     \item{`step`}{The step of a guarded hop that reported `code` or
 #'       `cause`, from 1 (parse) to 7 (resolution) and 8 (address
 #'       classification), or `NA`.}
-#'     \item{`detail`}{Operator detail for `code` or `cause`: the gate and
-#'       precedence tier, the address category, embedding kind or
-#'       provider-endpoint kind behind a code, or which resolution failure.}
+#'     \item{`detail`}{Operator detail for `code` or `cause`: the address
+#'       category, embedding kind or provider-endpoint kind behind a code, or
+#'       which resolution failure. `gate` names the check that refused and
+#'       `tier` its rank, a lower one winning, as `ssrfr`'s design
+#'       specification numbers them.}
 #'     \item{`layer`}{`"L0"` or `"L1"`, the layer inspected.}
 #'     \item{`url`}{The URL for display, as `rurl` writes it, without
 #'       userinfo. The inspection prints it with its query as

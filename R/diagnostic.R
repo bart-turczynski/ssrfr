@@ -1,35 +1,82 @@
 #' Collect private observations for one guarded hop
 #'
-#' These opt-in variants of [ssrf_prepare_hop()] and [ssrf_fetch()] run the
-#' same checks once. Pass only the binding in `value` to fetch or as `from`.
-#' A fetch spends the binding. Either variant can be used alone.
+#' For trusted operators only. These variants of [ssrf_prepare_hop()] and
+#' [ssrf_fetch()] make the same checks and the same request, and also return
+#' what `ssrfr` observed on the way: what the parsers read, the addresses a
+#' name resolved to and why each was admitted or refused, and how each
+#' connection attempt ended. Either can be used alone. To fetch the hop, or to
+#' go on from it with `from`, pass on `result$value`, not the whole result.
 #'
-#' Keep the pair private. Serialization can expose network facts and the
-#' entire ordinary result, including secrets. Use [ssrf_public_reason()] on
-#' a refusal or failure before crossing a trust boundary. No automatic logging.
+#' The observations hold internal addresses, and `value` holds the ordinary
+#' result with everything in it. Printing the result shows neither, but
+#' inspecting or saving it discloses both, so keep it out of logs and public
+#' archives. Of a refusal or failure, pass only [ssrf_public_reason()] to an
+#' untrusted party. `ssrfr` logs nothing itself.
 #'
 #' @inheritParams ssrf_prepare_hop
 #' @param request A first-hop plan as in [ssrf_prepare_hop()]. Use `list()`
 #'   for a plain GET. Supply exactly one of `request` and `from`.
 #' @param binding An unspent binding from a successful preparation.
-#' @return A private pair with the ordinary `value` and `observations`.
-#'   Preparation reports parser checks, literal facts or `dns` with the
-#'   absolute question, elapsed seconds and ordered answer rows. Fetch reports
-#'   `attempts` with validated indices, pin checks, limits, decoded byte
-#'   counts and available curl times in seconds. Pinned name lookup time
-#'   does not measure upstream DNS. Missing groups were never reached,
-#'   `NA` means unavailable. A failed measurement or omission sets
-#'   `complete` to false. At most 64 rows survive, including a decisive
-#'   refusal or final attempt. Original positions and omission counts remain.
-#'   Each address keeps up to eight embeddings. Up to 32 diagnostic tokens
-#'   and 255 bytes per string are retained. Measurement uses elapsed budget.
+#' @return A list of two: `value`, what [ssrf_prepare_hop()] or [ssrf_fetch()]
+#'   returns, and `observations`, a list. A group the hop never reached is
+#'   missing from it, and `NA` is something that could not be read.
+#'
+#'   Always there:
+#'   \describe{
+#'     \item{`complete`}{`FALSE` when a measurement failed or something was
+#'       left out.}
+#'     \item{`omitted`}{How many address or attempt rows were left out. At most
+#'       64 are kept, the one that decided the hop among them.}
+#'   }
+#'   From `ssrf_prepare_hop_diagnostic()`:
+#'   \describe{
+#'     \item{`syntax`, `policy`, `input`, `wire`, `received`}{What `rurl`
+#'       reported: whether the URL is well formed, whether its scheme is one
+#'       `rurl` admits, and its diagnostics for the URL you gave, for the one
+#'       libcurl is handed and for a redirect's `Location`.}
+#'     \item{`tokens_omitted`}{How many of those diagnostics were left out, past
+#'       the first 32.}
+#'     \item{`is_ip`, `agreement`, `hosts`}{Whether the host is an address,
+#'       whether the two parsers read the same host, and what each read.}
+#'     \item{`literal`}{For an address in the URL, one address row.}
+#'     \item{`dns`}{For a name: the `query`, the `seconds` it took, its `result`
+#'       and `answers`, one address row for each answer, in order.}
+#'   }
+#'   An address row has the `address`, the `decision` (`"admitted"` or a reason
+#'   code), the `gate` and `tier` that refused it, as in the `detail` of a
+#'   refusal (see [ssrf_inspect_url()]), and what `raddr` says of it, such as
+#'   its `category` and the addresses it embeds (`embeddings`, at most eight).
+#'
+#'   From `ssrf_fetch_diagnostic()`, `attempts`, one row for each address
+#'   tried, in order:
+#'   \describe{
+#'     \item{`index`, `pin`, `ending`, `step`, `cause`, `check`, `limit`,
+#'       `callback`}{Which address in the binding's `validated` it was, whether
+#'       the connection went to it, and how the attempt ended.}
+#'     \item{`connect_ms`, `total_ms`, `protocols`, `stopped`}{The time limits
+#'       set, how the allowed protocols were set, and whether `ssrfr` stopped
+#'       the transfer.}
+#'     \item{`observed`, `retained`, `measurement`}{The decoded bytes of the
+#'       body that arrived and that were kept, and whether the first is
+#'       `"exact"`, a `"lower-bound"` or `"unavailable"`.}
+#'     \item{`times`}{Seconds from curl. `namelookup` is no measure of DNS:
+#'       curl is given the address.}
+#'   }
 #' @examples
 #' result <- ssrf_prepare_hop_diagnostic(
 #'   "http://127.0.0.1/", ssrf_policy(), request = list()
 #' )
-#' result$observations
-#' if (inherits(result$value, "ssrfr_binding")) {
-#'   fetched <- ssrf_fetch_diagnostic(result$value)
+#' result$value$code
+#' result$observations$literal$category
+#' result$observations$agreement
+#'
+#' \dontrun{
+#' result <- ssrf_prepare_hop_diagnostic(
+#'   "https://example.com/", ssrf_policy(), request = list()
+#' )
+#' result$observations$dns$answers[[1]]$address
+#' fetched <- ssrf_fetch_diagnostic(result$value)
+#' fetched$observations$attempts[[1]]$times
 #' }
 #' @export
 ssrf_prepare_hop_diagnostic <- function(

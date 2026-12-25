@@ -123,11 +123,7 @@ parse_hop_policy <- function(hop, policy, base_scheme) {
   if (!hop$scheme %in% policy$allow_schemes) {
     return(new_finding("scheme", 3L, host = hop$host))
   }
-  if (
-    identical(base_scheme, "https") &&
-      identical(hop$scheme, "http") &&
-      !isTRUE(policy$allow_downgrade)
-  ) {
+  if (parse_hop_downgrade(hop, policy, base_scheme)) {
     return(new_finding("downgrade", 3L, host = hop$host))
   }
 
@@ -141,6 +137,13 @@ parse_hop_policy <- function(hop, policy, base_scheme) {
     return(new_finding("port", 5L, host = hop$host))
   }
   NULL
+}
+
+# Whether the hop goes from https to http without the policy's leave.
+parse_hop_downgrade <- function(hop, policy, base_scheme) {
+  identical(base_scheme, "https") &&
+    identical(hop$scheme, "http") &&
+    !isTRUE(policy$allow_downgrade)
 }
 
 # Parses one absolute URL at the boundary (§4.1, §4.2, §5.0), with no policy.

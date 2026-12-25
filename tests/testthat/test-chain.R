@@ -10,9 +10,10 @@
 # §2.2: the helper is built only on ssrf_prepare_hop(), ssrf_fetch() and
 # ssrf_hop_record(), and takes no argument they do not but `records` and
 # `record_query` (§8 item 35). Every symbol its body reads, bar its own
-# arguments and locals and the field names after `$`, is one of those three
-# or base R, and none is an ssrfr internal (a copy of `followed_statuses`,
-# say, or a base name ssrfr masks).
+# arguments and locals and the field names after `$`, is one of those three,
+# one of its steps in R/chain.R, held to the same rule, or base R, and none is
+# another ssrfr internal (a copy of `followed_statuses`, say, or a base name
+# ssrfr masks).
 test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
   # covr instruments a body with calls to its own counter (covr_counter,
   # helper-transport.R).
@@ -64,18 +65,24 @@ test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
   expect_identical(formals(fn)$request, quote(expr = ))
   expect_identical(environment(fn), asNamespace("ssrfr"))
 
-  reads <- read_symbols(body(fn))
-  free <- setdiff(
-    reads[nzchar(reads)],
-    c(names(formals(fn)), assigned(body(fn)))
-  )
+  ns <- asNamespace("ssrfr")
+  steps <- c("fetch_chain_misuse", "fetch_chain_query", "fetch_chain_followed")
+  # Each function's own arguments and locals are taken out of its own reads.
+  free <- unlist(lapply(c("ssrf_fetch_chain", steps), function(name) {
+    f <- get(name, envir = ns)
+    expect_identical(environment(f), ns)
+    reads <- read_symbols(body(f))
+    setdiff(reads[nzchar(reads)], c(names(formals(f)), assigned(body(f))))
+  }))
+  expect_contains(free, steps)
+  free <- setdiff(free, steps)
   exports <- getNamespaceExports("ssrfr")
   expect_setequal(
     intersect(free, exports),
     c("ssrf_prepare_hop", "ssrf_fetch", "ssrf_hop_record")
   )
   rest <- setdiff(free, exports)
-  internals <- setdiff(ls(asNamespace("ssrfr"), all.names = TRUE), exports)
+  internals <- setdiff(ls(ns, all.names = TRUE), exports)
   expect_identical(intersect(rest, internals), character())
   on_base <- vapply(
     rest,

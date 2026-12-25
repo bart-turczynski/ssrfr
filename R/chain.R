@@ -2,11 +2,11 @@
 # follows a redirect chain for a caller without a loop of its own. It is
 # built only on the public ssrf_prepare_hop(), ssrf_fetch() and, under
 # `records = TRUE`, ssrf_hop_record() (R/record.R), calling them exactly as a
-# caller's loop would, and adds no capability they lack (§1.3). Its body
-# reads nothing but those three and base R, not even `followed_statuses` or
-# abort_ssrfr(); test-chain.R walks it to hold that line. So its own
-# argument checks build their misuse condition with base R, in the shape
-# R/conditions.R gives every other.
+# caller's loop would, and adds no capability they lack (§1.3). Its body, and
+# its steps at the end of this file, read nothing but those three, one another
+# and base R, not even `followed_statuses` or abort_ssrfr(); test-chain.R walks
+# them to hold that line. So its own argument checks build their misuse
+# condition with base R, in the shape R/conditions.R gives every other.
 
 #' Follow a redirect chain through the guard
 #'
@@ -124,28 +124,10 @@ ssrf_fetch_chain <- function(
   records = FALSE,
   record_query = c("omit", "include_sensitive")
 ) {
-  misuse <- function(message) {
-    stop(errorCondition(
-      message,
-      kind = "invalid_argument",
-      class = c("ssrfr_error_invalid_argument", "ssrfr_error"),
-      call = call("ssrf_fetch_chain")
-    ))
-  }
   if (!isTRUE(records) && !isFALSE(records)) {
-    misuse("`records` must be TRUE or FALSE.")
+    fetch_chain_misuse("`records` must be TRUE or FALSE.")
   }
-  choices <- c("omit", "include_sensitive")
-  if (identical(record_query, choices)) {
-    record_query <- choices[[1L]]
-  }
-  if (
-    !is.character(record_query) ||
-      length(record_query) != 1L ||
-      !record_query %in% choices
-  ) {
-    misuse("`record_query` must be \"omit\" or \"include_sensitive\".")
-  }
+  record_query <- fetch_chain_query(record_query)
   chain <- list()
   result <- ssrf_prepare_hop(url, policy, request = request)
   repeat {
@@ -169,12 +151,7 @@ ssrf_fetch_chain <- function(
         record_query
       )
     }
-    # §2.3: a followed redirect is a 301, 302, 303, 307 or 308 response with
-    # exactly one Location field; anything else ends the chain.
-    followed <- inherits(result, "ssrfr_response") &&
-      result$status %in% c(301L, 302L, 303L, 307L, 308L) &&
-      identical(binding$state$location_count, 1L)
-    if (!followed) {
+    if (!fetch_chain_followed(binding, result)) {
       break
     }
     # §2.6: the Location as the binding recorded it, byte for byte.
@@ -184,4 +161,40 @@ ssrf_fetch_chain <- function(
     return(result)
   }
   structure(list(result = result, chain = chain), class = "ssrfr_chain_result")
+}
+
+# ssrf_fetch_chain()'s misuse condition.
+fetch_chain_misuse <- function(message) {
+  stop(errorCondition(
+    message,
+    kind = "invalid_argument",
+    class = c("ssrfr_error_invalid_argument", "ssrfr_error"),
+    call = call("ssrf_fetch_chain")
+  ))
+}
+
+# `record_query` checked, and its default resolved to the first choice.
+fetch_chain_query <- function(record_query) {
+  choices <- c("omit", "include_sensitive")
+  if (identical(record_query, choices)) {
+    record_query <- choices[[1L]]
+  }
+  if (
+    !is.character(record_query) ||
+      length(record_query) != 1L ||
+      !record_query %in% choices
+  ) {
+    fetch_chain_misuse(
+      "`record_query` must be \"omit\" or \"include_sensitive\"."
+    )
+  }
+  record_query
+}
+
+# §2.3: a followed redirect is a 301, 302, 303, 307 or 308 response with
+# exactly one Location field; anything else ends the chain.
+fetch_chain_followed <- function(binding, result) {
+  inherits(result, "ssrfr_response") &&
+    result$status %in% c(301L, 302L, 303L, 307L, 308L) &&
+    identical(binding$state$location_count, 1L)
 }

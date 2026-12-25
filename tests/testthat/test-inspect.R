@@ -621,6 +621,102 @@ test_that("a redirect reference resolves against the previous hop", {
   )
 })
 
+# §12 step 6 (ssrfr#25): a reference that starts with two slashes is no URL on
+# its own, so its spelling is read with the base's scheme in front. The answer
+# is the same whether or not rurl reports on a bare `//host`.
+test_that("a scheme-relative reference keeps the numeric-literal check", {
+  numeric <- c(
+    "//0x7f.1/",
+    "//134744072/",
+    "//0x08.8.8.8/",
+    "//8.8.8/",
+    "//134744072:443/",
+    "\\\\134744072/",
+    "/\\134744072/",
+    "\\/134744072/",
+    "///134744072/",
+    "//134744072\\x",
+    "https://134744072/",
+    " //134744072/",
+    "\t//134744072/",
+    "\u0001//134744072/",
+    "/\t/134744072/",
+    "/\r\n\\134744072/"
+  )
+  other <- c(
+    "//8.8.8.8/" = NA,
+    "//example.com/" = NA,
+    "///example.com/x" = NA,
+    "//example.com//134744072/" = NA,
+    "//example.com/\u00e9" = NA,
+    "/a//134744072/" = NA,
+    "/ /134744072/" = NA,
+    "/134744072" = NA,
+    "//127.0.0.1/" = "loopback",
+    "//u:p@134744072/" = "userinfo"
+  )
+  expected <- c(
+    stats::setNames(rep("numeric-literal", length(numeric)), numeric),
+    other
+  )
+  read <- dep_rurl_diagnostics
+  # rurl as installed, then rurl 4.0.0's answer for a bare reference: none.
+  readings <- list(
+    installed = read,
+    silent = function(url) {
+      if (grepl("^[[:cntrl:][:space:]]*[/\\\\]", url)) {
+        character()
+      } else {
+        read(url)
+      }
+    }
+  )
+  for (reading in names(readings)) {
+    local_mocked_bindings(dep_rurl_diagnostics = readings[[reading]])
+    for (base in c("https://example.com/a/b", "http://example.com/a/b")) {
+      for (ref in names(expected)) {
+        if (startsWith(base, "https") || !startsWith(ref, "https")) {
+          expect_identical(
+            ssrf_inspect_url(ref, base = base)$code,
+            expected[[ref]],
+            label = paste(reading, base, encodeString(ref))
+          )
+        }
+      }
+    }
+  }
+  # Without a base the reference still has no scheme and refuses.
+  expect_identical(ssrf_inspect_url("//134744072/")$code, "parse")
+})
+
+# The scheme is put in front as bytes, so a reference in any encoding, one that
+# is not valid text included, is answered as its absolute form is.
+test_that("a scheme-relative reference is read in its own encoding", {
+  marked <- function(x, encoding) {
+    Encoding(x) <- encoding
+    x
+  }
+  tails <- list(
+    unmarked = "/\xff",
+    latin1 = marked("/\xe9", "latin1"),
+    utf8 = "/\u00e9"
+  )
+  code <- function(ref) {
+    ssrf_inspect_url(ref, base = "https://example.com/a/b")$code
+  }
+  for (name in names(tails)) {
+    for (host in c("//134744072", "//example.com")) {
+      bytes <- c(charToRaw(host), charToRaw(tails[[name]]))
+      ref <- marked(rawToChar(bytes), Encoding(tails[[name]]))
+      absolute <- marked(
+        rawToChar(c(charToRaw("https:"), bytes)),
+        Encoding(tails[[name]])
+      )
+      expect_identical(code(ref), code(absolute), label = paste(name, host))
+    }
+  }
+})
+
 test_that("the URL length limit counts octets before any parse", {
   policy <- ssrf_policy(max_url_length = 20)
   expect_identical(

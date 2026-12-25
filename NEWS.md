@@ -10,6 +10,7 @@
 * `ssrf_fetch_chain(records = TRUE)` also returns a query-omitted record of every hop, and the new `ssrf_hop_record()` builds the same record in a caller's own loop (SSRF-lejbcwtz).
 * A hop record's new `accept_encoding` field holds the `Accept-Encoding` value `ssrfr` asked libcurl to send for that hop (SSRF-odvnbocc).
 * Printed bindings, refusals, failures and inspections now show the query of a URL as `?<query withheld>` and drop its fragment, as hop records already did (SSRF-cihouhkl).
+* A redirect to a numeric host written `\\134744072`, `/\134744072` or `///134744072` is now refused as `"numeric-literal"`, as `//134744072` was (#25).
 * A 3xx with two different `Location` fields now fails with `detail$check` `"location"` and its status on libcurl >= 8.17 too, not `"transport"` (SSRF-xhobpkza).
 
 # ssrfr 1.0.0

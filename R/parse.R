@@ -373,7 +373,7 @@ hosts_agree_values <- function(ours, theirs) {
 # name. Returns a list: `finding` or NULL, and `received`, rurl's diagnostics
 # of the string the hop received, NULL when they could not be read.
 host_policy <- function(hop, policy) {
-  received <- read_diagnostics(hop$received)
+  received <- read_received_diagnostics(hop$received, hop$scheme)
   finding <- if (is.null(received)) {
     new_finding("parse", 6L, host = hop$host, check = "diagnostics")
   } else if (any(received %in% numeric_literal_shapes)) {
@@ -382,4 +382,30 @@ host_policy <- function(hop, policy) {
     hostname_gates(hop$name, policy)
   }
   list(finding = finding, received = received)
+}
+
+# read_diagnostics() of the string the hop received, or NULL. A reference that
+# starts with two slashes names its own host and takes the base's scheme, so
+# it is read with that scheme, `scheme`, written in front. On its own it is no
+# URL under WHATWG: rurl 4.0.0 reports nothing about its host, and rurl 3.1.0
+# reports on `//host` but not on `\\host`, `/\host` or `///host` (ssrfr#25).
+# Only such a reference is changed, and a hop with no base never gets here with
+# one, since step 2 refuses it. `scheme` is the hop's, which is the base's
+# here. The two slashes are found as WHATWG reads them: past leading controls
+# and spaces, `\` as `/`, tabs and newlines between them ignored.
+# The scheme goes in after those controls and spaces, as bytes, so the rest of
+# the string reaches rurl as it was received, in any encoding.
+read_received_diagnostics <- function(received, scheme) {
+  slashes <- "^[\\x01-\\x20]*(?=[/\\\\][\\t\\n\\r]*[/\\\\])"
+  found <- regexpr(slashes, received, perl = TRUE, useBytes = TRUE)
+  if (found == 1L) {
+    bytes <- charToRaw(received)
+    before <- seq_along(bytes) <= attr(found, "match.length")
+    encoding <- Encoding(received)
+    received <- rawToChar(
+      c(bytes[before], charToRaw(paste0(scheme, ":")), bytes[!before])
+    )
+    Encoding(received) <- encoding
+  }
+  read_diagnostics(received)
 }

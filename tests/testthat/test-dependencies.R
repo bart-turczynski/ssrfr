@@ -202,6 +202,107 @@ test_that("raddr failing on a caller range refuses with the facts it read", {
   }
 })
 
+# Gate 2 (§5) asks raddr about the whole provider-endpoint list in one call,
+# so the count holds for an address that is none of them, the common case.
+test_that("the provider-endpoint check is one raddr call per address", {
+  within <- dep_raddr_within_any
+  seen <- new.env(parent = emptyenv())
+  local_mocked_bindings(dep_raddr_within_any = function(x, blocks) {
+    seen$blocks <- c(seen$blocks, list(blocks))
+    within(x, blocks)
+  })
+  table <- ssrf_vocabulary("provider_endpoints")$address
+  v6 <- grepl(":", table, fixed = TRUE)
+  addresses <- list(
+    "93.184.216.34" = sprintf("%s/32", table[!v6]),
+    "2606:4700:4700::1111" = sprintf("%s/128", table[v6])
+  )
+  for (address in names(addresses)) {
+    seen$blocks <- list()
+    expect_null(address_gates(address, ssrf_policy())$finding)
+    expect_identical(seen$blocks, addresses[address], ignore_attr = "names")
+  }
+  # An embedded destination is a second address, so a second call.
+  seen$blocks <- list()
+  expect_null(address_gates("64:ff9b::5db8:d822", ssrf_policy())$finding)
+  expect_identical(
+    seen$blocks,
+    rev(addresses),
+    ignore_attr = "names"
+  )
+  # Each row is still found as itself.
+  for (i in seq_along(table)) {
+    addr <- read_address(table[[i]])
+    found <- provider_endpoint_of(addr, if (v6[[i]]) "v6" else "v4")
+    expect_identical(found, table[[i]])
+  }
+})
+
+# INV-11, §8 item 32: a failure on any row refuses, whether raddr fails on the
+# one call, or on a row once that call has said yes, even after a row matched.
+test_that("a raddr failure on any provider-endpoint row refuses", {
+  within <- dep_raddr_within_any
+  refuses <- function(address, answer, label) {
+    local_mocked_bindings(dep_raddr_within_any = answer)
+    finding <- address_gates(address, ssrf_policy())$finding
+    expect_identical(finding$code, "malformed-address", label = label)
+  }
+  list_of <- function(blocks) length(blocks) > 1L
+  bad <- list(
+    stop = function() stop("raddr"),
+    null = function() NULL,
+    na = function() NA,
+    two = function() c(TRUE, FALSE),
+    text = function() "TRUE"
+  )
+  for (how in names(bad)) {
+    # The one call, for the address itself and, in the last two, for the IPv4
+    # address it embeds: there the IPv6 list, asked first, answers.
+    failing <- c(
+      "93.184.216.34" = "/32",
+      "169.254.169.254" = "/32",
+      "fd00:ec2::254" = "/128",
+      "::ffff:169.254.169.254" = "/32",
+      "64:ff9b::5db8:d822" = "/32"
+    )
+    for (address in names(failing)) {
+      refuses(
+        address,
+        function(x, blocks) {
+          fails <- list_of(blocks) && all(endsWith(blocks, failing[[address]]))
+          if (fails) bad[[how]]() else within(x, blocks)
+        },
+        paste(how, address)
+      )
+    }
+    # One row of the second reading: the row that matches, and a later one.
+    for (row in c("169.254.169.254/32", "168.63.129.16/32")) {
+      refuses(
+        "169.254.169.254",
+        function(x, blocks) {
+          if (identical(blocks, row)) bad[[how]]() else within(x, blocks)
+        },
+        paste(how, row)
+      )
+    }
+  }
+  # The list holds the address, yet no row does.
+  refuses("93.184.216.34", function(x, blocks) list_of(blocks), "no row")
+  # A policy that needs the check is an error (§5.3).
+  local_mocked_bindings(dep_raddr_within_any = function(x, blocks) {
+    if (list_of(blocks)) stop("raddr") else within(x, blocks)
+  })
+  expect_error(
+    ssrf_policy(allow_ranges = "10.0.0.5/32"),
+    "could not be checked against the provider-endpoint list",
+    class = "ssrfr_error_invalid_policy"
+  )
+  expect_error(
+    ssrf_policy(allow_provider_endpoints = "169.254.169.254"),
+    class = "ssrfr_error_invalid_policy"
+  )
+})
+
 # §6.5: a provider endpoint is the most specific fact, so it names the
 # refusal even where an unknown reachability refuses first (gate 1b).
 test_that("a provider endpoint outranks unknown reachability at gate 1b", {

@@ -1811,3 +1811,29 @@ test_that("a binding prints field names and sizes, never values", {
   expect_match(second, "^  body: none$", all = FALSE)
   expect_false(any(grepl("token-value|trace-value|payload-bytes", second)))
 })
+
+# §12 step 6 (ssrfr#25): the guard, as the inspection of the same reference in
+# test-inspect.R, reads a `//host` Location with the previous hop's scheme.
+test_that("a scheme-relative Location keeps the numeric-literal check", {
+  mock_answers("8.8.8.8")
+  for (to in c("//134744072/", "/\\134744072/", "//8.8.8.8/")) {
+    local_fake_transfer(transfer_script(
+      headers = charToRaw(paste0(
+        "HTTP/1.1 302 F\r\nLocation: ",
+        to,
+        "\r\n\r\n"
+      )),
+      status = 302L
+    ))
+    b <- ssrf_prepare_hop("https://a.example/", ssrf_policy(), list())
+    expect_identical(ssrf_fetch(b)$status, 302L)
+    r <- ssrf_prepare_hop(b$state$location, ssrf_policy(), from = b)
+    if (identical(to, "//8.8.8.8/")) {
+      expect_identical(r$validated, "8.8.8.8")
+    } else {
+      expect_s3_class(r, "ssrfr_refusal")
+      expect_identical(r$code, "numeric-literal")
+      expect_identical(r$detail$step, 6L)
+    }
+  }
+})

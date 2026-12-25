@@ -102,10 +102,18 @@ resolve_hop_failed <- function(out, hop, check) {
 }
 
 # Step 8: gates 1-3 on every answer in `out`, each with its embeddings. An
-# answer raddr fails on refuses as `malformed-address` inside address_gates().
+# answer raddr fails on refuses as `malformed-address`: inside address_gates(),
+# or here when the call that asked whether it is an address failed. That
+# answer is not read a second time, so a reading that then succeeds cannot
+# admit it (INV-11).
 resolve_hop_classify <- function(out, hop, policy) {
-  out$addresses <- lapply(out$answers, function(text) {
-    gates <- address_gates(text, policy)
+  out$addresses <- lapply(seq_along(out$answers), function(i) {
+    text <- out$answers[[i]]
+    gates <- if (is.null(out$readable[[i]])) {
+      address_gates_malformed(text)
+    } else {
+      address_gates(text, policy)
+    }
     list(
       address = text,
       finding = gates$finding,
@@ -113,6 +121,7 @@ resolve_hop_classify <- function(out, hop, policy) {
       admission = gates$admission
     )
   })
+  names(out$addresses) <- names(out$answers)
   for (i in seq_along(out$addresses)) {
     finding <- out$addresses[[i]]$finding
     if (!is.null(finding)) {

@@ -270,7 +270,7 @@ test_that("L1 returns per-address evidence and no roll-up boolean", {
   expect_identical(res$code, NA_character_)
   expect_identical(res$cause, NA_character_)
   flags <- vapply(res, function(x) is.logical(x) && length(x) == 1L, TRUE)
-  expect_identical(names(res)[flags], "userinfo")
+  expect_identical(names(res)[flags], c("userinfo", "host_depends_on_parser"))
   expect_length(res$addresses, 2L)
   for (a in res$addresses) {
     expect_named(a, c("address", "code", "detail", "facts"))

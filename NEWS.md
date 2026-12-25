@@ -12,6 +12,7 @@
 * A header value that is not valid text raises `ssrfr_error_invalid_request`; one marked `"bytes"` is sent as it is (#45).
 * A time limit set with `setTimeLimit()` now ends any call that inspects, prepares or fetches a URL with R's error, not with a refusal or a failure (#39).
 * A fetched binding's `state$started` says when the fetch started, in seconds from the call that fetched it, so that a caller can space the requests of a batch (#43).
+* `ssrf_inspect_url()` reports in `host_depends_on_parser` whether another program can read another host in the URL, as in `http://good.example\@evil.example/`; it is `NA`, not known, with `rurl` 3.1 (#37).
 * The introduction and `?ssrf_prepare_hop` say how a long crawl can limit the memory that `rurl` takes to remember the URLs it parsed (#32).
 * `ssrf_fetch_private()` can retain bounded response headers and accepted failure prefixes for sensitive extraction (SSRF-wfrlbgaj).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).

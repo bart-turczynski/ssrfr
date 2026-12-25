@@ -440,12 +440,17 @@ host_policy <- function(hop, policy) {
 # slashes are found as WHATWG reads them: past leading controls and spaces, `\`
 # as `/`, tabs and newlines between them ignored.
 # The scheme goes in after those controls and spaces, as bytes, so the rest of
-# the string reaches rurl as it was received, in any encoding.
+# the string reaches rurl as it was received, in any encoding. A hop refused
+# before its scheme was read, which only an inspection asks about, has none to
+# put there, and so no answer.
 read_received_diagnostics <- function(hop) {
   received <- hop$received
   slashes <- "^[\\x01-\\x20]*(?=[/\\\\][\\t\\n\\r]*[/\\\\])"
   found <- regexpr(slashes, received, perl = TRUE, useBytes = TRUE)
   if (found == 1L) {
+    if (is.null(hop$scheme)) {
+      return(NULL)
+    }
     bytes <- charToRaw(received)
     before <- seq_along(bytes) <= attr(found, "match.length")
     encoding <- Encoding(received)

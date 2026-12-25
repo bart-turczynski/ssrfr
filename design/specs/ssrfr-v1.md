@@ -916,6 +916,13 @@ libcurl parsing the string again: the host libcurl dials is libcurl's parse of
 that string, so agreement is structural only if the pin key and the address layer
 both use that parse.
 
+The agreement is about the string libcurl is handed, not the one the caller
+gave: in `http://good.example\@evil.example/` WHATWG reads `good.example`, and
+libcurl, given that text, would read `evil.example`. `ssrfr` checks and dials
+`good.example`. An inspection reports the fact in `host_depends_on_parser`, when
+the installed `rurl` can tell, and nothing refuses for it. *Added 2026-12-25*
+(#37).
+
 ### 4.3 The obligation that travels with a dependency
 
 A dependency's correctness is **asserted by the corpus, never assumed** (§7):
@@ -2700,6 +2707,9 @@ From 2026-09-30 they are also logged here:
   goes back, though a wait can still outlast a setback.
   The hop record (§6.8) is unchanged. No reason code, cause, check or misuse
   class changes.
+- **2026-12-25** (#37). §4.2: an inspection reports whether another program can
+  read another host in the URL, a new field `host_depends_on_parser`. No verdict,
+  reason code, cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

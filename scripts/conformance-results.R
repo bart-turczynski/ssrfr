@@ -7,8 +7,10 @@
 #
 # The corpus is tests/testthat/test-corpus.R with its helpers, run exactly as
 # testthat::test_local(filter = "corpus") runs it, so every verdict comes from
-# the test file and none is re-derived here. NOT_CRAN is set because this is
-# the run that declares conformance, where nothing may skip (§7.2).
+# the test file and none is re-derived here. Only the pending verdict rows are
+# asked again, with the test's own helper, for the code they have today: the
+# test accepts two. NOT_CRAN is set because this is the run that declares
+# conformance, where nothing may skip (§7.2).
 #
 # The file is written whatever the outcome, and the script exits 1 when any
 # test fails, errors, skips or makes no assertion (§7.2), when a corpus file
@@ -237,9 +239,15 @@ vector_lines <- function(file) {
     sum(class == "pending"),
     sum(class == "superseded")
   )
-  # An active row passes when it meets its expectation; a pending row holds
-  # when it still does not (test-corpus.R).
-  held <- c(active = "pass", pending = "still pending")
+  # An active row passes when it meets its expectation. A pending parse row
+  # holds while it still differs from it. A pending verdict row holds when it
+  # has the code the installed dependencies allow: the expected one with the
+  # upstream fix, today's refusal without it (test-corpus.R).
+  verdicts <- file == "verdict-vectors.tsv"
+  held <- c(
+    active = "pass",
+    pending = if (verdicts) "as the dependencies allow" else "still pending"
+  )
   for (st in names(held)) {
     ids <- rows$id[class == st]
     bad <- intersect(ids, failed_ids)
@@ -260,7 +268,30 @@ vector_lines <- function(file) {
       )
     )
   }
-  lines
+  if (verdicts) c(lines, pending_lines(rows[class == "pending", ])) else lines
+}
+
+# One line for each pending verdict row: the code it has with the installed
+# dependencies, beside the one it is to have.
+pending_lines <- function(rows) {
+  helpers <- pkgload::load_all(".", quiet = TRUE)$env
+  vapply(
+    seq_len(nrow(rows)),
+    function(i) {
+      code <- helpers$inspect_row(rows[i, ])
+      sprintf(
+        "    %s: %s, %s",
+        rows$id[i],
+        code,
+        if (identical(code, rows$code[i])) {
+          "as expected"
+        } else {
+          paste("not yet the expected", rows$code[i])
+        }
+      )
+    },
+    character(1)
+  )
 }
 
 requirement_lines <- function() {

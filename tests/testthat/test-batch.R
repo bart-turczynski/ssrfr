@@ -170,6 +170,16 @@ test_that("a call that is wrong in any way fetches and spends nothing", {
     "`hops[[4]]` is a binding the list already holds",
     fixed = TRUE
   )
+  # So is a copy that shares the state of the original.
+  copy <- structure(
+    list2env(as.list.environment(hops$b), parent = emptyenv()),
+    class = "ssrfr_binding"
+  )
+  expect_match(
+    refused(list(hops$a, hops$b, copy), 2, invalid),
+    "`hops[[3]]` is a binding the list already holds",
+    fixed = TRUE
+  )
   caps <- list(
     0,
     -1,
@@ -612,6 +622,32 @@ test_that("no hop connects to an address another hop validated", {
   expect_identical(results$c$detail$check, "other-address")
   expect_identical(results$a$cause, "connect-failed")
   expect_identical(results$b$cause, "connect-failed")
+})
+
+# The server chooses how many deliveries a body takes. Kept in one list, they
+# took R longer the more there were, and the hops beside timed out meanwhile.
+test_that("a body in very many deliveries is kept in few pieces", {
+  body <- new_body()
+  bytes <- as.raw(seq_len(3000L) %% 256L)
+  most <- 0L
+  for (byte in seq_along(bytes)) {
+    body_keep(body, bytes[[byte]])
+    most <- max(most, length(body$recent), length(body$chunks))
+    # Whole after every delivery, on both sides of a merge.
+    if (byte %% 256L %in% c(0L, 1L, 255L)) {
+      expect_identical(do.call(c, body_chunks(body)), bytes[seq_len(byte)])
+    }
+  }
+  expect_lt(most, 256L)
+  expect_identical(body$bytes, 3000)
+  body_keep_cut(body, bytes, 3002)
+  expect_identical(do.call(c, body_chunks(body)), c(bytes, bytes[1:2]))
+  # As one response, too.
+  hops <- batch_hops(c("a", "b"))
+  local_fake_transfer(ok_script(body = as.list(bytes)))
+  for (result in ssrf_fetch_batch(hops, 2)) {
+    expect_identical(result$body, bytes)
+  }
 })
 
 # §2.7: an interrupt closes every open connection, returns no outcomes and

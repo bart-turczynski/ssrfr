@@ -49,8 +49,10 @@
 #' `detail$check` `"absent"`, the same outcome as a connection that could not
 #' be confirmed: `ssrfr` fails closed, and a shortage of files reads as a
 #' failed security check. [ssrf_fetch()] does the same. If several hops of a
-#' batch end that way, lower `max_active` or raise the limit. That `max_active`
-#' accepts 100 is no promise that the process has the files for it.
+#' batch end that way, raise the process's limit. A lower `max_active` helps
+#' only while the hops being fetched are what holds the files. That
+#' `max_active` accepts 100 is no promise that the process has the files for
+#' it.
 #'
 #' @param hops A list. Each element is a binding from [ssrf_prepare_hop()]
 #'   that has not been fetched, or a refusal or failure that
@@ -176,9 +178,10 @@ check_batch <- function(hops, bound, valid_cap) {
       " is not a binding, refusal or failure from ssrf_prepare_hop()."
     ))
   }
-  # duplicated() compares environments by identity.
+  # duplicated() compares environments by identity. Two bindings that share a
+  # store are one: whichever is fetched first spends both.
   twice <- bound
-  twice[bound] <- duplicated(hops[bound])
+  twice[bound] <- duplicated(lapply(hops[bound], binding_store))
   if (any(twice)) {
     batch_misuse(paste0(
       batch_position(twice),

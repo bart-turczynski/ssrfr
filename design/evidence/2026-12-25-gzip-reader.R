@@ -74,31 +74,48 @@ low <- packed
 low[length(low) - 3:0] <- as.raw(c(1L, 0L, 0L, 0L))
 alone("memDecompress(), 1,000 bytes that say they are 1", c(as_code(low), unzip))
 
-# Reads `wire` as attempt_address_unpack() does, without a limit on the bytes,
-# and prints what the reader said.
+# Reads `wire` as attempt_address_unpack() does, without a limit on the bytes:
+# the CPU seconds of each step of both readings, the decoded `bytes`, of which
+# there are `size`, and the `verdict`.
 read_all <- function(wire) {
-  unpacker <- new_unpacker(wire, Inf)
+  out <- list(first = numeric(), second = numeric(), size = 0, bytes = raw())
+  unpacker <- new_unpacker(wire)
   if (is.null(unpacker)) {
-    return("not gzip")
+    out$verdict <- "not gzip"
+    return(out)
   }
   on.exit(close_unpacker(unpacker))
-  repeat {
-    step <- unpacker_read(unpacker, unpack_step_size)
-    if (step$damaged || step$ended) {
-      break
+  timed <- function(expr) system.time(expr, gcFirst = FALSE)[[1L]]
+  chunks <- list()
+  marked <- ended <- FALSE
+  while (!marked && !ended) {
+    out$first <- c(
+      out$first,
+      timed(step <- unpacker_read(unpacker, unpack_step_size))
+    )
+    chunks[[length(chunks) + 1L]] <- step$bytes
+    marked <- step$right
+    ended <- step$ended
+  }
+  out$bytes <- do.call(c, chunks)
+  out$size <- unpacker$bytes
+  if (marked) {
+    out$verdict <- "refused: it holds the mark, right before other bytes"
+  } else if (unpacker$bytes != unpacker$size) {
+    out$verdict <- "refused: it states another size"
+  } else {
+    unpacker$goal <- unpacker$bytes
+    whole <- NA
+    while (is.na(whole)) {
+      out$second <- c(out$second, timed(whole <- unpacker_confirm(unpacker)))
+    }
+    out$verdict <- if (whole) {
+      "whole"
+    } else {
+      "refused: R did not name the mark and the sum it states"
     }
   }
-  sprintf(
-    "%6d bytes, %s",
-    as.integer(unpacker$bytes),
-    if (step$whole) {
-      "whole"
-    } else if (step$damaged) {
-      "damaged"
-    } else {
-      "the data does not end where it should"
-    }
-  )
+  out
 }
 
 cat("\n2. What gzcon() prints about a body, and what R/unpack.R makes of it\n")
@@ -112,6 +129,7 @@ prints <- function(wire) {
   if (length(said)) said else "nothing"
 }
 set.seed(36)
+mark <- gzip_mark(raw(4))
 plain <- as.raw(sample(0:255, 100000, replace = TRUE))
 packed <- gzip_bytes(plain)
 last <- length(packed)
@@ -132,6 +150,11 @@ cases <- list(
     as.raw(c(0xff, 0xfe, 0xfe, 0xfe)),
     packed[last - 7:0]
   ),
+  `the mark before the sum` = c(
+    packed[seq_len(last - 8L)],
+    mark,
+    packed[last - 7:0]
+  ),
   `9 bytes after it` = c(packed, as.raw(1:9)),
   `the same member again` = c(packed, packed),
   `another member` = c(packed, gzip_bytes(raw(10))),
@@ -148,7 +171,13 @@ cases <- list(
 )
 for (case in names(cases)) {
   wire <- cases[[case]]
-  cat(sprintf("  %-28s %s\n", case, read_all(wire)))
+  read <- read_all(wire)
+  cat(sprintf(
+    "  %-28s %6d bytes, %s\n",
+    case,
+    as.integer(read$size),
+    read$verdict
+  ))
   cat(sprintf("  %-28s   as it is, R prints %s\n", "", prints(wire)))
 }
 cat("  What R prints for a body with the mark in place of its CRC, by LANGUAGE:\n")
@@ -156,7 +185,7 @@ file <- tempfile(fileext = ".R")
 small <- gzip_bytes(charToRaw("hello world"))
 writeLines(
   c(
-    as_code(c(utils::head(small, -8L), gzip_marks[[1L]])),
+    as_code(c(utils::head(small, -8L), mark)),
     "invisible(readBin(gzcon(rawConnection(x)), 'raw', 100))"
   ),
   file
@@ -173,6 +202,58 @@ for (language in c("en", "de", "fr", "ja", "ru", "zh_CN")) {
 }
 unlink(file)
 
+cat("  The CRC R names when only some of the mark's bytes are left to read:\n")
+data <- utils::head(small, -8L)
+for (left in 4:0) {
+  said <- prints(c(data, mark[seq_len(left)]))
+  cat(sprintf("    %d of 4: %s\n", left, said))
+}
+
+cat("  A reader called again after it found a wrong CRC at the end of a step:\n")
+# 11 bytes, a wrong sum of 4, what is in `after`, and then a member of 4 bytes.
+again <- function(what, after) {
+  con <- gzcon(rawConnection(c(
+    data,
+    as.raw(1:4),
+    after,
+    gzip_bytes(charToRaw("more"))
+  )))
+  on.exit(close(con))
+  for (i in 1:2) {
+    said <- utils::capture.output(type = "message", {
+      bytes <- suppressWarnings(readBin(con, "raw", 11L))
+    })
+    cat(sprintf(
+      "    %-26s call %d: %2d bytes, \"%s\", R prints %s\n",
+      if (i == 1L) what else "",
+      i,
+      length(bytes),
+      rawToChar(bytes),
+      if (length(said)) said else "nothing"
+    ))
+  }
+}
+again("then the right one", utils::tail(small, 8L))
+again("then another wrong one", raw(8))
+
+cat("  What a finalizer that runs during a step can reach:\n")
+heard <- character()
+invisible(reg.finalizer(new.env(), function(x) {
+  message("its message")
+  warning("its warning")
+}))
+before <- options(warn = -1)
+printed <- utils::capture.output(type = "message", {
+  withCallingHandlers(
+    invisible(gc()),
+    warning = function(cnd) heard <<- c(heard, conditionMessage(cnd))
+  )
+})
+options(before)
+cat("    the message stream:", if (length(printed)) printed else "nothing", "\n")
+cat("    a handler around the step:", if (length(heard)) heard else "nothing")
+cat("\n")
+
 cat("  Every flip of one bit, in 200 random bodies of up to 40 bytes:\n")
 count <- c(refused = 0, right = 0, WRONG = 0)
 for (i in 1:200) {
@@ -182,12 +263,10 @@ for (i in 1:200) {
     for (bit in 0:7) {
       bad <- wire
       bad[[at]] <- xor(bad[[at]], as.raw(bitwShiftL(1L, bit)))
-      unpacker <- new_unpacker(bad, Inf)
-      step <- unpacker_read(unpacker, unpack_step_size)
-      close_unpacker(unpacker)
-      what <- if (!step$whole) {
+      read <- read_all(bad)
+      what <- if (read$verdict != "whole") {
         "refused"
-      } else if (identical(step$bytes, sent)) {
+      } else if (identical(read$bytes, sent)) {
         "right"
       } else {
         "WRONG"
@@ -227,46 +306,60 @@ wires$random <- gzip_bytes(as.raw(sample(0:255, size, replace = TRUE)))
 wires$text <- gzip_bytes(rep_len(charToRaw("User-agent: *\nDisallow: /p\n"), size))
 wires$zeros <- gzip_bytes(raw(size))
 for (name in names(wires)) {
-  wire <- wires[[name]]
-  unpacker <- new_unpacker(wire, Inf)
-  took <- numeric()
-  repeat {
-    took <- c(
-      took,
-      system.time(
-        step <- unpacker_read(unpacker, unpack_step_size),
-        gcFirst = FALSE
-      )[[1L]]
-    )
-    if (step$damaged || step$ended) {
-      break
-    }
-  }
+  read <- read_all(wires[[name]])
   cat(sprintf(
-    "  %-8s %8d on the wire, %8d decoded, %3d steps, %s, CPU %.3f s, longest step %.3f s\n",
+    paste(
+      "  %-8s %8d on the wire, %8d decoded, %3d and %3d steps, %s,",
+      "CPU %.3f and %.3f s, longest step %.3f s\n"
+    ),
     name,
-    length(wire),
-    as.integer(unpacker$bytes),
-    length(took),
-    if (step$whole) "whole" else "NOT WHOLE",
-    sum(took),
-    max(took)
+    length(wires[[name]]),
+    as.integer(read$size),
+    length(read$first),
+    length(read$second),
+    if (read$verdict == "whole") "whole" else "NOT WHOLE",
+    sum(read$first),
+    sum(read$second),
+    max(read$first, read$second)
   ))
-  close_unpacker(unpacker)
 }
+one <- gzip_bytes(raw(1))
+cat(sprintf(
+  "  %-8s %8d on the wire, CPU %.2f ms, on average, to learn R's words and read it\n",
+  "one byte",
+  length(one),
+  system.time(for (i in 1:500) read_all(one))[[1L]] * 2
+))
 
 cat("\n4. Memory and connections, for the 10 MiB of random bytes\n")
 wire <- wires$random
 rm(wires)
-# gc()'s last column is the most used since the reset, in MB.
+# gc()'s last column is the most used since the reset, in MB, and its second
+# what is in use now. The most includes what R has not collected yet.
 most <- function(...) sum(gc(...)[, ncol(gc())])
 base <- most(reset = TRUE)
-unpacker <- new_unpacker(wire, Inf)
-cat(sprintf(
-  "  %d connections, and %.0f MB while opening, on top of the packed body\n",
-  nrow(showConnections()),
-  most() - base
-))
+report <- function(when) {
+  used <- gc()
+  cat(sprintf(
+    "  %-26s %.0f MB at most, then %.0f MB, on top of the packed body\n",
+    when,
+    sum(used[, ncol(used)]) - base,
+    sum(used[, 2L]) - base
+  ))
+}
+unpacker <- new_unpacker(wire)
+report("opening a body:")
+cat(sprintf("  %d connections\n", nrow(showConnections())))
+while (!unpacker_read(unpacker, unpack_step_size)$ended) {
+}
+unpacker$goal <- unpacker$bytes
+invisible(gc(reset = TRUE))
+whole <- unpacker_confirm(unpacker)
+report("opening it again:")
+while (is.na(whole)) {
+  whole <- unpacker_confirm(unpacker)
+}
+cat(sprintf("  %d connections\n", nrow(showConnections())))
 close_unpacker(unpacker)
 
 cat("\n5. A CRC-32 in R code, over 1 MB\n")

@@ -65,10 +65,11 @@ the hops running beside it. Compressed bodies are unpacked one at a time, and
 a hop's wait for its turn is charged too. A server can make those moments
 longer: with a body in very many tiny pieces, or with a large compressed one
 made slow to unpack, which can hold R for about two seconds under the default
-\code{max_response_size}, and for longer under a higher one or on a slow machine.
-Several such servers at once can make the other hops time out. So fetch URLs
-from sources that must not affect each other in batches of their own. Nothing
-limits the time of the call as a whole.
+\code{max_response_size} and as long again when the body is checked, and for
+longer under a higher one or on a slow machine. Several such servers at once
+can make the other hops time out. So fetch URLs from sources that must not
+affect each other in batches of their own. Nothing limits the time of the
+call as a whole.
 
 \code{max_active} limits the hops fetched at once in this call. It does not pace
 requests to a host: an application that must be gentle with one spaces the

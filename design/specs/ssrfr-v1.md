@@ -1394,8 +1394,9 @@ response with no body byte is not judged by its coding.
 - A packed body is unpacked once its transfer has ended and closed, the pin is
   confirmed, and nothing else fails the response. It is unpacked in steps of at
   most 64 KiB decoded, with `total_timeout` checked before each and
-  `max_response_size` after it. A step asks for at most one byte beyond
-  `max_response_size`.
+  `max_response_size` after it. No step that hands bytes on asks for more than
+  one byte beyond `max_response_size`. A body that passes it is
+  `response-too-large`, or cut, whatever size it states.
 - On the wire a packed body has a limit of its own, `max_response_size` plus nine
   64ths of it and 64 KiB. A body of `max_response_size` packs to less, unless
   its server starts a new block every few bytes. The transfer ends there, and
@@ -1404,10 +1405,12 @@ response with no body byte is not judged by its coding.
   with the part that arrived.
 - A body MUST be shown to be whole: one gzip member, whose CRC and size agree
   with what was unpacked, and nothing after it. Any other is `content-coding`.
+  That takes a second reading, in further steps of the same kind, whose bytes are
+  thrown away (ADR 0010, item 9).
   From R 4.6 on, a body of several members whose last states the size of all is
   accepted too, such as one with empty members before it.
 - The time a step takes is bounded by the bytes on the wire: a step that decodes
-  nothing takes in all that is left. The slowest found took 0.15 to 0.2 s for
+  nothing takes in all that is left. The slowest found took about 0.2 s for
   each MiB, on one machine **[verified]**
   (`design/evidence/2026-12-25-gzip-reader.R`). So a hop can pass `total_timeout`
   by one such step.
@@ -1916,8 +1919,9 @@ exact only on known completion, otherwise a lower bound when measured.
 Missing is distinct from a measured zero. Count each nonempty decoded
 delivery in the body callback, even when the first header check or a
 deadline rejects it before the guard counts bytes. For a body with a content
-coding count each step of unpacking instead, never a packed byte: one that is
-not unpacked counts zero (*amended 2026-12-25*, #36). Use a separate counter.
+coding count each step of its first reading instead (§5.3), never a packed byte:
+one that is not unpacked counts zero (*amended 2026-12-25*, #36). Use a separate
+counter.
 Contain observation errors and warnings, including warnings promoted to
 errors, inside the callback around only the observation operation. A failed
 counter makes that measurement unavailable. No diagnostic condition may
@@ -2057,10 +2061,12 @@ It never limits the guard's input.
 of `failure_bytes` and `max_response_size` from the start of the decoded
 chunks the guard's body callback, or its unpacking of a gzip body, had already
 accepted. Never take packed bytes. A step in which the body was found damaged is
-not accepted, and a body not unpacked to its end leaves an `incomplete` prefix
-beside a header that may be `complete` (*amended 2026-12-25*, #36). Preserve byte
-order without decoding text. A chunk rejected by the header check, deadline,
-callback failure or size check contributes nothing. In particular, exclude
+not accepted. Nor is the last step until the body is shown to be whole (§5.3),
+unless its download stopped at the limit on the wire. A body not unpacked to its
+end leaves an `incomplete` prefix beside a header that may be `complete`
+(*amended 2026-12-25*, #36). Preserve byte order without decoding text. A chunk
+rejected by the header check, deadline, callback failure or size check
+contributes nothing. In particular, exclude
 the entire crossing delivery on an oversize failure, even when space remains.
 If a provisional 2xx cut loses status agreement or fails response validation,
 exclude that provisional slice too. When acceptance cannot be established,

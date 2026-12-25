@@ -6,15 +6,24 @@
 #      does not use memDecompress().
 #   2. R prints nothing about most bodies that are wrong. Given a body with a
 #      mark in place of its CRC, it prints the mark and the CRC-32 it computed
-#      when, and only when, the data ends right there. R/unpack.R accepts a body
-#      on that line and the size, and then no flipped bit gives a wrong one. The
-#      line is in the session's language where R has a translation.
-#   3. A step that decodes 64 KiB takes about a millisecond. One that decodes
-#      nothing can take in the whole body: at worst about 0.15 to 0.2 s for
-#      each MiB on the wire, which packed_limit() bounds.
-#   4. Unpacking takes two of R's 128 connections and, while it opens, twice
-#      the memory of the packed body again.
-#   5. A CRC-32 in R code takes 3 to 4 s a MB, 30 s or more for a body of
+#      when the data ends right there. A body can hold the mark itself, before
+#      its CRC, and then R prints that line for the body as it is. R/unpack.R
+#      reads a body both ways, and accepts it on that line in the second reading
+#      alone, and the size. Then no flipped bit gives a wrong body.
+#      The line is in the session's language where R has a translation, and in
+#      R 4.1's Chinese one nothing stands between the two sums. A CRC that runs
+#      past the end of the input is printed with an f in front.
+#      A reader called again after a wrong CRC takes later bytes for another. R
+#      4.6 goes on to the next member when that one is right.
+#      A finalizer that runs during a step can print, but its warning does not
+#      reach the code around the step.
+#   3. A step that decodes 64 KiB mostly takes a millisecond or less. One that
+#      decodes nothing can take in the whole body: at worst about 0.2 s for each
+#      MiB on the wire, which packed_limit() bounds. The second reading takes
+#      about as long as the first.
+#   4. Unpacking takes two of R's 128 connections in both readings. On top of the
+#      packed body it holds up to twice as much again.
+#   5. A CRC-32 in R code takes 3 to 5 s a MB, 30 s or more for a body of
 #      10 MiB.
 
 == macOS (host)
@@ -22,66 +31,86 @@ R version 4.6.2 (2026-10-29) | aarch64-apple-darwin23 | zlib 1.2.12 | libdeflate
 
 1. Readers given a body as the server sent it
   gzcon(), a file name that never ends, 11 bytes       returned in 0.7 s
-  gzcon(), a comment that never ends, 11 bytes         returned in 0.9 s
-  memDecompress(), a whole body                        returned in 0.5 s
-  memDecompress(), the last 9 bytes missing            failed after 0.7 s (status 1)
+  gzcon(), a comment that never ends, 11 bytes         returned in 0.8 s
+  memDecompress(), a whole body                        returned in 0.7 s
+  memDecompress(), the last 9 bytes missing            failed after 0.8 s (status 1)
   memDecompress(), 1,000 bytes that say they are 1     still running after 10 s, killed
 
 2. What gzcon() prints about a body, and what R/unpack.R makes of it
   whole                        100000 bytes, whole
                                  as it is, R prints nothing
-  another sum                  100000 bytes, damaged
+  another sum                  100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints crc error 5b8eb59b 5a8eb59b
-  another size                 100000 bytes, damaged
+  another size                 100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  a flipped bit in the data    100000 bytes, damaged
+  a flipped bit in the data    100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints crc error 5a8eb59b 91b47fc6
-  the last byte missing        100000 bytes, damaged
+  the last byte missing        100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  half missing                  49976 bytes, the data does not end where it should
+  half missing                  49980 bytes, refused: it states another size
                                  as it is, R prints nothing
-  four bytes before the sum    100000 bytes, damaged
+  four bytes before the sum    100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints crc error fefefeff 5a8eb59b
-  9 bytes after it             100000 bytes, damaged
+  the mark before the sum      100000 bytes, refused: it holds the mark, right before other bytes
+                                 as it is, R prints crc error a0000000 5a8eb59b
+  9 bytes after it             100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  the same member again        131072 bytes, damaged
+  the same member again        200000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  another member                65536 bytes, damaged
+  another member               100010 bytes, refused: it states another size
                                  as it is, R prints nothing
   an empty member before it    100000 bytes, whole
                                  as it is, R prints nothing
-  an empty one, zeros after it      0 bytes, damaged
+  an empty one, zeros after it      0 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints nothing
-  another flipped bit               6 bytes, the data does not end where it should
+  another flipped bit               6 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints nothing
-  the zlib format              not gzip
+  the zlib format                   0 bytes, not gzip
                                  as it is, R prints nothing
   What R prints for a body with the mark in place of its CRC, by LANGUAGE:
-    en     crc error a5e73b9d d4a1185
-    de     crc error a5e73b9d d4a1185
-    fr     crc error a5e73b9d d4a1185
-    ja     crc error a5e73b9d d4a1185
-    ru     ошибка crc a5e73b9d d4a1185
-    zh_CN  crc error a5e73b9d d4a1185
+    en     crc error a0000000 d4a1185
+    de     crc error a0000000 d4a1185
+    fr     crc error a0000000 d4a1185
+    ja     crc error a0000000 d4a1185
+    ru     ошибка crc a0000000 d4a1185
+    zh_CN  crc error a0000000 d4a1185
+  The CRC R names when only some of the mark's bytes are left to read:
+    4 of 4: crc error a0000000 d4a1185
+    3 of 4: crc error ffffffffff000000 d4a1185
+    2 of 4: crc error fffffffeff0000 d4a1185
+    1 of 4: crc error fffffefeff00 d4a1185
+    0 of 4: crc error fffefefeff d4a1185
+  A reader called again after it found a wrong CRC at the end of a step:
+    then the right one         call 1: 11 bytes, "hello world", R prints crc error 4030201 d4a1185
+                               call 2:  4 bytes, "more", R prints nothing
+    then another wrong one     call 1: 11 bytes, "hello world", R prints crc error 4030201 d4a1185
+                               call 2:  0 bytes, "", R prints crc error 0 d4a1185
+  What a finalizer that runs during a step can reach:
+    the message stream: its message
+    a handler around the step: nothing
   Every flip of one bit, in 200 random bodies of up to 40 bytes:
     refused   49320
     right       696
     WRONG         0
 
 3. The cost of a step, for bodies of 10 MiB on the wire or decoded
-  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.030 s, longest step 0.030 s
-  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.198 s, longest step 0.198 s
-  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.649 s, longest step 1.649 s
-  random   10487378 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.025 s, longest step 0.001 s
-  text        25485 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.028 s, longest step 0.001 s
-  zeros       10208 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.027 s, longest step 0.001 s
+  stored   10485780 on the wire,        0 decoded,   1 and   1 steps, whole, CPU 0.030 and 0.030 s, longest step 0.030 s
+  fixed    10485780 on the wire,        0 decoded,   1 and   1 steps, whole, CPU 0.189 and 0.189 s, longest step 0.189 s
+  dynamic  10485704 on the wire,        0 decoded,   1 and   1 steps, whole, CPU 1.766 and 1.800 s, longest step 1.800 s
+  random   10487378 on the wire, 10485760 decoded, 161 and 161 steps, whole, CPU 0.017 and 0.021 s, longest step 0.003 s
+  text        25485 on the wire, 10485760 decoded, 161 and 161 steps, whole, CPU 0.040 and 0.019 s, longest step 0.022 s
+  zeros       10208 on the wire, 10485760 decoded, 161 and 161 steps, whole, CPU 0.019 and 0.026 s, longest step 0.002 s
+  one byte       21 on the wire, CPU 1.16 ms, on average, to learn R's words and read it
 
 4. Memory and connections, for the 10 MiB of random bytes
-  2 connections, and 21 MB while opening, on top of the packed body
+  opening a body:            20 MB at most, then 20 MB, on top of the packed body
+  2 connections
+  opening it again:          42 MB at most, then 10 MB, on top of the packed body
+  2 connections
 
 5. A CRC-32 in R code, over 1 MB
   of "123456789": cbf43926
-  CPU 3.21 s
+  CPU 3.33 s
 
 == docker run --rm --memory 3g --cpus 2 -v "$PWD":/w:ro -w /w rocker/r-ver:4.1.3 Rscript --vanilla design/evidence/2026-12-25-gzip-reader.R
 R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdeflate NA
@@ -89,62 +118,82 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
 1. Readers given a body as the server sent it
   gzcon(), a file name that never ends, 11 bytes       still running after 10 s, killed
   gzcon(), a comment that never ends, 11 bytes         still running after 10 s, killed
-  memDecompress(), a whole body                        returned in 0.8 s
+  memDecompress(), a whole body                        returned in 0.5 s
   memDecompress(), the last 9 bytes missing            still running after 10 s, killed
   memDecompress(), 1,000 bytes that say they are 1     failed after 0.6 s (status 1)
 
 2. What gzcon() prints about a body, and what R/unpack.R makes of it
   whole                        100000 bytes, whole
                                  as it is, R prints nothing
-  another sum                  100000 bytes, damaged
+  another sum                  100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints crc error 5b8eb59b 5a8eb59b
-  another size                 100000 bytes, damaged
+  another size                 100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  a flipped bit in the data    100000 bytes, damaged
+  a flipped bit in the data    100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints crc error 5a8eb59b 91b47fc6
-  the last byte missing        100000 bytes, damaged
+  the last byte missing        100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  half missing                  49976 bytes, the data does not end where it should
+  half missing                  49980 bytes, refused: it states another size
                                  as it is, R prints nothing
-  four bytes before the sum    100000 bytes, damaged
+  four bytes before the sum    100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints crc error fefefeff 5a8eb59b
-  9 bytes after it             100000 bytes, the data does not end where it should
+  the mark before the sum      100000 bytes, refused: it holds the mark, right before other bytes
+                                 as it is, R prints crc error a0000000 5a8eb59b
+  9 bytes after it             100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  the same member again        100000 bytes, the data does not end where it should
+  the same member again        100000 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints nothing
-  another member                65536 bytes, damaged
+  another member               100000 bytes, refused: it states another size
                                  as it is, R prints nothing
-  an empty member before it         0 bytes, the data does not end where it should
+  an empty member before it         0 bytes, refused: it states another size
                                  as it is, R prints nothing
-  an empty one, zeros after it      0 bytes, the data does not end where it should
+  an empty one, zeros after it      0 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints nothing
-  another flipped bit               6 bytes, the data does not end where it should
+  another flipped bit               6 bytes, refused: R did not name the mark and the sum it states
                                  as it is, R prints nothing
-  the zlib format              not gzip
+  the zlib format                   0 bytes, not gzip
                                  as it is, R prints nothing
   What R prints for a body with the mark in place of its CRC, by LANGUAGE:
-    en     crc error a5e73b9d d4a1185
-    de     Checksummenfehler a5e73b9d d4a1185
-    fr     erreur CRC a5e73b9d d4a1185
-    ja      crc エラー a5e73b9d d4a1185
-    ru     ошибка crc a5e73b9d d4a1185
-    zh_CN  crc错误a5e73b9dd4a1185
+    en     crc error a0000000 d4a1185
+    de     Checksummenfehler a0000000 d4a1185
+    fr     erreur CRC a0000000 d4a1185
+    ja      crc エラー a0000000 d4a1185
+    ru     ошибка crc a0000000 d4a1185
+    zh_CN  crc错误a0000000d4a1185
+  The CRC R names when only some of the mark's bytes are left to read:
+    4 of 4: crc error a0000000 d4a1185
+    3 of 4: crc error ff000000 d4a1185
+    2 of 4: crc error feff0000 d4a1185
+    1 of 4: crc error fefeff00 d4a1185
+    0 of 4: crc error fefefeff d4a1185
+  A reader called again after it found a wrong CRC at the end of a step:
+    then the right one         call 1: 11 bytes, "hello world", R prints crc error 4030201 d4a1185
+                               call 2:  0 bytes, "", R prints crc error b d4a1185
+    then another wrong one     call 1: 11 bytes, "hello world", R prints crc error 4030201 d4a1185
+                               call 2:  0 bytes, "", R prints crc error 0 d4a1185
+  What a finalizer that runs during a step can reach:
+    the message stream: its message
+    a handler around the step: nothing
   Every flip of one bit, in 200 random bodies of up to 40 bytes:
     refused   49320
     right       696
     WRONG         0
 
 3. The cost of a step, for bodies of 10 MiB on the wire or decoded
-  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.015 s, longest step 0.015 s
-  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.164 s, longest step 0.164 s
-  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.930 s, longest step 1.930 s
-  random   10487378 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.046 s, longest step 0.001 s
-  text        25485 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.052 s, longest step 0.002 s
-  zeros       10208 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.091 s, longest step 0.024 s
+  stored   10485780 on the wire,        0 decoded,   1 and   1 steps, whole, CPU 0.022 and 0.021 s, longest step 0.022 s
+  fixed    10485780 on the wire,        0 decoded,   1 and   1 steps, whole, CPU 0.191 and 0.188 s, longest step 0.191 s
+  dynamic  10485704 on the wire,        0 decoded,   1 and   1 steps, whole, CPU 2.108 and 2.220 s, longest step 2.220 s
+  random   10487378 on the wire, 10485760 decoded, 161 and 161 steps, whole, CPU 0.364 and 0.034 s, longest step 0.317 s
+  text        25485 on the wire, 10485760 decoded, 161 and 161 steps, whole, CPU 0.045 and 0.055 s, longest step 0.004 s
+  zeros       10208 on the wire, 10485760 decoded, 161 and 161 steps, whole, CPU 0.083 and 0.081 s, longest step 0.007 s
+  one byte       21 on the wire, CPU 1.95 ms, on average, to learn R's words and read it
 
 4. Memory and connections, for the 10 MiB of random bytes
-  2 connections, and 21 MB while opening, on top of the packed body
+  opening a body:            20 MB at most, then 20 MB, on top of the packed body
+  2 connections
+  opening it again:          42 MB at most, then 10 MB, on top of the packed body
+  2 connections
 
 5. A CRC-32 in R code, over 1 MB
   of "123456789": cbf43926
-  CPU 4.32 s
+  CPU 4.80 s

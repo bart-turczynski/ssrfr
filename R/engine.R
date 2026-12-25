@@ -438,9 +438,9 @@ attempt_failure <- function(fetch, cause, account) {
     check = account$check,
     limit = account$limit,
     callback = account$callback,
-    # At the decoded-body check alone the failure carries the status, beside
-    # the bytes reached (§6.6).
-    status = if (!is.null(account$observed_bytes)) account$status,
+    # Only at a check of the body does the failure carry the status, and only
+    # at the decoded-bytes check the bytes reached (§6.6).
+    status = if (isTRUE(account$check %in% body_checks)) account$status,
     observed_bytes = account$observed_bytes
   )
 }

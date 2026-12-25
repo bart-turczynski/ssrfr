@@ -398,10 +398,10 @@ whose response is not a followed redirect is an operational error.
 
 A recorded status does not by itself mean a successful response. A binding
 also records the status of a fetch that ended without one: a 3xx refused as
-`redirect-limit` (§12 step 13), and a body that exceeded `max_response_size`
-(§6.6). Success is recorded separately, and only a binding that records it is
-accepted as `from`, so neither of these is, whatever its status. *Amended
-2026-10-21* (`SSRF-hotiouqk`). A 2xx body that §5.3's `truncate_body` returns
+`redirect-limit` (§12 step 13), and a body that passed a size limit or could not
+be unpacked (§6.6). Success is recorded separately, and only a binding that
+records it is accepted as `from`, so neither of these is, whatever its status.
+*Amended 2026-10-21* (`SSRF-hotiouqk`) *and 2026-12-25* (#40). A 2xx body that §5.3's `truncate_body` returns
 cut at the limit is a response, and its binding records success; a 2xx is
 never a followed redirect, so it is not accepted as `from` either. *Amended
 2026-11-05* (`SSRF-pnzhhlve`).
@@ -1673,18 +1673,24 @@ tell a `404` with a large body from a large `200`. The status is transport-obser
 recorded only when it is the final status line's, so when the two disagree, or
 libcurl reports none, the failure carries `observed_bytes` alone. A `header`
 failure carries neither: `ssrfr` reads no status out of a header that failed
-its limits. Nor does a `compressed-bytes` failure, whose decoded size is not
-known. `Location` is not recorded (`location` and `location_count`
+its limits. A `compressed-bytes` failure carries the `status` by the same rule,
+and no `observed_bytes`, since its decoded size is not known. `Location` is not
+recorded (`location` and `location_count`
 stay unset): no size-limit failure is followed, a 3xx whose body passed the
 limit included, so a recorded target would serve only to mistake the failure
-for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`).
+for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`) *and 2026-12-25*
+(#40).
 
-Two checks of `protocol-error` belong to a body with a content coding (§5.3), and
-neither carries a status. `content-coding` is a coding `ssrfr` does not take, or a
+Two checks of `protocol-error` belong to a body with a content coding (§5.3).
+`content-coding` is a coding `ssrfr` does not take, or a
 gzip body that is damaged, breaks off or has more after it. `unpack-error` is a
 fault on `ssrfr`'s own side: R had no connection left to unpack with, or its
 gzip reader does not say which CRC it computed (ADR 0010, item 9). *Amended
-2026-12-25* (#36).
+2026-12-25* (#36). Both are reached only once the final header block is whole
+and within its limits, so the failure carries the `status`, and the binding
+records it, as at the `decoded-bytes` check: a `404` whose body cannot be read
+is still told apart from a server that does not answer. `Location` is not
+recorded here either. *Amended 2026-12-25* (#40).
 
 When failover (§2.5) exhausts the validated addresses, the cause is `timeout`
 only if every attempt ended because `connect_timeout` elapsed, and
@@ -1773,7 +1779,7 @@ of a field in a record built without a binding.
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
 | `attempts` | character | each connection attempt as the address and how it ended (`state$attempts`); `character(0)` when none was made | `character(0)` |
-| `status` | integer | the transport-observed status the binding records (§2.3), including that of a `redirect-limit` refusal or a `decoded-bytes` failure (§6.6); `NA_integer_` when none | `NA_integer_` |
+| `status` | integer | the transport-observed status the binding records (§2.3), including that of a `redirect-limit` refusal or of a failure at a check of the body (`decoded-bytes`, `compressed-bytes`, `content-coding` or `unpack-error`; §6.6); `NA_integer_` when none | `NA_integer_` |
 | `redirect` | list or `NULL` | the binding's redirect record (§2.5): `from_hop`, `status`, `cross_origin`, `method` (named `from`, `to`), `body_dropped`, `dropped` (lowercase field names only); `NULL` on a first hop | `NULL` |
 | `downgrade` | logical | the binding's `downgrade` (§2.5): `TRUE` when the hop was an `https` to `http` redirect that `allow_downgrade` admitted (§5.3), `FALSE` otherwise | `NA` |
 | `result` | string | `"response"`, `"refusal"` or `"failure"`, the outcome's class, so a log branches without string matching on a code (§6.2) | the same |
@@ -2578,6 +2584,11 @@ From 2026-09-30 they are also logged here:
   and keep decoded bytes as they are unpacked. §14 has the guard decode. The
   `accept_encoding` a hop record holds (§6.8) is now `gzip`. No reason code,
   cause or misuse class changes.
+- **2026-12-25** (#40). The maintainer ratified the status at three more checks
+  in §6.6: `compressed-bytes`, `content-coding` and `unpack-error` carry the
+  transport-observed `status`, and the binding records it, as `decoded-bytes`
+  does. §2.3 and the `status` row of §6.8 follow. No reason code, cause, check or
+  misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

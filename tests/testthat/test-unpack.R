@@ -766,7 +766,7 @@ test_that("one layer of gzip is accepted, and no other coding", {
     expect_null(r$detail$limit)
     expect_null(r$detail$observed_bytes)
     expect_false(hop$state$fetched)
-    expect_null(hop$state$status)
+    expect_identical(hop$state$status, 200L)
   }
   # A coding ssrfr doesn't take ends the transfer at the first body byte.
   fake <- local_fake_transfer(coded_script(as.list(packed), field("br")))
@@ -850,6 +850,116 @@ test_that("a packed body has a limit of its own on the wire", {
   local_fake_transfer(coded_script(fits))
   r <- ssrf_fetch(coded_hop(coded_policy(max_response_size = 1)))
   expect_identical(r$body, raw(1))
+})
+
+# --- the status of a body that isn't read (§6.6, #40) -------------------------
+
+# Bodies ssrfr gives up on, one for each way it does: `body`, its header
+# `fields`, and the `check` it ends at when max_response_size is 10.
+unread_bodies <- function() {
+  packed <- gzip_bytes(raw(10))
+  gzip <- "Content-Encoding: gzip\r\n"
+  list(
+    unknown = list(packed, "Content-Encoding: br\r\n", "content-coding"),
+    twice = list(packed, "Content-Encoding: gzip, gzip\r\n", "content-coding"),
+    damaged = list(flip(packed, length(packed) - 4L), gzip, "content-coding"),
+    cut = list(packed[-length(packed)], gzip, "content-coding"),
+    wire = list(empty_blocks(66000), gzip, "compressed-bytes")
+  )
+}
+
+test_that("a body that isn't read leaves its response's status", {
+  mock_answers("127.0.0.1")
+  policy <- coded_policy(max_response_size = 10)
+  bodies <- unread_bodies()
+  for (case in names(bodies)) {
+    body <- bodies[[case]]
+    for (status in c(200L, 302L, 404L, 500L)) {
+      label <- paste(case, status)
+      local_fake_transfer(coded_script(
+        body[[1L]],
+        paste0(body[[2L]], "Location: http://b.example.invalid/\r\n"),
+        status = status
+      ))
+      hop <- coded_hop(policy)
+      r <- ssrf_fetch(hop)
+      expect_s3_class(r, "ssrfr_failure")
+      expect_identical(r$detail$check, body[[3L]], label = label)
+      expect_identical(r$detail$status, status, label = label)
+      expect_identical(hop$state$status, status, label = label)
+      expect_identical(ssrf_hop_record(hop, r)$status, status, label = label)
+      expect_null(r$detail$observed_bytes)
+      # It is no response, and a 3xx's target is not there to follow.
+      expect_false(hop$state$fetched)
+      expect_null(hop$state$location)
+      expect_null(hop$state$location_count)
+      expect_error(
+        ssrf_prepare_hop("http://b.example.invalid/", policy, from = hop),
+        class = "ssrfr_error_invalid_from"
+      )
+      expect_false(any(grepl("b.example", capture.output(print(r)))))
+    }
+  }
+})
+
+test_that("such a status is there only when libcurl and the header agree", {
+  mock_answers("127.0.0.1")
+  policy <- coded_policy(max_response_size = 10)
+  bodies <- unread_bodies()
+  fetch <- function(body, fields, reported = 404L) {
+    script <- coded_script(body[[1L]], paste0(body[[2L]], fields), 404L)
+    script$status <- reported
+    local_fake_transfer(script)
+    hop <- coded_hop(policy)
+    r <- ssrf_fetch(hop)
+    expect_identical(r$detail$status, hop$state$status)
+    r
+  }
+  # A gzip body whose transfer ends is unpacked only for a response, which one
+  # with two statuses is not.
+  want <- c(
+    unknown = "content-coding",
+    twice = "content-coding",
+    damaged = "header",
+    cut = "header",
+    wire = "compressed-bytes"
+  )
+  for (case in names(bodies)) {
+    for (reported in c(0L, 500L)) {
+      r <- fetch(bodies[[case]], "", reported)
+      expect_identical(r$detail$check, want[[case]], label = case)
+      expect_null(r$detail$status, label = case)
+    }
+    # A header whose fields don't parse.
+    r <- fetch(bodies[[case]], "no field\r\n")
+    expect_identical(r$cause, "protocol-error", label = case)
+    expect_identical(r$detail$check, "header", label = case)
+    expect_null(r$detail$status, label = case)
+  }
+})
+
+test_that("a real server's 404 stays one when its body isn't read", {
+  mock_answers("127.0.0.1")
+  bodies <- unread_bodies()
+  for (case in names(bodies)) {
+    body <- bodies[[case]]
+    server <- local_raw_server(c(
+      wire(
+        "HTTP/1.1 103 Early Hints\r\n\r\n",
+        "HTTP/1.1 404 Not Found\r\n",
+        body[[2L]],
+        "Content-Length: ",
+        length(body[[1L]]),
+        "\r\nConnection: close\r\n\r\n"
+      ),
+      body[[1L]]
+    ))
+    policy <- coded_policy(server$port, max_response_size = 10)
+    r <- guarded_get(pinned_url(server$port), policy)
+    expect_identical(r$detail$check, body[[3L]], label = case)
+    expect_identical(r$detail$status, 404L, label = case)
+    expect_identical(attr(r, "binding")$state$status, 404L, label = case)
+  }
 })
 
 # A body that unpacks to more than max_response_size is that failure, or that
@@ -1220,7 +1330,12 @@ test_that("a redirect with a packed body is unpacked and followed", {
 # may hold them.
 test_that("no connection left to unpack with is not the body's fault", {
   mock_answers("127.0.0.1")
-  local_fake_transfer(coded_script(gzip_bytes(raw(10))))
+  statuses <- c(200L, 404L, 503L, 200L)
+  # Made here: packing takes a connection too.
+  scripts <- lapply(statuses, function(status) {
+    coded_script(gzip_bytes(raw(10)), status = status)
+  })
+  local_fake_transfer(function(opts, i) scripts[[i]])
   hops <- lapply(rep("a", 4L), coded_hop, policy = coded_policy())
   tiny <- coded_hop(coded_policy(max_response_size = 1))
   long <- coded_script(gzip_bytes(noise(70000)))
@@ -1245,10 +1360,17 @@ test_that("no connection left to unpack with is not the body's fault", {
   # One that the limit on the wire ended keeps that as its outcome.
   taken <- c(taken, list(rawConnection(raw()), rawConnection(raw())))
   local_fake_transfer(long)
-  expect_identical(ssrf_fetch(tiny)$detail$check, "compressed-bytes")
-  for (r in list(none, one, again)) {
-    expect_identical(r$cause, "protocol-error")
-    expect_identical(r$detail$check, "unpack-error")
+  small <- ssrf_fetch(tiny)
+  # testthat may need a connection to compare with.
+  lapply(taken, close)
+  taken <- list()
+  expect_identical(small$detail$check, "compressed-bytes")
+  failed <- list(none, one, again)
+  for (i in seq_along(failed)) {
+    expect_identical(failed[[i]]$cause, "protocol-error")
+    expect_identical(failed[[i]]$detail$check, "unpack-error")
+    expect_identical(failed[[i]]$detail$status, statuses[[i]])
+    expect_identical(hops[[i]]$state$status, statuses[[i]])
   }
   expect_identical(two$body, raw(10))
 })

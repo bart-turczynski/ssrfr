@@ -43,17 +43,20 @@ reached. A \code{"response-too-large"} failure whose \code{detail$check} is
 \code{detail$status}, the final response's status, which
 \code{binding$state$status} records too, and \code{detail$observed_bytes}, the
 decoded body bytes read when it passed the limit. So a \code{404} with a large
-body stays distinguishable from a large \code{200}. The status is left out
-when libcurl's and the status line's disagree. A header limit
-(\code{"header"}) records none, nor does a compressed body stopped for its
-size on the wire (\code{"compressed-bytes"}). Such a binding records no
-response and no \code{Location}, so it is never a \code{from}.
+body stays distinguishable from a large \code{200}. A compressed body stopped
+for its size on the wire (\code{"compressed-bytes"}) carries the status alone.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
 that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
 the body is not at fault: R could not open the connections \code{ssrfr}
 unpacks with, because all it has were in use, or this version of R does
-not report the checksum \code{ssrfr} compares.
+not report the checksum \code{ssrfr} compares. Both carry the status too: a
+\code{404} stays a \code{404} when its body can't be read.
+
+The status is left out when libcurl's and the status line's disagree. A
+header limit (\code{"header"}) records none. A binding whose fetch failed
+records no response and, at these checks, no \code{Location}, so it is never a
+\code{from}.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting
@@ -74,7 +77,8 @@ the \code{Location} field, the address the connection was pinned to, the
 (\code{accept_encoding}), each address tried and the seconds its chain has used
 (\code{elapsed}): in lookups and fetches, \code{budget$elapsed} of them before this
 fetch. A recorded status alone does not mean the fetch succeeded: a
-size-limit failure and a \code{"redirect-limit"} refusal record one too.
+\code{"redirect-limit"} refusal and a body that \code{ssrfr} gave up on record one
+too.
 
 When a name resolved to several addresses, they are tried in the order
 the resolver returned them, moving on only when a connection could not be

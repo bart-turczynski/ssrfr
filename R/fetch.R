@@ -44,7 +44,8 @@ connected_cause <- function(error) {
 #' (`accept_encoding`), each address tried and the seconds its chain has used
 #' (`elapsed`): in lookups and fetches, `budget$elapsed` of them before this
 #' fetch. A recorded status alone does not mean the fetch succeeded: a
-#' size-limit failure and a `"redirect-limit"` refusal record one too.
+#' `"redirect-limit"` refusal and a body that `ssrfr` gave up on record one
+#' too.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be
@@ -135,17 +136,20 @@ connected_cause <- function(error) {
 #'   `detail$status`, the final response's status, which
 #'   `binding$state$status` records too, and `detail$observed_bytes`, the
 #'   decoded body bytes read when it passed the limit. So a `404` with a large
-#'   body stays distinguishable from a large `200`. The status is left out
-#'   when libcurl's and the status line's disagree. A header limit
-#'   (`"header"`) records none, nor does a compressed body stopped for its
-#'   size on the wire (`"compressed-bytes"`). Such a binding records no
-#'   response and no `Location`, so it is never a `from`.
+#'   body stays distinguishable from a large `200`. A compressed body stopped
+#'   for its size on the wire (`"compressed-bytes"`) carries the status alone.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
 #'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
 #'   the body is not at fault: R could not open the connections `ssrfr`
 #'   unpacks with, because all it has were in use, or this version of R does
-#'   not report the checksum `ssrfr` compares.
+#'   not report the checksum `ssrfr` compares. Both carry the status too: a
+#'   `404` stays a `404` when its body can't be read.
+#'
+#'   The status is left out when libcurl's and the status line's disagree. A
+#'   header limit (`"header"`) records none. A binding whose fetch failed
+#'   records no response and, at these checks, no `Location`, so it is never a
+#'   `from`.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
@@ -211,7 +215,7 @@ fetch_entry <- function(binding, obs, private = NULL) {
 #   status, location_count, location  what the binding records (§2.3)
 #   response  the response, which a connected attempt has when it has no
 #             `cause` and did not end in step 13
-#   observed_bytes  at the decoded-body check, the decoded bytes reached
+#   observed_bytes  at the decoded-bytes check, the decoded bytes reached
 #   accepted  the decoded bytes accepted, a body_accepted()
 #   cut_short whether libcurl, a callback or a limit ended the transfer, or
 #             the unpacking, before its end
@@ -773,25 +777,45 @@ attempt_address_recorded <- function(seen, transfer, binding) {
     return(NULL)
   }
   # A limit a callback reached ends the transfer, which the wrapper
-  # cancels, as that record says. At the decoded-body check the header was
-  # whole and passed its limits, so the failure carries the final status,
-  # which the binding records too, and the decoded bytes reached (§6.6).
-  # The binding still records no response (§2.3), unless truncate_body kept
-  # a 2xx body's first max_response_size bytes and the status libcurl
-  # reports is that 2xx: then the cut body is the response (§5.3).
-  if (identical(record$check, "decoded-bytes")) {
-    status <- observed_status(seen$header, transfer$status)
-    if (seen$body$cut && is_success(status)) {
-      return(attempt_address_response(seen, transfer, binding))
-    }
-    return(attempt_address_ended_at_limit(
-      record,
-      status = status,
-      observed_bytes = seen$body$reached
-    ))
+  # cancels, as that record says.
+  if (record$check %in% body_checks) {
+    attempt_address_body_ended(record, seen, transfer, binding)
+  } else {
+    attempt_address_ended_at_limit(record)
   }
-  attempt_address_ended_at_limit(record)
 }
+
+# The account of an attempt whose `record` is of a check of its body. The
+# header was whole then and passed its limits, so the failure carries the final
+# status, which the binding records too (§6.6). The binding still records no
+# response (§2.3), unless truncate_body kept a 2xx body's first
+# max_response_size bytes and the status libcurl reports is that 2xx: then the
+# cut body is the response (§5.3).
+attempt_address_body_ended <- function(record, seen, transfer, binding) {
+  status <- observed_status(seen$header, transfer$status)
+  if (!identical(record$check, "decoded-bytes")) {
+    return(attempt_address_ended_at_limit(record, status = status))
+  }
+  if (seen$body$cut && is_success(status)) {
+    return(attempt_address_response(seen, transfer, binding))
+  }
+  attempt_address_ended_at_limit(
+    record,
+    status = status,
+    observed_bytes = seen$body$reached
+  )
+}
+
+# The checks that end a body: too many decoded bytes, too many on the wire, a
+# coding ssrfr doesn't take or a gzip body that isn't one whole layer, and no
+# reader to unpack with (§5.3, §6.6). None is reached before the final header
+# block has arrived whole and within its limits.
+body_checks <- c(
+  "decoded-bytes",
+  "compressed-bytes",
+  "content-coding",
+  "unpack-error"
+)
 
 # The account of a transfer no callback's record decided, read once it has
 # completed: a header limit or a 3xx past the redirect budget, a transport
@@ -978,11 +1002,11 @@ header_stop_redirect <- function(header, policy, status, reported) {
   }
 }
 
-# The final status of a transfer a body limit ended (§6.6), or NULL: the
-# status libcurl reports, when it is the status line of `header`'s ended final
-# block, which had arrived whole once a body byte did. The status is
-# transport-observed (§2.3): when the two disagree, or libcurl reports none,
-# none is recorded.
+# The final status of a transfer that a check of its body ended (§6.6), or
+# NULL: the status libcurl reports, when it is the status line of `header`'s
+# ended final block, which had arrived whole once a body byte did. The status
+# is transport-observed (§2.3): when the two disagree, or libcurl reports
+# none, none is recorded.
 observed_status <- function(header, reported) {
   status <- header_ended_status(header)
   if (!is.null(status) && isTRUE(status_agrees(status, reported))) {

@@ -65,9 +65,10 @@ call with the same binding is an error of class
 spent binding stays readable: its \code{state} records the response status,
 the \code{Location} field, the address the connection was pinned to, the
 \code{Accept-Encoding} value \code{ssrfr} asked libcurl to send on that connection
-(\code{accept_encoding}) and each address tried. A recorded status alone does
-not mean the fetch succeeded: a size-limit failure and a
-\code{"redirect-limit"} refusal record one too.
+(\code{accept_encoding}), each address tried and the seconds its chain has used
+(\code{elapsed}): in lookups and fetches, \code{budget$elapsed} of them before this
+fetch. A recorded status alone does not mean the fetch succeeded: a
+size-limit failure and a \code{"redirect-limit"} refusal record one too.
 
 When a name resolved to several addresses, they are tried in the order
 the resolver returned them, moving on only when a connection could not be
@@ -83,10 +84,13 @@ exceed it; \code{max_header_bytes} and \code{max_header_fields} bound the header
 including any interim \verb{1xx} responses and the trailer fields of a chunked
 body, as it arrives;
 \code{connect_timeout} bounds each connection attempt and \code{total_timeout} the
-time spent in \code{ssrfr} for the chain, decoding included. Under the policy's
-\code{truncate_body = TRUE}, a \verb{2xx} body over \code{max_response_size} is the one
-exception to a whole body: the transfer still stops at the limit, and
-the response keeps the body's first \code{max_response_size} decoded bytes.
+time spent in \code{ssrfr} for the chain, decoding included. Decoding is not
+interrupted, though: a body compressed several times over can take longer
+than the time left, and the fetch fails only once libcurl is done with what
+it has read. Under the policy's \code{truncate_body = TRUE}, a \verb{2xx} body over
+\code{max_response_size} is the one exception to a whole body: the transfer still
+stops at the limit, and the response keeps the body's first
+\code{max_response_size} decoded bytes.
 
 A redirect is returned, not followed: its status and \code{Location} are in the
 response, and the next hop is prepared with

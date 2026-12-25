@@ -250,6 +250,16 @@ test_that("a hop carries exactly the pinned libcurl options", {
           label = paste(p, m, cap)
         )
         expect_identical(opts[names(fixed)], fixed, label = paste(p, m, cap))
+        # Beside other hops there is one more, and nothing else differs.
+        more <- transport_options(
+          b,
+          "93.184.216.34",
+          10,
+          capabilities[[cap]],
+          beside = TRUE
+        )
+        expect_identical(more$buffersize, 4096L)
+        expect_identical(more[names(more) != "buffersize"], opts)
       }
     }
   }

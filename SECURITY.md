@@ -49,8 +49,9 @@ policy, and fetches it through a connection pinned to an address it validated.
 
 ### What is in scope
 
-- A URL, redirect chain or resolver answer that makes `ssrf_fetch()` or
-  `ssrf_fetch_chain()` connect to a destination the policy refuses.
+- A URL, redirect chain or resolver answer that makes `ssrf_fetch()`,
+  `ssrf_fetch_batch()` or `ssrf_fetch_chain()` connect to a destination the
+  policy refuses.
 - A connection to an address the binding did not validate, a second name
   resolution during a fetch, or a pin that silently fails open.
 - A URL that `ssrfr` checks as one host while libcurl connects to another.

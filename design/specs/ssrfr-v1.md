@@ -603,7 +603,7 @@ chain with `from = NULL`. *Amended 2026-09-27* (`SSRF-fvtqbanc`).
 
 ### 2.7 A batch of prepared hops **[ratified]**
 
-*Ratified 2026-12-24* (§8 item 37, #16, ADR 0009). Not yet implemented (#5).
+*Ratified 2026-12-24* (§8 item 37, #16, ADR 0009). Implemented in #5.
 
 ```
 ssrf_fetch_batch(hops, max_active)   → a list of outcomes, one for each hop

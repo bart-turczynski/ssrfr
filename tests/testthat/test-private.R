@@ -379,7 +379,7 @@ test_that("a progress-only header stop cancels before any delivery", {
 
 test_that("a failed cut keeps only deliveries accepted before the cut", {
   make_callback <- attempt_address_on_body
-  for (field in c("chunks", "cut")) {
+  for (field in c("recent", "cut")) {
     local({
       local_mocked_bindings(attempt_address_on_body = function(seen, ...) {
         accept <- make_callback(seen, ...)

@@ -211,6 +211,7 @@ dep_nslookup <- function(query) {
 # until the TCP connection was established; 0 when it never was) and `times`.
 dep_curl_transfer <- function(opts, on_body, debug, progress) {
   pool <- curl::new_pool(total_con = 1L, host_con = 1L, multiplex = FALSE)
+  count_curl_pool(pool)
   close <- function() {
     for (h in curl::multi_list(pool)) {
       curl::multi_cancel(h)
@@ -261,6 +262,47 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   }
   started <- TRUE
   list(round = round, result = result, close = close)
+}
+
+# How many pools R has not freed yet. A transfer that has ended has no
+# connection left, but its pool keeps 2 to 4 files open, by system, until R's
+# garbage collector frees it: curl offers no way to close one. R collects by
+# memory, not by files, so a long batch could leave hundreds behind. Once a
+# process has no file left to open, libcurl can't connect, and the fetch fails
+# as `pin-mismatch` (design/evidence/2026-12-24-batch-open-files.R).
+#
+# `made` and `freed` count up apart, each written in one place: a finalizer can
+# run in the middle of any other expression, and one shared count would lose
+# what it wrote there.
+curl_pools <- new.env(parent = emptyenv())
+curl_pools$made <- 0
+curl_pools$freed <- 0
+
+# The most pools held at one time: 100, the most a batch uses at once, and 50
+# that wait to be freed. That is some 600 files, where a process can often
+# open 1,024.
+most_curl_pools <- 150
+
+count_curl_pool <- function(pool) {
+  curl_pools$made <- curl_pools$made + 1
+  # A function made here would hold `pool`, and so keep it alive.
+  reg.finalizer(pool, count_freed_curl_pool)
+}
+
+count_freed_curl_pool <- function(pool) {
+  curl_pools$freed <- curl_pools$freed + 1
+}
+
+curl_pools_held <- function() curl_pools$made - curl_pools$freed
+
+# Makes room for one more pool. Freeing the others takes as long as R needs to
+# go through its memory, so the engine calls this before a transfer's time is
+# read (R/engine.R).
+free_curl_pools <- function() {
+  if (curl_pools_held() >= most_curl_pools) {
+    gc(verbose = FALSE)
+  }
+  invisible()
 }
 
 # A transfer's shared state before its first round, which its callbacks and
@@ -682,7 +724,7 @@ run_round <- function(transfer, alone = FALSE) {
         return(wait)
       }
       if (wait > 0) {
-        Sys.sleep(wait)
+        wait_for(wait)
       }
     }
   }

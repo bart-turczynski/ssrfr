@@ -1,5 +1,8 @@
 # ssrfr 1.1.0
 
+* `ssrf_fetch_batch()` fetches several prepared hops at once, up to a `max_active` the caller sets (#5).
+* A long run of fetches no longer leaves ever more files open, about 600 at most, which could end as `"pin-mismatch"` (#5).
+* A body that arrives in very many small pieces no longer takes R longer the more of them there are (#5).
 * `ssrf_fetch_private()` can retain bounded response headers and accepted failure prefixes for sensitive extraction (SSRF-wfrlbgaj).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).
 * `ssrf_prepare_hop_diagnostic()` and `ssrf_fetch_diagnostic()` return private DNS and attempt observations alongside ordinary results (SSRF-spredjia).

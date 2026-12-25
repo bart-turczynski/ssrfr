@@ -13,6 +13,7 @@ reference:
     contents:
       - ssrf_prepare_hop
       - ssrf_fetch
+      - ssrf_fetch_batch
       - ssrf_fetch_chain
       - ssrf_hop_record
       - ssrf_prepare_hop_diagnostic

@@ -41,9 +41,10 @@ connected_cause <- function(error) {
 #' spent binding stays readable: its `state` records the response status,
 #' the `Location` field, the address the connection was pinned to, the
 #' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
-#' (`accept_encoding`) and each address tried. A recorded status alone does
-#' not mean the fetch succeeded: a size-limit failure and a
-#' `"redirect-limit"` refusal record one too.
+#' (`accept_encoding`), each address tried and the seconds its chain has used
+#' (`elapsed`): in lookups and fetches, `budget$elapsed` of them before this
+#' fetch. A recorded status alone does not mean the fetch succeeded: a
+#' size-limit failure and a `"redirect-limit"` refusal record one too.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be
@@ -59,10 +60,13 @@ connected_cause <- function(error) {
 #' including any interim `1xx` responses and the trailer fields of a chunked
 #' body, as it arrives;
 #' `connect_timeout` bounds each connection attempt and `total_timeout` the
-#' time spent in `ssrfr` for the chain, decoding included. Under the policy's
-#' `truncate_body = TRUE`, a `2xx` body over `max_response_size` is the one
-#' exception to a whole body: the transfer still stops at the limit, and
-#' the response keeps the body's first `max_response_size` decoded bytes.
+#' time spent in `ssrfr` for the chain, decoding included. Decoding is not
+#' interrupted, though: a body compressed several times over can take longer
+#' than the time left, and the fetch fails only once libcurl is done with what
+#' it has read. Under the policy's `truncate_body = TRUE`, a `2xx` body over
+#' `max_response_size` is the one exception to a whole body: the transfer still
+#' stops at the limit, and the response keeps the body's first
+#' `max_response_size` decoded bytes.
 #'
 #' A redirect is returned, not followed: its status and `Location` are in the
 #' response, and the next hop is prepared with
@@ -240,10 +244,17 @@ new_attempt <- function(
   address,
   remaining,
   capabilities,
-  counter = NULL
+  counter = NULL,
+  beside = FALSE
 ) {
   policy <- binding$policy
-  opts <- transport_options(binding, address, remaining(), capabilities)
+  opts <- transport_options(
+    binding,
+    address,
+    remaining(),
+    capabilities,
+    beside
+  )
   seen <- attempt_address_seen()
   header_check <- attempt_address_header_check(seen, policy, binding)
   list(
@@ -305,15 +316,23 @@ attempt_connected <- function(attempt, transfer, binding) {
 
 # --- the body -----------------------------------------------------------------
 # The decoded body as the guard accepts it, and the one place that says which
-# bytes it accepted. An environment: `chunks`, the deliveries kept; `bytes`,
-# their sum; and, once a delivery passed max_response_size (§5.3), `before_cut`,
-# the sum before it, `reached`, the sum with it, and `cut`, whether the part of
-# it up to the limit was kept (truncate_body). That part is provisional: only
-# the status libcurl reports, known once the transfer has ended, makes the cut
-# body a response (attempt_address_recorded()).
+# bytes it accepted. An environment: `chunks` and then `recent`, the deliveries
+# kept, which body_chunks() reads as one list; `bytes`, their sum; and, once a
+# delivery passed max_response_size (§5.3), `before_cut`, the sum before it,
+# `reached`, the sum with it, and `cut`, whether the part of it up to the limit
+# was kept (truncate_body). That part is provisional: only the status libcurl
+# reports, known once the transfer has ended, makes the cut body a response
+# (attempt_address_recorded()).
+#
+# A server chooses how many deliveries a body takes, down to one for each byte.
+# R copies a list held in an environment whenever it grows, so with a single
+# list a body in tiny deliveries kept R busy for as long as the server liked,
+# and the hops beside it in a batch timed out (§2.7). So `recent` stays short:
+# once full, it becomes one chunk.
 new_body <- function() {
   body <- new.env(parent = emptyenv())
   body$chunks <- list()
+  body$recent <- list()
   body$bytes <- 0
   body$before_cut <- NULL
   body$reached <- NULL
@@ -323,8 +342,23 @@ new_body <- function() {
 
 body_keep <- function(body, x) {
   body$bytes <- body$bytes + length(x)
-  body$chunks[[length(body$chunks) + 1L]] <- x
+  body_append(body, x)
 }
+
+# The most deliveries `recent` holds.
+most_recent_chunks <- 256L
+
+# Appends before it merges, so a merge that fails has kept `x`. No step between
+# the two assignments can fail, so nothing is held twice.
+body_append <- function(body, x) {
+  body$recent[[length(body$recent) + 1L]] <- x
+  if (length(body$recent) >= most_recent_chunks) {
+    body$chunks <- c(body$chunks, list(do.call(c, body$recent)))
+    body$recent <- NULL
+  }
+}
+
+body_chunks <- function(body) c(body$chunks, body$recent)
 
 # Records that delivery `x` passed the limit. It comes before body_keep_cut(),
 # so the accepted boundary stands even if staging the cut fails.
@@ -336,7 +370,7 @@ body_pass_limit <- function(body, x) {
 # Keeps the part of delivery `x` up to `limit` bytes in all, cut at a byte.
 body_keep_cut <- function(body, x, limit) {
   keep <- limit - body$bytes
-  body$chunks[[length(body$chunks) + 1L]] <- x[seq_len(keep)]
+  body_append(body, x[seq_len(keep)])
   body$bytes <- body$bytes + keep
   body$cut <- TRUE
 }
@@ -348,6 +382,7 @@ body_keep_cut <- function(body, x, limit) {
 # failed, perhaps between counting a delivery and keeping it: then the chunks
 # themselves are measured, and `size` is NULL when they cannot be.
 body_accepted <- function(body, confirmed, stored) {
+  chunks <- body_chunks(body)
   size <- if (confirmed) {
     body$bytes
   } else if (!is.null(body$before_cut)) {
@@ -355,9 +390,9 @@ body_accepted <- function(body, confirmed, stored) {
   } else if (stored) {
     body$bytes
   } else {
-    body_measured(body$chunks)
+    body_measured(chunks)
   }
-  list(chunks = body$chunks, size = size)
+  list(chunks = chunks, size = size)
 }
 
 body_measured <- function(chunks) {
@@ -698,7 +733,7 @@ attempt_address_response <- function(seen, transfer, binding) {
       location_count = length(locations)
     ))
   }
-  chunks <- seen$body$chunks
+  chunks <- body_chunks(seen$body)
   body <- if (length(chunks)) do.call(c, chunks) else raw()
   response <- new_ssrf_response(status, headers, body)
   # Under truncate_body, every response says whether its body was cut, and

@@ -43,9 +43,11 @@ rurl_parse_args <- c(
   )
 )
 
-# Calls `fn(...)` and returns its value when `valid()` accepts it, else NULL.
+# Calls `fn(...)` and returns its value when `valid()` accepts it, else NULL. A
+# caller's time limit is no failure of the dependency and ends the call
+# (catch_error()). One that a dependency catches itself is lost.
 dep_call <- function(fn, ..., valid) {
-  tryCatch(
+  catch_error(
     {
       out <- withCallingHandlers(
         fn(...),
@@ -54,7 +56,7 @@ dep_call <- function(fn, ..., valid) {
       )
       if (!is.null(out) && isTRUE(valid(out))) out else NULL
     },
-    error = function(e) NULL
+    function(cnd) NULL
   )
 }
 
@@ -198,11 +200,13 @@ dep_nslookup <- function(query) {
 # none of this, so a test with a quitting hook checks it. curl evaluates its
 # final, empty delivery with Rf_eval(), where an abort would escape, so that
 # one never aborts. A stop with no delivery after it ends in round(), which
-# then cancels the transfer, within the round the stop came in. Each callback
-# runs with interrupts suspended: a top-level call would otherwise swallow a
-# user's interrupt that R acted on inside it, so it stays pending until curl
-# or the caller's loop checks for it, outside any callback, and propagates,
-# leaving the caller to find the binding spent.
+# then cancels the transfer, within the round the stop came in. A round and
+# each callback run with interrupts suspended: a top-level call would otherwise
+# swallow a user's interrupt that R acted on inside it, or a time limit R raised
+# there (catch_error(), R/utils.R). So R looks for neither until the round is
+# over, in the caller's loop (run_round()), where both propagate and leave the
+# caller to find the binding spent. Each callback suspends them itself as well,
+# whatever calls it.
 #
 # result() returns a list: `aborted` (TRUE when a callback ended the
 # transfer), `failed` (the labels of the callbacks that raised an error, in
@@ -219,7 +223,7 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   count_curl_pool(pool)
   close <- function() {
     for (h in curl::multi_list(pool)) {
-      curl::multi_cancel(h)
+      suspendInterrupts(curl::multi_cancel(h))
     }
   }
   started <- FALSE
@@ -252,12 +256,13 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   # takes effect before libcurl reads again.
   round <- function() {
     events <- outcome$events
-    curl::multi_run(timeout = 0, pool = pool)
-    if (outcome$stopped) {
-      curl::multi_cancel(handle)
-      return(NA_real_)
-    }
-    if (!length(curl::multi_list(pool))) {
+    suspendInterrupts({
+      curl::multi_run(timeout = 0, pool = pool)
+      if (outcome$stopped) {
+        curl::multi_cancel(handle)
+      }
+    })
+    if (outcome$stopped || !length(curl::multi_list(pool))) {
       return(NA_real_)
     }
     dep_curl_transfer_pause(pool, outcome, outcome$events == events)
@@ -477,9 +482,9 @@ dep_curl_transfer_message <- function(fail) {
 # string, or NULL for any other shape, a condition included whose message is
 # not one. Nothing here errors.
 dep_curl_error_text <- function(fail) {
-  text <- tryCatch(
+  text <- catch_error(
     if (inherits(fail, "condition")) conditionMessage(fail) else unclass(fail),
-    error = function(e) NULL
+    function(cnd) NULL
   )
   if (is.character(text) && length(text) == 1L && !is.na(text)) text
 }
@@ -611,7 +616,7 @@ read_pton <- function(text) {
 # Whether `a`, a read_pton() value, is an address: TRUE, FALSE when it is NA,
 # or NULL when raddr can't say.
 pton_is_address <- function(a) {
-  missing <- tryCatch(is.na(a), error = function(e) NULL)
+  missing <- catch_error(is.na(a), function(cnd) NULL)
   if (!is.logical(missing) || length(missing) != 1L || is.na(missing)) {
     return(NULL)
   }
@@ -671,7 +676,7 @@ read_embeddings <- function(x) {
   }
   rows <- e[[1L]]
   n <- length(rows)
-  fields <- tryCatch(read_embeddings_fields(rows, n), error = function(e) NULL)
+  fields <- catch_error(read_embeddings_fields(rows, n), function(cnd) NULL)
   if (is.null(fields) || anyNA(fields$address)) {
     return(NULL)
   }
@@ -753,11 +758,21 @@ open_transfer <- function(attempt) {
 # ended, not NaN. A transfer that is `alone`, the only one of its run, has no
 # other to make way for, so it runs, waits included, until it has ended: a
 # large body takes hundreds of rounds, and one dep_call() then does for all.
+#
+# R looks at a time limit while it waits. After a round that leaves nothing to
+# wait for it has to be asked to, or a server that keeps sending could hold the
+# limit up for round after round (ssrfr#39).
 run_round <- function(transfer, alone = FALSE) {
   run <- function() {
     repeat {
       wait <- transfer$round()
-      if (!alone || !run_round_waits(wait)) {
+      if (!run_round_waits(wait)) {
+        return(wait)
+      }
+      if (wait == 0) {
+        look_at_limits()
+      }
+      if (!alone) {
         return(wait)
       }
       if (wait > 0) {
@@ -851,9 +866,9 @@ read_curl_capabilities <- function() {
   if (is.null(v) || is.null(o)) {
     return(NULL)
   }
-  version <- tryCatch(
+  version <- catch_error(
     numeric_version(sub("[^0-9.].*$", "", v$version)),
-    error = function(e) NULL
+    function(cnd) NULL
   )
   if (is.null(version)) {
     return(NULL)

@@ -86,14 +86,17 @@ spend_binding <- function(binding) {
 #
 # A fetch by itself is `alone`: with no other to make way or account for, it
 # runs its transfer in one go, and an R error raised while it waits becomes its
-# outcome. ssrf_fetch_batch() says FALSE even for one hop, because such an
-# error has to end a batch with no outcomes (§2.7). One that is not `alone`
-# also reads less in a round (transport_options()).
+# outcome, unless it is a time limit of the caller's (§2.5). ssrf_fetch_batch()
+# says FALSE even for one hop, because any such error has to end a batch with no
+# outcomes (§2.7). One that is not `alone` also reads less in a round
+# (transport_options()).
 run_fetches <- function(
   fetches,
   slots = length(fetches),
   alone = length(fetches) == 1L
 ) {
+  # Before abandon_fetches() could ask for them in a call that was cut short.
+  force(fetches)
   run <- new_run(alone)
   on.exit(abandon_fetches(fetches, run), add = TRUE)
   active <- list()

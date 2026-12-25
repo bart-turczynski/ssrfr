@@ -46,8 +46,8 @@
 #'
 #' The whole list is checked before any connection. Once it passes, every
 #' binding in it is spent, those still waiting for a slot included. An
-#' interrupt closes every open connection and returns no outcomes, and every
-#' binding stays spent.
+#' interrupt, or a time limit the caller set with [setTimeLimit()], closes every
+#' open connection and returns no outcomes, and every binding stays spent.
 #'
 #' @section Open files:
 #' Each hop being fetched needs about four open files, fewer on some systems.

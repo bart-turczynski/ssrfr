@@ -28,6 +28,15 @@ wait_for <- function(seconds) {
   Sys.sleep(seconds)
 }
 
+# Lets R act on an interrupt, or on a time limit of the caller's, that came
+# while interrupts were suspended. A sleep of no length is one look, and R acts
+# on a limit only at every sixth.
+look_at_limits <- function() {
+  for (look in 1:6) {
+    Sys.sleep(0)
+  }
+}
+
 #' Prepare one guarded hop
 #'
 #' Decides whether a URL may be fetched under a policy and, when it may,
@@ -171,7 +180,9 @@ wait_for <- function(seconds) {
 #'   }
 #'   A refusal and a failure name the hop, and the host and address where
 #'   they are known, for the operator; project them with
-#'   [ssrf_public_reason()] before an untrusted party sees them.
+#'   [ssrf_public_reason()] before an untrusted party sees them. A time limit
+#'   the caller set with [setTimeLimit()] is neither: it ends the call with
+#'   R's error.
 #'
 #' @seealso [ssrf_fetch()] to fetch through a binding; [ssrf_fetch_chain()]
 #'   to follow a whole redirect chain; [ssrf_policy()] for the rules;

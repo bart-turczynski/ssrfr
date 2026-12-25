@@ -70,8 +70,11 @@ HTTP/1.1 on a new connection that is closed when the fetch returns.
 \details{
 A binding is single-use. \code{ssrf_fetch()} spends it on entry, so a second
 call with the same binding is an error of class
-\code{ssrfr_error_spent_binding}, even when the first was interrupted. The
-spent binding stays readable: its \code{state} records the response status,
+\code{ssrfr_error_spent_binding}, even when the first was interrupted. A time
+limit the caller set with \code{\link[=setTimeLimit]{setTimeLimit()}} ends the call with R's error, as
+an interrupt does, and closes the connection.
+
+The spent binding stays readable: its \code{state} records the response status,
 the \code{Location} field, the address the connection was pinned to, the
 \code{Accept-Encoding} value \code{ssrfr} asked libcurl to send on that connection
 (\code{accept_encoding}), each address tried and the seconds its chain has used

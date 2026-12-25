@@ -135,7 +135,7 @@ parse_hop_start <- function(url, policy, base, base_scheme) {
   refuse <- function(...) {
     list(finding = new_finding("parse", 1L, ...))
   }
-  octets <- tryCatch(nchar(url, type = "bytes"), error = function(e) NA)
+  octets <- catch_error(nchar(url, type = "bytes"), function(cnd) NA)
   if (is.na(octets) || octets > policy$max_url_length) {
     return(refuse(check = "length", limit = "max_url_length"))
   }
@@ -364,9 +364,9 @@ parse_boundary_host_kind <- function(host, is_ip) {
 # still gives FALSE, a refusal (INV-11).
 printable_ascii <- function(x) {
   is_string(x) &&
-    isTRUE(tryCatch(
+    isTRUE(catch_error(
       !grepl("[^\\x21-\\x7e]", x, perl = TRUE, useBytes = TRUE),
-      error = function(e) FALSE
+      function(cnd) FALSE
     ))
 }
 

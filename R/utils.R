@@ -31,9 +31,9 @@ is_text <- function(x) {
 }
 
 # is_text() for unmarked strings in a session that is neither UTF-8 nor Latin-1.
-# A string of ASCII alone is text in all of them; R converts none. In a C session
-# nothing else is, and no conversion is asked. In another, enc2utf8() must keep
-# what it converts (converts_whole()).
+# A string of ASCII alone is text in all of them; R converts none. In a C
+# session nothing else is, and no conversion is asked. In another, enc2utf8()
+# must keep what it converts (converts_whole()).
 is_session_text <- function(x) {
   text <- is_ascii(x)
   if (Sys.getlocale("LC_CTYPE") %in% c("C", "POSIX")) {
@@ -53,7 +53,7 @@ is_ascii <- function(x) {
 # A letter that the session's encoding holds under two codes can come back under
 # the other, and such a string counts as no text.
 converts_whole <- function(string) {
-  tryCatch(
+  catch_error(
     {
       utf8 <- enc2utf8(string)
       codes <- utf8ToInt(utf8)
@@ -61,7 +61,7 @@ converts_whole <- function(string) {
       identical(charToRaw(enc2native(utf8)), charToRaw(string)) &&
         !any(is_ascii(enc2native(letters)))
     },
-    error = function(cnd) FALSE
+    function(cnd) FALSE
   )
 }
 
@@ -81,6 +81,39 @@ as_utf8 <- function(x) {
 
 # Whether each string is marked "bytes": after as_utf8(), whether it is no text.
 is_bytes <- function(x) Encoding(x) == "bytes"
+
+# `expr`, or what `failed` makes of the error it raises. Every handler of any
+# error goes through here, because a caller's time limit (setTimeLimit()) is
+# one, and it has to end the call. R lifts a limit as it raises it, so one that
+# is caught is lost: the fetch would fail and the call go on (ssrfr#39). An
+# interrupt is no error and needs no help. Nor does a handler that
+# suspendInterrupts() surrounds, where R raises no limit.
+catch_error <- function(expr, failed) {
+  tryCatch(expr, error = function(cnd) {
+    if (is_time_limit(cnd)) stop(cnd) else failed(cnd)
+  })
+}
+
+# catch_error() for a reading that must have no effect at all: a warning or a
+# message stops it as well.
+catch_condition <- function(expr, failed) {
+  tryCatch(catch_error(expr, failed), warning = failed, message = failed)
+}
+
+# Whether `cnd` is what R raises when a time limit is reached. It has no class,
+# so its text tells, which R translates.
+is_time_limit <- function(cnd) {
+  text <- .subset2(cnd, "message")
+  is_string(text) &&
+    text %in%
+      gettext(
+        "reached elapsed time limit",
+        "reached session elapsed time limit",
+        "reached CPU time limit",
+        "reached session CPU time limit",
+        domain = "R"
+      )
+}
 
 # Every ssrfr class prints its format() method, one element per line. The
 # methods share this one function rather than seven copies of its body.

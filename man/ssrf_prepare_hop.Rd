@@ -51,7 +51,9 @@ when resolution used up the policy's \code{total_timeout}.}
 }
 A refusal and a failure name the hop, and the host and address where
 they are known, for the operator; project them with
-\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted party sees them.
+\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted party sees them. A time limit
+the caller set with \code{\link[=setTimeLimit]{setTimeLimit()}} is neither: it ends the call with
+R's error.
 }
 \description{
 Decides whether a URL may be fetched under a policy and, when it may,

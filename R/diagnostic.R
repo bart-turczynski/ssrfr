@@ -171,8 +171,7 @@ observe_agreement <- function(obs, agree, hosts) {
 # Only force observation expressions here. Guard work runs outside this scope.
 observe <- function(obs, expr) {
   if (!is.null(obs)) {
-    failed <- function(cnd) obs$complete <- FALSE
-    tryCatch(force(expr), warning = failed, error = failed, message = failed)
+    catch_condition(expr, function(cnd) obs$complete <- FALSE)
   }
   invisible(NULL)
 }

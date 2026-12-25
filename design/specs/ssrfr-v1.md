@@ -549,6 +549,13 @@ and carries no ability to open a connection.
   which resolves and validates afresh; on a redirect hop it passes the same
   `from`, which stays referenceable. `total_timeout` bounds one pass down the
   chain; it does not count attempts the caller discarded.
+- **A time limit of the caller's ends the call.** R raises an error when a limit
+  the caller set with `setTimeLimit()` or `setSessionTimeLimit()` is reached.
+  Like an interrupt, it is no outcome of the hop: it reaches the caller, every
+  open connection is closed, and a binding that was being fetched stays spent.
+  One that passes while libcurl reads what a server sent is acted on when libcurl
+  is done with that. The one exception is a limit that a dependency catches
+  itself. *Added 2026-12-25* (#39).
 - **A binding captures its policy by value** at prepare time. It therefore cannot
   be invalidated by a later policy change, because it holds no reference to one.
 - **Per-hop policy, chain-scoped budgets.** On a redirect hop, the `policy`
@@ -648,8 +655,9 @@ any redirect and passes it in a later batch.
 - **Independence.** A refusal, failure or limit in one hop does not stop or
   change another. Each connection attempt has its own handle and its own pool
   (INV-5, INV-6), and nothing one hop received is visible to another.
-- **Interrupt.** An interrupt, or an unexpected R error inside `ssrfr`, closes
-  every open connection and returns no outcomes. Every binding stays spent.
+- **Interrupt.** An interrupt, a time limit of the caller's (§2.5) or an
+  unexpected R error inside `ssrfr` closes every open connection and returns no
+  outcomes. Every binding stays spent.
 - **Memory.** Every body is held until the call returns. The help page says so
   and advises modest batches.
 
@@ -2667,6 +2675,9 @@ From 2026-09-30 they are also logged here:
 - **2026-12-25** (#45). §2.3: a header value that is not text is refused, unless
   it is marked as bytes, and the plan's rules read names and values byte by byte.
   No reason code, cause, check or misuse class changes.
+- **2026-12-25** (#39). §2.5, §2.7 and INV-11: a time limit the caller set ends
+  the call with R's error, as an interrupt does; before, the hop it struck failed
+  and the call went on. No reason code, cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -3036,7 +3047,8 @@ resolution, connection, or request (`r-binding.md` §7).
 Any error in parsing, resolution, or classification MUST result in refusal. There
 is no path from "we could not determine this" to "proceed". (A failed
 resolution is reported as the operational cause `unresolvable` (§6.6) rather
-than a policy reason; either way no connection is made.)
+than a policy reason; either way no connection is made. A time limit of the
+caller's is no such error: it ends the call, §2.5.)
 
 **Rationale.** A literal that the address decoder cannot interpret MUST NOT fall
 through to a default allow. The inherited implementation had exactly this hole

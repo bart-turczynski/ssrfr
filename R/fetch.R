@@ -37,8 +37,11 @@ connected_cause <- function(error) {
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
-#' `ssrfr_error_spent_binding`, even when the first was interrupted. The
-#' spent binding stays readable: its `state` records the response status,
+#' `ssrfr_error_spent_binding`, even when the first was interrupted. A time
+#' limit the caller set with [setTimeLimit()] ends the call with R's error, as
+#' an interrupt does, and closes the connection.
+#'
+#' The spent binding stays readable: its `state` records the response status,
 #' the `Location` field, the address the connection was pinned to, the
 #' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
 #' (`accept_encoding`), each address tried and the seconds its chain has used

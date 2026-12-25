@@ -241,10 +241,17 @@ new_attempt <- function(
   address,
   remaining,
   capabilities,
-  counter = NULL
+  counter = NULL,
+  beside = FALSE
 ) {
   policy <- binding$policy
-  opts <- transport_options(binding, address, remaining(), capabilities)
+  opts <- transport_options(
+    binding,
+    address,
+    remaining(),
+    capabilities,
+    beside
+  )
   seen <- attempt_address_seen()
   header_check <- attempt_address_header_check(seen, policy, binding)
   list(

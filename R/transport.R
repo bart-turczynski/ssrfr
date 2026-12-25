@@ -106,6 +106,10 @@ pin_entry <- function(host, address) {
   paste0(key, "::", pin_target(address), ":")
 }
 
+# Bytes; libcurl's own size is 16 KiB. Smaller ones bound a round tighter, but
+# cost a large body several times the CPU.
+beside_buffer_size <- 4096L
+
 # Milliseconds for a libcurl timeout option: at least 1, at most what an R
 # integer holds.
 as_timeout_ms <- function(seconds) {
@@ -190,7 +194,19 @@ request_options_method <- function(opts, body, method) {
 # body is within `max_response_size`: a HEAD, which has no body, and a
 # compressed body larger on the wire than decoded. The limit is the decoded
 # byte count the write callback keeps (§5.3; R/fetch.R).
-transport_options <- function(binding, address, remaining, capabilities) {
+#
+# An attempt that is `beside` others gets a small receive buffer as well. In
+# one round libcurl reads several buffers full before it returns, and every
+# delivery it makes from them costs R time the hops beside it are charged for
+# (§2.7), so a server that sends a body in tiny chunks could take seconds of
+# it. A fetch by itself keeps libcurl's size, which is faster for a large body.
+transport_options <- function(
+  binding,
+  address,
+  remaining,
+  capabilities,
+  beside = FALSE
+) {
   policy <- binding$policy
   c(
     list(
@@ -204,6 +220,7 @@ transport_options <- function(binding, address, remaining, capabilities) {
       connecttimeout_ms = as_timeout_ms(min(policy$connect_timeout, remaining)),
       timeout_ms = as_timeout_ms(remaining)
     ),
+    if (beside) list(buffersize = beside_buffer_size),
     request_options(binding$request, policy)
   )
 }

@@ -69,7 +69,8 @@ spend_binding <- function(binding) {
 # A fetch by itself is `alone`: with no other to make way or account for, it
 # runs its transfer in one go, and an R error raised while it waits becomes its
 # outcome. ssrf_fetch_batch() says FALSE even for one hop, because such an
-# error has to end a batch with no outcomes (§2.7).
+# error has to end a batch with no outcomes (§2.7). One that is not `alone`
+# also reads less in a round (transport_options()).
 run_fetches <- function(
   fetches,
   slots = length(fetches),
@@ -144,7 +145,7 @@ start_fetch <- function(fetch, alone) {
 
 # Starts the attempt at the next validated address. Interrupts wait until
 # the open transfer is where abandon_fetches() finds it.
-start_attempt <- function(fetch) {
+start_attempt <- function(fetch, alone) {
   # Before the time left is read: start_fetch() has just done it for a first
   # attempt, so here it can only delay a failover.
   free_curl_pools()
@@ -160,7 +161,8 @@ start_attempt <- function(fetch) {
     binding$validated[[length(fetch$endings) + 1L]],
     fetch$remaining,
     fetch$capabilities,
-    if (!is.null(fetch$obs)) new_delivery_counter()
+    if (!is.null(fetch$obs)) new_delivery_counter(),
+    beside = !alone
   )
   suspendInterrupts(fetch$transfer <- open_transfer(fetch$attempt))
   if (is.null(fetch$transfer)) {
@@ -174,7 +176,7 @@ start_attempt <- function(fetch) {
 # something to do.
 service_fetch <- function(fetch, alone) {
   if (is.null(fetch$transfer)) {
-    start_attempt(fetch)
+    start_attempt(fetch, alone)
     if (!is.null(fetch$result)) {
       return(0)
     }

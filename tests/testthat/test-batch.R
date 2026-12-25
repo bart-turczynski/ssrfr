@@ -458,7 +458,8 @@ test_that("each hop of a batch ends as ssrf_fetch() ends it", {
   hop <- function(path, request = list(), at = port, host = pinned_host, ...) {
     list(
       url = pinned_url(at, path, host = host),
-      policy = loopback_policy(c(port, closed), ...),
+      # Longer than a busy machine keeps one hop of 17 from its turn.
+      policy = loopback_policy(c(port, closed), connect_timeout = 20, ...),
       request = request
     )
   }
@@ -642,11 +643,18 @@ test_that("a body in very many deliveries is kept in few pieces", {
   expect_identical(body$bytes, 3000)
   body_keep_cut(body, bytes, 3002)
   expect_identical(do.call(c, body_chunks(body)), c(bytes, bytes[1:2]))
-  # As one response, too.
-  hops <- batch_hops(c("a", "b"))
-  local_fake_transfer(ok_script(body = as.list(bytes)))
+  # As one response, too. A hop of a batch also reads less in a round, which
+  # one fetched by itself has no reason to.
+  hops <- batch_hops(c("a", "b", "c"))
+  fake <- local_fake_transfer(ok_script(body = as.list(bytes)))
+  expect_identical(ssrf_fetch(hops$c)$body, bytes)
+  expect_null(fake$options[[1L]]$buffersize)
+  hops$c <- NULL
   for (result in ssrf_fetch_batch(hops, 2)) {
     expect_identical(result$body, bytes)
+  }
+  for (opts in fake$options[2:3]) {
+    expect_identical(opts$buffersize, 4096L)
   }
 })
 

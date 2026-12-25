@@ -29,7 +29,11 @@
 #' A hop's `total_timeout` runs from its own start to its own end. Waiting for
 #' a slot is not charged, nor is waiting for the other hops to finish. The
 #' clock is wall time, so it includes the moments R spends on the hops running
-#' beside it. Nothing limits the time of the call as a whole.
+#' beside it. A server that sends its body in very many tiny pieces makes those
+#' longer, and several such servers at once can make other hops time out. Fetch
+#' URLs from sources that must not slow each other down in batches of their
+#' own, or with a low `max_active`. Nothing limits the time of the call as a
+#' whole.
 #'
 #' `max_active` limits the hops fetched at once in this call. It does not pace
 #' requests to a host: an application that must be gentle with one spaces the

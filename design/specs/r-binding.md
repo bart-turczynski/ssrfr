@@ -383,6 +383,7 @@ for a `::1` client, so the dialed address comes from the `debugfunction` trace
 | `cookiejar` | never set | it writes received cookies to disk at cleanup |
 | `connecttimeout`, `timeout` | finite | libcurl's `timeout` default is **0 = never** |
 | `maxfilesize` | never set | see below |
+| `buffersize` | `4096L` in a batch, else libcurl's 16 KiB | bounds what one round of a hop costs the hops beside it (spec §2.7): libcurl fills its buffer several times a round and calls R for every chunk of the body, down to one a byte |
 | `path_as_is` | `1L` | libcurl removes no dot segments; `rurl`'s WHATWG serialization has already removed them, `%2e` forms included (`design/evidence/2026-09-25-dot-segments.R`), so this only makes the serialized path the one sent (`ssrfr-v1.md` §8 item 24). It does not make the whole request line equal the recorded URL |
 | `altsvc`, `hsts` | never set | INV-10 |
 | `unix_socket_path`, `abstract_unix_socket` | never set | container control planes |

@@ -908,11 +908,11 @@ test_that("only libcurl's own word names the address the pin gave it", {
     `within a text` = list(
       list(0L, "Host multi\nConnecting to hostname: 192.0.2.1\n")
     ),
-    `no text of libcurl's` = list(
-      list(1L, "Connecting to hostname: 192.0.2.1\n"),
-      list(2L, "Connecting to hostname: 192.0.2.1\n"),
-      list(3L, "Connecting to hostname: 192.0.2.1\n")
-    )
+    # libcurl's types of what is no text of its own, each on its own: together
+    # they would fail as three lines.
+    `a header received` = list(list(1L, "Connecting to hostname: 192.0.2.1\n")),
+    `a header sent` = list(list(2L, "Connecting to hostname: 192.0.2.1\n")),
+    `a body received` = list(list(3L, "Connecting to hostname: 192.0.2.1\n"))
   )
   for (case in names(wrong)) {
     said <- do.call(heard, wrong[[case]])
@@ -921,6 +921,21 @@ test_that("only libcurl's own word names the address the pin gave it", {
   # A gate that can't read an address confirms nothing (INV-11).
   local_mocked_bindings(canonical_address = function(text) NA_character_)
   expect_false(pin_taken(heard(line("192.0.2.1")), "192.0.2.1"))
+})
+
+# A server's own words, as in a header, don't say where the connection went.
+test_that("only libcurl's own word names the peer", {
+  heard <- function(type) {
+    seen <- attempt_address_seen()
+    debug <- attempt_address_debug(seen)
+    debug(type, charToRaw("Trying 192.0.2.1:80...\n"))
+    debug(type, charToRaw("Connected to 192.0.2.1 (192.0.2.1) port 80\n"))
+    seen$trace
+  }
+  expect_length(heard(0L), 2L)
+  for (type in 1:6) {
+    expect_length(heard(type), 0L)
+  }
 })
 
 # §6.6: a transport error once connected is mapped by its curl class. Every

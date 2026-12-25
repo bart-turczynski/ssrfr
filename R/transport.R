@@ -9,7 +9,13 @@
 # The options every attempt carries, whatever the hop (r-binding.md §5).
 # ssrfr never relies on a default of curl's new_handle(): each row that the
 # package sets is overridden here.
+#
+# `accept_encoding` is the one coding asked for. `http_content_decoding` off
+# leaves the body as the server sent it: ssrfr unpacks gzip itself, in steps
+# it can stop between, and refuses any other coding (§5.3; R/unpack.R).
 fixed_transport_options <- list(
+  accept_encoding = "gzip",
+  http_content_decoding = 0L,
   followlocation = 0L,
   forbid_reuse = 1L,
   dns_cache_timeout = 0L,
@@ -78,13 +84,6 @@ protocol_options <- function(capabilities) {
       redir_protocols = curlproto_http_https
     )
   }
-}
-
-# The Accept-Encoding the transport sends, which is also what it decodes
-# (§5.3; r-binding.md §5, "accept_encoding"). Never NULL, which would deliver
-# compressed bytes past the decoded-byte counter.
-accept_encoding_value <- function(capabilities) {
-  if (isTRUE(capabilities$zlib)) "gzip, deflate" else "identity"
 }
 
 # An address as the target of a connect_to entry: an IPv6 address bracketed.
@@ -192,8 +191,9 @@ request_options_method <- function(opts, body, method) {
 # `maxfilesize` is never set. libcurl compares it with the declared
 # Content-Length and the wire bytes, so it refuses responses whose decoded
 # body is within `max_response_size`: a HEAD, which has no body, and a
-# compressed body larger on the wire than decoded. The limit is the decoded
-# byte count the write callback keeps (§5.3; R/fetch.R).
+# compressed body larger on the wire than decoded. The limits are the counts
+# attempt_address_take() and attempt_address_take_packed() keep (§5.3;
+# R/fetch.R).
 #
 # An attempt that is `beside` others gets a small receive buffer as well. In
 # one round libcurl reads several buffers full before it returns, and every
@@ -216,7 +216,6 @@ transport_options <- function(
     protocol_options(capabilities),
     fixed_transport_options,
     list(
-      accept_encoding = accept_encoding_value(capabilities),
       connecttimeout_ms = as_timeout_ms(min(policy$connect_timeout, remaining)),
       timeout_ms = as_timeout_ms(remaining)
     ),

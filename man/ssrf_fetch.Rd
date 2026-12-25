@@ -78,19 +78,25 @@ address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
 another address.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
-policy's limits: \code{max_response_size} counts the body's bytes after any
-\code{gzip} or \code{deflate} decoding, as they arrive, so a compressed body cannot
-exceed it; \code{max_header_bytes} and \code{max_header_fields} bound the header,
+policy's limits: \code{max_response_size} counts the body's decoded bytes, so a
+compressed body cannot exceed it; \code{max_header_bytes} and \code{max_header_fields} bound the header,
 including any interim \verb{1xx} responses and the trailer fields of a chunked
 body, as it arrives;
 \code{connect_timeout} bounds each connection attempt and \code{total_timeout} the
-time spent in \code{ssrfr} for the chain, decoding included. Decoding is not
-interrupted, though: a body compressed several times over can take longer
-than the time left, and the fetch fails only once libcurl is done with what
-it has read. Under the policy's \code{truncate_body = TRUE}, a \verb{2xx} body over
-\code{max_response_size} is the one exception to a whole body: the transfer still
-stops at the limit, and the response keeps the body's first
+time spent in \code{ssrfr} for the chain, decoding included. Under the policy's
+\code{truncate_body = TRUE}, a \verb{2xx} body over \code{max_response_size} is the one
+exception to a whole body: the response keeps the body's first
 \code{max_response_size} decoded bytes.
+
+\code{ssrfr} asks for \code{gzip} and accepts one layer of it. A body with any other
+content coding, or one that is damaged or breaks off, fails as
+\code{"protocol-error"}. A compressed body is downloaded first and unpacked
+afterwards, in steps between which the limits are checked, so one that
+unpacks to more than \code{max_response_size} is found too large only then. The
+download itself stops a little above \code{max_response_size}. One case still
+gets past \code{total_timeout}: libcurl before 8.14.0 also decodes a
+\code{Transfer-Encoding} of several \code{gzip} layers, which \code{ssrfr} never asks for,
+and cannot be stopped while it does.
 
 A redirect is returned, not followed: its status and \code{Location} are in the
 response, and the next hop is prepared with

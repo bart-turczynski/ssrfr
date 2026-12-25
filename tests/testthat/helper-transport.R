@@ -168,10 +168,26 @@ local_app_server <- function(app, opts, port = NULL, env = parent.frame()) {
   )
 }
 
+# `x` in the gzip format (RFC 1952), written by gzfile(). memCompress(type =
+# "gzip") writes the zlib format, which is HTTP's `deflate`, and gzcon() on a
+# file connection wrote a zeroed trailer on Windows under R-devel (r-binding.md
+# §7, Harness notes), which is why webfakes' own httpbin /gzip cannot be
+# unpacked there.
+gzip_bytes <- function(x) {
+  path <- tempfile(fileext = ".gz")
+  on.exit(unlink(path))
+  con <- gzfile(path, open = "wb")
+  writeBin(x, con)
+  close(con)
+  readBin(path, "raw", file.size(path))
+}
+
 # The app most L2 tests use.
 test_app <- function() {
   app <- webfakes::new_app()
   app$locals$hits <- 0L
+  app$locals$bomb <- gzip_bytes(raw(2e6))
+  app$locals$gzip <- gzip_bytes(charToRaw("{\"gzipped\": true}"))
   app$get("/", function(req, res) {
     res$send(paste0("host=", req$get_header("Host")))
   })
@@ -190,21 +206,12 @@ test_app <- function() {
   app$get("/bomb", function(req, res) {
     res$set_header("Content-Encoding", "gzip")
     res$set_type("application/octet-stream")
-    res$send(memCompress(raw(2e6), "gzip"))
+    res$send(app$locals$bomb)
   })
   app$get("/gzip", function(req, res) {
-    # The gzip format (RFC 1952), written by gzfile(). memCompress() writes
-    # the zlib format, and gzcon() on a file connection wrote a zeroed
-    # trailer on Windows under R-devel (r-binding.md §7, Harness notes),
-    # which is why webfakes' own httpbin /gzip cannot be decoded there.
-    path <- tempfile(fileext = ".gz")
-    on.exit(unlink(path))
-    con <- gzfile(path, open = "wb")
-    writeBin(charToRaw("{\"gzipped\": true}"), con)
-    close(con)
     res$set_header("Content-Encoding", "gzip")
     res$set_type("application/json")
-    res$send(readBin(path, "raw", file.size(path)))
+    res$send(app$locals$gzip)
   })
   app$get("/deflate", function(req, res) {
     # HTTP's `deflate` is the zlib format, which memCompress() writes.
@@ -779,6 +786,8 @@ option_problems <- function(opts, host, address) {
       found$problems <- c(found$problems, paste("missing", name))
     }
   }
+  want("accept_encoding", "gzip")
+  want("http_content_decoding", 0L)
   want("followlocation", 0L)
   want("forbid_reuse", 1L)
   want("dns_cache_timeout", 0L)
@@ -813,7 +822,7 @@ option_problems <- function(opts, host, address) {
       problems <- c(problems, paste("sets", name))
     }
   }
-  for (name in c("accept_encoding", "connecttimeout_ms", "timeout_ms")) {
+  for (name in c("connecttimeout_ms", "timeout_ms")) {
     if (is.null(opts[[name]])) {
       problems <- c(problems, paste("missing", name))
     }

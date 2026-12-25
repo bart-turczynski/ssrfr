@@ -659,7 +659,7 @@ test_that("failover reaches the listener after a dead address", {
   expect_identical(b$state$pin_used, "127.0.0.1")
   expect_identical(
     ssrf_hop_record(b, r)$accept_encoding,
-    accept_encoding_value(session_curl_capabilities())
+    "gzip"
   )
   tries <- grep("^Trying ", trace$lines, value = TRUE)
   expect_length(tries, 2L)

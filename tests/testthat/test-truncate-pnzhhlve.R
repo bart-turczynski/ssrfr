@@ -10,17 +10,6 @@ truncate_plain <- function() {
   rep_len(charToRaw("User-agent: *\nDisallow: /private/\n"), 300000L)
 }
 
-# `x` in the gzip format (RFC 1952), written by gzfile(); memCompress()
-# writes the zlib format, which is HTTP's `deflate`.
-truncate_gzip <- function(x) {
-  path <- tempfile("truncate-", fileext = ".gz")
-  on.exit(unlink(path))
-  con <- gzfile(path, "wb")
-  writeBin(x, con)
-  close(con)
-  readBin(path, raw(), file.size(path))
-}
-
 # A raw server's response: `head`, then `body` in 16 KiB writes, until they
 # are sent or the client goes away.
 truncate_respond <- function(head, body) {
@@ -64,7 +53,7 @@ truncate_fetch <- function(
   fields = "",
   env = parent.frame()
 ) {
-  sent <- if (encoding == "gzip") truncate_gzip(plain) else plain
+  sent <- if (encoding == "gzip") gzip_bytes(plain) else plain
   head <- wire(
     interim,
     "HTTP/1.1 ",
@@ -139,7 +128,7 @@ test_that("truncate_body keeps a gzip 2xx body's first decoded bytes", {
   )
   expect_body_truncated(got)
   # The limit counts decoded bytes: the whole body is small on the wire.
-  expect_lt(length(truncate_gzip(got$plain)), 100000L)
+  expect_lt(length(gzip_bytes(got$plain)), 100000L)
 })
 
 test_that("truncate_body marks a body within the limit not truncated", {

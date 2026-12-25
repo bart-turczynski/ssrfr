@@ -691,7 +691,7 @@ test_that("records = TRUE returns the chain of hop records beside the result", {
     expect_identical(record$attempts, "127.0.0.1 connected")
     expect_identical(
       record$accept_encoding,
-      accept_encoding_value(session_curl_capabilities())
+      "gzip"
     )
     expect_false(record$downgrade)
   }
@@ -762,7 +762,7 @@ test_that("a hop refused at prepare ends the chain with a bare record", {
   expect_identical(last$downgrade, NA)
   expect_identical(
     out$chain[[1L]]$accept_encoding,
-    accept_encoding_value(session_curl_capabilities())
+    "gzip"
   )
 })
 
@@ -791,9 +791,7 @@ test_that("a failure on a later hop is recorded with its cause and check", {
   expect_identical(last$accept_encoding, NA_character_)
 })
 
-# SSRF-odvnbocc: a record's accept_encoding is the field the server received,
-# and it is the value kept when the connection opened: a record
-# built after the session's capabilities change still says what was sent.
+# SSRF-odvnbocc: a record's accept_encoding is the field the server received.
 test_that("a record's accept_encoding is what the hop sent", {
   skip_if_no_webfakes()
   web <- local_test_server()
@@ -805,30 +803,16 @@ test_that("a record's accept_encoding is what the hop sent", {
     field <- grep("^accept-encoding=", lines, value = TRUE, ignore.case = TRUE)
     sub("^[^=]*=", "", field)
   }
-  cache <- curl_capabilities_cache
-  saved <- cache$value
-  withr::defer(assign("value", saved, envir = cache))
-  caps <- session_curl_capabilities()
-  skip_if(is.null(caps), "libcurl's capabilities cannot be read")
-  for (zlib in c(TRUE, FALSE)) {
-    cache$value <- utils::modifyList(caps, list(zlib = zlib))
-    b <- ssrf_prepare_hop(
-      pinned_url(port, "/echo-headers"),
-      policy,
-      request = list()
-    )
-    r <- ssrf_fetch(b)
-    expect_identical(r$status, 200L)
-    rec <- ssrf_hop_record(b, r)
-    expect_identical(rec$accept_encoding, received(r), label = zlib)
-    expect_identical(
-      rec$accept_encoding,
-      if (zlib) "gzip, deflate" else "identity"
-    )
-    # The capabilities change after dispatch; the record does not.
-    cache$value <- utils::modifyList(caps, list(zlib = !zlib))
-    expect_identical(ssrf_hop_record(b, r), rec)
-  }
+  b <- ssrf_prepare_hop(
+    pinned_url(port, "/echo-headers"),
+    policy,
+    request = list()
+  )
+  r <- ssrf_fetch(b)
+  expect_identical(r$status, 200L)
+  rec <- ssrf_hop_record(b, r)
+  expect_identical(rec$accept_encoding, received(r))
+  expect_identical(rec$accept_encoding, "gzip")
 })
 
 # §2.5: https -> http -> https under allow_downgrade ends on https, and

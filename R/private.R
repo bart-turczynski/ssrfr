@@ -222,7 +222,8 @@ private_extent_of <- function(transfer, header, account) {
 # whose `account` this is, connected and so ended the failover: its number,
 # and on a failure the bytes the body accepted. The last deadline check can
 # turn a validated response into a failure too; the accepted bytes are then
-# that response's, a confirmed cut included.
+# that response's, a confirmed cut included. A body that was not unpacked to its
+# end is incomplete though its transfer, and so the header, was whole.
 private_result <- function(private, i, policy, account, result) {
   if (is.null(private)) {
     return(invisible(NULL))
@@ -232,7 +233,11 @@ private_result <- function(private, i, policy, account, result) {
     private$prefix <- private_read({
       accepted <- account$accepted
       cap <- min(private$failure_bytes, policy$max_response_size)
-      private_copy(accepted$chunks, accepted$size, cap, private$extent)
+      extent <- private$extent
+      if (!is.null(extent) && account$cut_short) {
+        extent <- "incomplete"
+      }
+      private_copy(accepted$chunks, accepted$size, cap, extent)
     })
   }
 }

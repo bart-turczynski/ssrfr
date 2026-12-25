@@ -3,7 +3,9 @@
 * `ssrf_fetch_batch()` fetches several prepared hops at once, up to a `max_active` the caller sets (#5).
 * A long run of fetches no longer leaves ever more files open, about 600 at most, which could end as `"pin-mismatch"` (#5).
 * A body that arrives in very many small pieces no longer takes R longer the more of them there are (#5).
-* A small body compressed several times over no longer outlasts `total_timeout`: `ssrf_fetch()` unpacks one layer of `gzip` itself, and any other `Content-Encoding`, or damaged or cut-off `gzip`, fails as `"protocol-error"` with the response's status (#36, #40).
+* A fetch that runs out of time before libcurl starts to connect, as on a machine that stood still, now fails as `"timeout"`, not `"pin-mismatch"` (#33).
+* A small body compressed several times over no longer outlasts `total_timeout`: `ssrf_fetch()` unpacks one layer of `gzip` itself, and any other `Content-Encoding`, or damaged or cut-off `gzip`, fails as `"protocol-error"` (#36).
+* A response whose body `ssrf_fetch()` gives up on, too large or not readable, keeps its status in the failure (#40).
 * `ssrf_fetch_private()` can retain bounded response headers and accepted failure prefixes for sensitive extraction (SSRF-wfrlbgaj).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).
 * `ssrf_prepare_hop_diagnostic()` and `ssrf_fetch_diagnostic()` return private DNS and attempt observations alongside ordinary results (SSRF-spredjia).

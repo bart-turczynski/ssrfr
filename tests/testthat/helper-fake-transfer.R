@@ -35,7 +35,8 @@
 #   connect   seconds until the connection was open, 0 when it never was
 #   address   the address the trace names; by default the one `opts` pins,
 #             as libcurl dials it
-#   trace     the trace text in full, in place of the `Trying` line
+#   trace     libcurl's texts in the trace, a call each, in place of the
+#             `Trying` line
 #   progress  the header buffer at each progress call; by default one call,
 #             made while nothing has arrived
 #   failed    labels of callbacks to report as failed, though none did
@@ -46,6 +47,8 @@
 #             above, so that transfers can overlap
 #   on_delivery, on_end  functions called before each body delivery and once
 #             the callbacks are done, for a test that moves its clock there
+#   times     libcurl's timers to report in place of the usual: `connect` for
+#             every phase from the connection on, and 0 before it
 #   extra     fields the wrapper does not return, added to the result
 transfer_script <- function(
   headers = raw(),
@@ -62,6 +65,7 @@ transfer_script <- function(
   waits = 0L,
   on_delivery = function() NULL,
   on_end = function() NULL,
+  times = NULL,
   extra = list()
 ) {
   as.list(environment())
@@ -218,7 +222,9 @@ play_script_trace <- function(script, opts, callbacks, call_back) {
     text <- trying_line(opts, address)
   }
   call_back("debug", function() {
-    callbacks$debug(0L, charToRaw(text))
+    for (one in text) {
+      callbacks$debug(0L, charToRaw(one))
+    }
     TRUE
   })
 }
@@ -252,6 +258,7 @@ script_result <- function(script, run) {
     starttransfer = script$connect,
     total = script$connect
   )
+  times[names(script$times)] <- script$times
   failed <- union(run$failed, script$failed)
   c(
     list(

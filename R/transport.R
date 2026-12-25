@@ -228,7 +228,24 @@ transport_options <- function(
 # The trace is observational and cannot veto: by the time libcurl writes
 # `Trying`, connect() has been issued. It is a detector; the pin is the
 # control. Matching fails safe: no `Trying` line, a line that cannot be read,
-# or one naming another address or port is `pin-mismatch` (§6.6).
+# or one naming another address or port is `pin-mismatch` (§6.6). One attempt
+# without a line is not: attempt_address_never_began() (R/fetch.R).
+
+# Whether `lines`, the trace's texts that begin with `Connecting to`, say that
+# libcurl took `address` (canonical text) in place of the host. It does so when
+# the pin's entry matches the request, before anything is looked up or dialed,
+# and names a port only for an entry that has one, which the pin's never has
+# (pin_entry()). So only a single text will do, one that names this address,
+# compared as a raddr value (INV-3); a libcurl that words it otherwise gives
+# none.
+pin_taken <- function(lines, address) {
+  shape <- "^Connecting to hostname: (\\[[0-9A-Fa-f:.]+\\]|[0-9A-Fa-f:.]+)$"
+  if (length(lines) != 1L || !grepl(shape, lines, useBytes = TRUE)) {
+    return(FALSE)
+  }
+  got <- canonical_address(unbracket(sub(shape, "\\1", lines)))
+  is_string(got) && identical(got, canonical_address(address))
+}
 
 # Whether every `Trying` line in `lines` names `address` (canonical text) and
 # `port`, compared as raddr values (INV-3). Returns "match", or the reason it

@@ -674,8 +674,23 @@ refused` (probes 1 and 4; its `Trying` line is macOS's).
 Matching MUST fail safe:
 absence of an expected line, or a line that cannot be read, is the operational
 cause `pin-mismatch` (`ssrfr-v1.md` §6.6), never evidence of a correct
-connection. Prefer confirming the address we pinned appears over extracting an
-arbitrary address from prose.
+connection. One absence is a connect timeout instead: when the time to connect
+is over before libcurl gets to run, it fails the transfer as timed out with no
+`Trying` line and a connect time of 0. Its first line of text is then still
+`Connecting to hostname: 127.0.0.1`, which it writes when the pin's entry matches
+and only then: when the entry does not match, and the time runs out on a lookup of
+libcurl's own, everything else is the same and that line is missing. So it has to
+be there, on its own and with the pinned address. The timers `namelookup` and
+`pretransfer` have to be 0 as well: they don't depend on the trace's wording, and
+in a TLS handshake that gets no answer, or on a connection that was open already,
+the connect time can be 0 although a peer was reached **[verified]**
+([`2026-12-25-stall-before-connect.R`](../evidence/2026-12-25-stall-before-connect.R),
+whose output names the systems and the versions of libcurl;
+`ssrfr-v1.md` §6.6, *amended 2026-12-25*, #33). A libcurl that words it
+differently gives `pin-mismatch`. Running out of open files also leaves no
+`Trying` line, but another error, so it is still `pin-mismatch`. Prefer
+confirming the address we pinned appears over extracting an arbitrary address
+from prose.
 
 **Not settable** (fail with "unknown or unsupported type") **[verified]**:
 `prereqfunction`, `opensocketfunction`, `sockoptfunction`. `opensocketfunction`
@@ -714,7 +729,7 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 | A host with an empty label refuses as `parse` at the parse boundary, check `empty-label`, before any resolver call: two trailing dots, an inner or a leading empty label, and two ideographic or fullwidth full stops, under a matching `deny_hosts` rule, on the guarded hop and through `base`, read from `rurl`'s `domain-empty-label` diagnostic (`rurl` 3.1.0); a single trailing root dot still meets the deny rule | §5.0 | L1 | named test with a recording resolver mock, beside corpus rows P0121–P0126 and V0553–V0558 | runs |
 | A failing dependency refuses: `get_parse_verdicts`, `safe_parse_url`, `curl_parse_url` and each `raddr` call, through their internal wrappers, made to `stop()` or return `NULL` or a wrong shape | INV-11, §5.3 | L1 + L3 | mocked wrappers; honeypot listener sees no connection | runs |
 | Minimized projection and redaction | INV-12, §2.2, §2.3, §6.4 | L0 | one projected value for every code and cause; `print`, `format` and conditions searched for planted userinfo, header value, body and proxy value; a URL query holding a secret is in no `print` or `format` of a binding, refusal, failure or inspection, which show `?<query withheld>` while the `url` field keeps it, and in no message, print or call of any exported condition class raised by a call given that URL (`test-binding.R`, `test-outcome.R`, `test-inspect.R`, `test-conditions.R`) | runs; the condition test if `webfakes` |
-| Trace matcher fails safe | INV-5, §6.6 | L0 | synthetic `debugfunction` traces (this file §6): none, garbled, another address → `pin-mismatch`; the pinned address → match, an IPv6 compared as a `raddr` value (INV-3) | runs |
+| Trace matcher fails safe | INV-5, §6.6 | L0 | synthetic `debugfunction` traces (this file §6): none, garbled, another address → `pin-mismatch`, but none in an attempt that ran out of time after libcurl took the pin and before it began to connect → a connect timeout, and only then: each condition broken alone, a pin that was not taken and a lookup that outlasts the time included, is `pin-mismatch` and ends the fetch, also with a real pause before `Trying` (L3); the pinned address → match, an IPv6 compared as a `raddr` value (INV-3) | runs |
 | Every spelling, same verdict | INV-3 | L0 | inherited spelling tables | runs |
 | L0 makes no network call | §1 | L0 | both seams mocked to `stop()` | runs |
 | Every handle carries the pin; TLS never weakened; §5 "never set" options absent | INV-6, INV-9, §14 | L0 | option-list builder | runs |
@@ -1104,6 +1119,7 @@ Each script records its environment and expected output; run it with
 | [`2026-09-29-revocation-probe.R`](../evidence/2026-09-29-revocation-probe.R) | which `ssl_options` bits a new handle carries on Windows, read off by behavior against a valid and a revoked Let's Encrypt test host; needs outbound HTTPS (§5) |
 | [`2026-12-25-gzip-reader.R`](../evidence/2026-12-25-gzip-reader.R) | what `gzcon()` and `memDecompress()` do with a body a server chose: the calls that never return, what each says about damage, the cost and the memory of a step of unpacking, a CRC in R code; base R only (§5) |
 | [`2026-12-25-nested-gzip.R`](../evidence/2026-12-25-nested-gzip.R) | the two bodies of #36 on a bare handle, their layers named in `Content-Encoding` or in `Transfer-Encoding`, with and without decoding; output on libcurl 7.81.0, 7.88.1, 8.14.1 and the Mac in [`2026-12-25-nested-gzip.txt`](../evidence/2026-12-25-nested-gzip.txt) (§5) |
+| [`2026-12-25-stall-before-connect.R`](../evidence/2026-12-25-stall-before-connect.R) | what libcurl reports of an attempt whose process stood still until the time to connect was over: a timeout, no `Trying` line, no timer set; and which timers are set when a peer was dialed or a connection used again (§6; `ssrfr-v1.md` §6.6); output beside it |
 
 ### Conformance results
 

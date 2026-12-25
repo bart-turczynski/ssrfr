@@ -422,7 +422,7 @@ attempt_times <- function(transfer) {
 # `row`, an attempt's measurements, with what its `account` says.
 attempt_row <- function(obs, i, row, account) {
   row$index <- i
-  row$pin <- if (account$ending == "pin-mismatch") account$check else "match"
+  row$pin <- account$pin
   row$ending <- account$ending
   row$step <- account$step
   row$check <- default_if_null(account$check, row$check)

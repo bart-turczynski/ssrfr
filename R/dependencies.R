@@ -208,7 +208,8 @@ dep_nslookup <- function(query) {
 # `multiple_location` (TRUE when that error is libcurl's refusal of a
 # second, differing Location field; dep_curl_multiple_location()),
 # `status`, `headers` (the raw response header bytes), `connect` (seconds
-# until the TCP connection was established; 0 when it never was) and `times`.
+# until libcurl counted the connection as made; 0 when it never did, which it
+# may not have in a TLS handshake, though TCP is open) and `times`.
 dep_curl_transfer <- function(opts, on_body, debug, progress) {
   pool <- curl::new_pool(total_con = 1L, host_con = 1L, multiplex = FALSE)
   count_curl_pool(pool)

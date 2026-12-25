@@ -85,7 +85,8 @@ the resolver returned them, moving on only when a connection could not be
 established; a request is never sent twice. After connecting, \code{ssrfr}
 confirms from libcurl's trace that the connection went to the pinned
 address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
-another address.
+another address. An attempt that ran out of time before libcurl began to
+connect has nothing to confirm, and counts as a connection that timed out.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a

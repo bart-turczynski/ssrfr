@@ -1645,12 +1645,25 @@ A separate closed enum, `kebab-case`:
 | Cause | Meaning |
 |---|---|
 | `unresolvable` | resolution failed, returned no address, or returned an answer `raddr` cannot parse as an address (INV-11: the hop does not proceed) |
-| `pin-mismatch` | the observed peer is not the pinned address, **or peer evidence is absent or malformed** (INV-5; `r-binding.md` §6). Absence of evidence is never a match. |
+| `pin-mismatch` | the observed peer is not the pinned address, **or peer evidence is absent or malformed** (INV-5; `r-binding.md` §6). Absence of evidence is never a match; the one attempt that ends as a timeout instead is described below the table. |
 | `connect-failed` | no validated address accepted a connection |
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
 | `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3) |
+
+An attempt without peer evidence ends as a connect timeout only when all of this
+holds: libcurl reports a timeout; its timers `namelookup`, `connect` and
+`pretransfer` are all 0, so it had no address ready to dial, no connection and
+no request ready to send; its trace shows that it took the pinned address in
+place of the host and names no peer; no header or body byte arrived; and no
+callback of `ssrfr` failed or stopped the transfer. No request was sent then, so
+nothing is withheld. The attempt fails over as any connect timeout does (§2.5).
+Every other attempt without evidence is `pin-mismatch`. One that lacks only
+libcurl's word about the pinned address may have spent its time on a lookup of
+libcurl's own, under a pin that did not hold (INV-5). One that lacks only an
+unset timer may have dialed a peer that its trace names in words `ssrfr` does
+not know. *Amended 2026-12-25* (#33).
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -1916,9 +1929,10 @@ classifying or resolving again. No TTL or CNAME inference.
 **Fetch.** Index rows by actual attempt ordinal in R/engine.R, including
 unsuccessful attempts and callback stops. Never split the state strings to
 recover facts. Record the validated index, applied connect and total
-timeouts in milliseconds, protocol restriction mode, pin check result,
-stop stage, callback, check, limit and normalized failure category where
-known. Keep attempt endings distinct from the final hop outcome, including
+timeouts in milliseconds, protocol restriction mode, pin check result (`absent`
+also for the one attempt without evidence that §6.6 ends as a connect timeout;
+*amended 2026-12-25*, #33), stop stage, callback, check, limit and normalized
+failure category where known. Keep attempt endings distinct from the final hop outcome, including
 a later budget failure. No row for an address skipped on deadline.
 Count decoded bytes retained separately from bytes observed through the
 last delivery (including the chunk crossing the cap). Mark the latter
@@ -2589,6 +2603,17 @@ From 2026-09-30 they are also logged here:
   transport-observed `status`, and the binding records it, as `decoded-bytes`
   does. §2.3 and the `status` row of §6.8 follow. No reason code, cause, check or
   misuse class changes.
+- **2026-12-25** (#33). The maintainer ratified one exception to "absent evidence
+  is a mismatch", in INV-5 and §6.6: an attempt that ran out of time before
+  libcurl began to connect ends as a connect timeout. It happened to six origins
+  in a long crawl whose process stood still for seconds. A peer that is not the
+  pinned address, a trace that cannot be read and missing evidence on anything
+  that connected are still `pin-mismatch`. The reviews narrowed the ratified
+  text by two conditions. libcurl's trace has to show that the pin was taken: a
+  slow lookup under a pin that did not hold would have met all the others. And
+  three of its timers have to be unset, not the connect time alone, which can stay 0
+  in a TLS handshake and over a connection that was open already. No reason code,
+  cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -2821,7 +2846,9 @@ window between check and connect.
 **Verification requirement.** Where the platform permits observing the connected
 peer, the implementation MUST compare it against the validated set and fail if it
 does not match; absent or malformed evidence counts as a mismatch
-(§6.6). This is
+(§6.6). An attempt that ran out of time before the transport began to connect has
+no peer to compare: it ends as a connect timeout, not as a mismatch (§6.6;
+*amended 2026-12-25*, #33). This is
 a **detector, not the control** — it observes after `connect()` and cannot veto.
 It MUST NOT be presented as the gate.
 

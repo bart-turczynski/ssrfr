@@ -119,6 +119,62 @@ test_that("a missing trace or another peer is pin-mismatch", {
   }
 })
 
+# INV-5, §6.6 (#33): an attempt that is out of time before libcurl begins to
+# connect dialed no peer, so it is a connect timeout, and the next address is
+# tried. The pause stands for a process that got no turn. It sits at the line
+# that says the pin was taken, when libcurl's clock runs and nothing was dialed.
+test_that("an attempt that ran out of time before connecting is a timeout", {
+  # ssrfr's own clock stands still, so a busy machine can't spend the budget on
+  # the way; libcurl's runs.
+  run <- new.env(parent = emptyenv())
+  run$pause <- 1.2
+  run$timers <- list()
+  transfer <- dep_curl_transfer
+  local_mocked_bindings(
+    elapsed_since = function(start) 0,
+    dep_curl_transfer = function(opts, on_body, debug, progress) {
+      paused <- function(type, msg) {
+        debug(type, msg)
+        if (type == 0L && length(grepRaw("Connecting to ", msg))) {
+          Sys.sleep(run$pause)
+          run$pause <- 0
+        }
+      }
+      open <- transfer(opts, on_body, paused, progress)
+      change_result(open, function(result) {
+        phases <- c("namelookup", "connect", "pretransfer")
+        run$timers[[length(run$timers) + 1L]] <- result$times[phases]
+        result
+      })
+    }
+  )
+  server <- local_raw_server(wire(
+    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+  ))
+  # More addresses than it takes: a slow machine may run out of time again.
+  mock_answers(rep("127.0.0.1", 5L))
+  trace <- local_trace_recorder()
+  b <- ssrf_prepare_hop(
+    pinned_url(server$port),
+    loopback_policy(server$port, connect_timeout = 1),
+    request = list()
+  )
+  r <- ssrf_fetch(b)
+  # Such a libcurl gives no evidence that it didn't dial: `pin-mismatch`, as the
+  # scripted attempts below show.
+  skip_if(run$pause > 0, "this libcurl words its line about the pin otherwise")
+  skip_if(any(run$timers[[1L]] != 0), "this libcurl sets its timers early")
+  attempts <- b$state$attempts
+  tried <- length(attempts)
+  expect_gt(tried, 1L)
+  expect_identical(
+    attempts,
+    rep(c("127.0.0.1 connect-timeout", "127.0.0.1 connected"), c(tried - 1L, 1))
+  )
+  expect_lt(length(grep("^Trying ", trace$lines)), tried)
+  expect_identical(body_text(r), "ok")
+})
+
 # §2.5: the transport speaks HTTP/1.1 only (r-binding.md §5). Over HTTP/2
 # libcurl sends a request again after the server refuses its stream
 # (RST_STREAM REFUSED_STREAM). webfakes has no HTTP/2, so what shows the
@@ -597,6 +653,272 @@ test_that("pin-mismatch or an opened connection ends failover", {
   tls <- run(list("192.0.2.1" = "tls", "192.0.2.2" = "ok"))
   expect_identical(tls$cause, "tls-failed")
   expect_identical(tls$tried, "192.0.2.1")
+})
+
+# INV-5, §6.6 (#33): the script of an attempt that was out of time before
+# libcurl began to connect: no `Trying` line, no byte, no connection. All that
+# libcurl has said is that it took the pinned address in place of the host.
+stalled_script <- function(address = "192.0.2.1") {
+  unconnected_script(
+    "curl_error_operation_timedout",
+    trace = paste0("Connecting to hostname: ", address, "\n")
+  )
+}
+
+test_that("an attempt that never began fails over as a connect timeout", {
+  tried <- local_fake_transfer(function(opts, i) {
+    if (i == 1L) {
+      stalled_script()
+    } else {
+      transfer_script(
+        headers = wire("HTTP/1.1 204 No Content\r\n\r\n"),
+        status = 204L
+      )
+    }
+  })
+  out <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))
+  expect_identical(tried$addresses, c("192.0.2.1", "192.0.2.2"))
+  expect_s3_class(out$result, "ssrfr_response")
+  expect_identical(
+    out$binding$state$attempts,
+    c("192.0.2.1 connect-timeout", "192.0.2.2 connected")
+  )
+})
+
+# §6.6: the time that ran out may be total_timeout's.
+test_that("an attempt that never began can use up total_timeout", {
+  clock <- new.env(parent = emptyenv())
+  clock$now <- 0
+  local_mocked_bindings(elapsed_since = function(start) clock$now)
+  script <- stalled_script()
+  script$on_end <- function() clock$now <- 1000
+  tried <- local_fake_transfer(script)
+  r <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))$result
+  expect_identical(tried$addresses, "192.0.2.1")
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$check, "total")
+  expect_identical(r$detail$limit, "total_timeout")
+  expect_identical(r$address, "192.0.2.1")
+  expect_identical(r$detail$attempts, "192.0.2.1 connect-timeout")
+})
+
+# §6.9, §6.10: the private evidence says what the pin check found: no peer
+# where none was dialed, and the pinned one where it was, though it never
+# answered. There is nothing to withhold.
+test_that("the private evidence says whether a peer was seen", {
+  local_mocked_bindings(dep_nslookup = function(query) "192.0.2.1")
+  policy <- ssrf_policy(allow_ranges = "192.0.2.0/24")
+  timed_out <- unconnected_script("curl_error_operation_timedout")
+  cases <- list(
+    list(stalled_script(), ending = "connect-timeout", pin = "absent"),
+    list(timed_out, ending = "connect-timeout", pin = "match"),
+    list(unconnected_script(), ending = "connect-failed", pin = "match"),
+    list(
+      transfer_script(headers = wire("HTTP/1.1 200 OK\r\n\r\n")),
+      ending = "connected",
+      pin = "match"
+    ),
+    list(
+      transfer_script(trace = ""),
+      ending = "pin-mismatch",
+      pin = "absent"
+    ),
+    list(
+      transfer_script(address = "192.0.2.9"),
+      ending = "pin-mismatch",
+      pin = "other-address"
+    )
+  )
+  for (i in seq_along(cases)) {
+    local({
+      case <- cases[[i]]
+      local_fake_transfer(case[[1L]])
+      b <- ssrf_prepare_hop("http://multi.invalid/", policy, request = list())
+      got <- ssrf_fetch_private(b, header_bytes = 100, failure_bytes = 100)
+      row <- got$diagnostic$observations$attempts[[1L]]
+      expect_identical(row$ending, case$ending, label = i)
+      expect_identical(row$pin, case$pin, label = i)
+      expect_identical(
+        ssrf_extract_sensitive(got, "headers")$state,
+        switch(
+          case$ending,
+          connected = "available",
+          `pin-mismatch` = "withheld",
+          "not-applicable"
+        ),
+        label = i
+      )
+    })
+  }
+})
+
+# Each condition of the exception broken alone: missing evidence on anything
+# that may have dialed a peer is a mismatch, and no other address is tried.
+test_that("any other attempt without peer evidence is pin-mismatch", {
+  head <- wire("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n")
+  taken <- stalled_script()$trace
+  cases <- list(
+    `another error` = list(error = "curl_error_couldnt_connect"),
+    `out of files` = list(error = "curl_error_failed_init"),
+    `no error` = list(error = NULL),
+    `connected in time` = list(connect = 0.01),
+    `a peer dialed, named in other words` = list(times = c(namelookup = 1e-4)),
+    `a connection used again` = list(times = c(pretransfer = 1e-4)),
+    `a connected line` = list(
+      trace = c(taken, "Connected to 192.0.2.1 (192.0.2.1) port 80\n")
+    ),
+    `another peer` = list(
+      trace = c(taken, "Trying 198.51.100.7:80...\n")
+    ),
+    `an unreadable peer` = list(trace = c(taken, "Trying ???...\n")),
+    `header bytes` = list(headers = head),
+    `a stop` = list(stopped = TRUE),
+    `a failed callback` = list(failed = "progress"),
+    `a failed trace` = list(failed = "debug"),
+    # The pin's entry did not match, so libcurl looked the host up itself, and
+    # that took all of the time.
+    `the pin not taken` = list(
+      trace = "Resolving timed out after 1001 milliseconds\n"
+    ),
+    `another address taken` = list(trace = stalled_script("192.0.2.2")$trace)
+  )
+  for (case in names(cases)) {
+    local({
+      script <- stalled_script()
+      script[names(cases[[case]])] <- cases[[case]]
+      tried <- local_fake_transfer(script)
+      out <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))
+      expect_identical(out$result$cause, "pin-mismatch", label = case)
+      expect_identical(tried$addresses, "192.0.2.1", label = case)
+      expect_identical(
+        out$result$detail$attempts,
+        "192.0.2.1 pin-mismatch",
+        label = case
+      )
+    })
+  }
+})
+
+# The same rule read on its own, for what no script can break alone: a delivery
+# always comes with another sign, and the wrapper always gives a time.
+test_that("an attempt that never began needs all of its evidence", {
+  taken <- "Connecting to hostname: 192.0.2.1"
+  unset <- c(namelookup = 0, connect = 0, pretransfer = 0)
+  began <- function(seen = list(), transfer = list()) {
+    !attempt_address_never_began(
+      utils::modifyList(
+        list(trace = character(), taken = taken, body_started = FALSE),
+        seen
+      ),
+      utils::modifyList(
+        list(
+          error = "curl_error_operation_timedout",
+          connect = 0,
+          times = unset,
+          headers = raw(),
+          aborted = FALSE
+        ),
+        transfer
+      ),
+      "192.0.2.1"
+    )
+  }
+  expect_false(began())
+  # Each timer that is set, missing or unreadable is a sign that it began.
+  for (phase in names(unset)) {
+    for (time in list(1e-6, -1, NA_real_)) {
+      times <- replace(unset, phase, time)
+      expect_true(began(transfer = list(times = times)), label = phase)
+    }
+    times <- unset[names(unset) != phase]
+    expect_true(began(transfer = list(times = times)), label = phase)
+  }
+  expect_true(began(transfer = list(times = NULL)))
+  expect_true(began(transfer = list(times = "0")))
+  expect_true(began(seen = list(body_started = TRUE)))
+  expect_true(began(seen = list(taken = character())))
+  expect_true(began(transfer = list(aborted = NULL)))
+  expect_true(began(transfer = list(failed = "debug")))
+})
+
+# A real dial that libcurl's timers show, and its trace, here, only in words
+# ssrfr doesn't know. The listener takes the connection and never answers, so
+# over TLS the time to connect runs out in the handshake.
+test_that("a peer the trace names in other words is still a peer", {
+  seen <- new.env(parent = emptyenv())
+  transfer <- dep_curl_transfer
+  local_mocked_bindings(
+    elapsed_since = function(start) 0,
+    dep_curl_transfer = function(opts, on_body, debug, progress) {
+      reworded <- function(type, msg) {
+        if (type == 0L) {
+          text <- rawToChar(msg)
+          text <- sub("^[ *]*Trying ", "Dialing ", text, useBytes = TRUE)
+          text <- sub("^[ *]*Connected to ", "Reached ", text, useBytes = TRUE)
+          msg <- charToRaw(text)
+        }
+        debug(type, msg)
+      }
+      open <- transfer(opts, on_body, reworded, progress)
+      change_result(open, function(result) {
+        seen$times <- result$times[c("namelookup", "connect", "pretransfer")]
+        result
+      })
+    }
+  )
+  mock_answers(c("127.0.0.1", "127.0.0.2"))
+  for (scheme in c("https", "http")) {
+    listener <- local_listener()
+    port <- listener$port
+    policy <- loopback_policy(port, connect_timeout = 1, total_timeout = 2)
+    r <- guarded_get(pinned_url(port, scheme = scheme), policy)
+    skip_if(all(seen$times == 0), "this machine gave libcurl no turn to dial")
+    expect_identical(r$cause, "pin-mismatch", label = scheme)
+    expect_identical(r$detail$attempts, "127.0.0.1 pin-mismatch")
+  }
+})
+
+test_that("only libcurl's own word names the address the pin gave it", {
+  heard <- function(...) {
+    seen <- attempt_address_seen()
+    debug <- attempt_address_debug(seen)
+    for (said in list(...)) {
+      debug(said[[1L]], charToRaw(said[[2L]]))
+    }
+    seen$taken
+  }
+  line <- function(x) list(0L, paste0("Connecting to hostname: ", x, "\n"))
+  expect_true(pin_taken(heard(line("192.0.2.1")), "192.0.2.1"))
+  # One address in its spellings, as raddr values (INV-3).
+  for (x in c("2001:db8::1", "[2001:db8::1]", "2001:DB8:0::1")) {
+    expect_true(pin_taken(heard(line(x)), "2001:db8::1"), label = x)
+  }
+  wrong <- list(
+    nothing = list(),
+    `another address` = list(line("192.0.2.2")),
+    `more digits` = list(line("192.0.2.10")),
+    `a name` = list(line("multi.invalid")),
+    `an address and more` = list(line("192.0.2.1 (multi.invalid)")),
+    `a port` = list(line("192.0.2.1"), list(0L, "Connecting to port: 81\n")),
+    `the port in it` = list(line("192.0.2.1:80")),
+    twice = list(line("192.0.2.1"), line("192.0.2.1")),
+    `other words` = list(list(0L, "Connect to hostname: 192.0.2.1\n")),
+    `within a text` = list(
+      list(0L, "Host multi\nConnecting to hostname: 192.0.2.1\n")
+    ),
+    `no text of libcurl's` = list(
+      list(1L, "Connecting to hostname: 192.0.2.1\n"),
+      list(2L, "Connecting to hostname: 192.0.2.1\n"),
+      list(3L, "Connecting to hostname: 192.0.2.1\n")
+    )
+  )
+  for (case in names(wrong)) {
+    said <- do.call(heard, wrong[[case]])
+    expect_false(pin_taken(said, "192.0.2.1"), label = case)
+  }
+  # A gate that can't read an address confirms nothing (INV-11).
+  local_mocked_bindings(canonical_address = function(text) NA_character_)
+  expect_false(pin_taken(heard(line("192.0.2.1")), "192.0.2.1"))
 })
 
 # §6.6: a transport error once connected is mapped by its curl class. Every

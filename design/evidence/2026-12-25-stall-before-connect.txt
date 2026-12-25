@@ -1,0 +1,550 @@
+# Output of design/evidence/2026-12-25-stall-before-connect.R on 2026-12-25: this Mac,
+# then Ubuntu 26.04, 24.04 and 22.04 and Rocky Linux 9 in containers.
+
+R 4.6.2, curl 8.3.0, libcurl 8.14.1-DEV, macOS Tahoe 26.7.1, aarch64
+
+no pause: the listener accepts and never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21097...
+    Connected to 127.0.0.1 (127.0.0.1) port 21097
+    using HTTP/1.x
+    Request completely sent off
+    Operation timed out after 1502 milliseconds with 0 bytes received
+    closing connection #0
+
+a pause of 0.8 s, past the 0.5 s to connect
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '127.0.0.1' with timeout after 871 ms
+    closing connection #0
+
+the same, past the total time too
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '127.0.0.1' with timeout after 872 ms
+    closing connection #0
+
+the same pause after libcurl's first turn instead
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Resolving timed out after 868 milliseconds
+    closing connection #0
+
+no pause, 1 ms to connect, and the pin's entry naming another host
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Resolving timed out after 3 milliseconds
+    closing connection #0
+
+TLS to the listener that never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21097...
+    ALPN: curl offers h2,http/1.1
+    (304) (OUT), TLS handshake, Client hello (1):
+    CAfile: /etc/ssl/cert.pem
+    CApath: none
+    Connection timed out after 504 milliseconds
+    closing connection #0
+
+the same with 1 ms to connect
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Resolving timed out after 5 milliseconds
+    closing connection #0
+
+an answer, on a pool that keeps its connection
+  Trying line:  yes
+  error:        none
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 38
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21098...
+    Connected to 127.0.0.1 (127.0.0.1) port 21098
+    using HTTP/1.x
+    Request completely sent off
+    Connection #0 to host 127.0.0.1 left intact
+
+no answer, on the connection that was open
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Re-using existing http: connection with host pinned.invalid
+    Request completely sent off
+    Operation timed out after 1501 milliseconds with 0 bytes received
+    closing connection #0
+
+R 4.6.2, curl 8.3.0, libcurl 8.18.0, Ubuntu 26.04.1 LTS, aarch64
+
+no pause: the listener accepts and never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21984...
+    Established connection to 127.0.0.1 (127.0.0.1 port 21984) from 127.0.0.1 port 60322
+    using HTTP/1.x
+    Request completely sent off
+    Operation timed out after 1501 milliseconds with 0 bytes received
+    closing connection #0
+
+a pause of 0.8 s, past the 0.5 s to connect
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '127.0.0.1' with timeout after 806 ms
+    closing connection #0
+
+the same, past the total time too
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '127.0.0.1' with timeout after 806 ms
+    closing connection #0
+
+the same pause after libcurl's first turn instead
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21984...
+    Connection timed out after 808 milliseconds
+    closing connection #0
+
+no pause, 1 ms to connect, and the pin's entry naming another host
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Resolving timed out after 1 milliseconds
+    closing connection #0
+
+TLS to the listener that never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21984...
+    ALPN: curl offers h2,http/1.1
+    TLSv1.3 (OUT), TLS handshake, Client hello (1):
+    SSL Trust Anchors:
+    CAfile: /etc/ssl/certs/ca-certificates.crt
+    CApath: /etc/ssl/certs
+    Connection timed out after 501 milliseconds
+    closing connection #0
+
+the same with 1 ms to connect
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21984...
+    Connection timed out after 1 milliseconds
+    closing connection #0
+
+an answer, on a pool that keeps its connection
+  Trying line:  yes
+  error:        none
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 38
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:21985...
+    Established connection to 127.0.0.1 (127.0.0.1 port 21985) from 127.0.0.1 port 35400
+    using HTTP/1.x
+    Request completely sent off
+    Connection #0 to host 127.0.0.1:21985 left intact
+
+no answer, on the connection that was open
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Reusing existing http: connection with host pinned.invalid
+    Request completely sent off
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    closing connection #0
+
+R 4.6.1, curl 8.1.0, libcurl 8.5.0, Ubuntu 24.04.5 LTS, aarch64
+
+no pause: the listener accepts and never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:34833...
+    Connected to 127.0.0.1 (127.0.0.1) port 34833
+    Operation timed out after 1501 milliseconds with 0 bytes received
+    Closing connection
+
+a pause of 0.8 s, past the 0.5 s to connect
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '127.0.0.1' with timeout after 804 ms
+    Closing connection
+
+the same, past the total time too
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '127.0.0.1' with timeout after 801 ms
+    Closing connection
+
+the same pause after libcurl's first turn instead
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:34833...
+    Connected to 127.0.0.1 (127.0.0.1) port 34833
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection
+
+no pause, 1 ms to connect, and the pin's entry naming another host
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Resolving timed out after 1 milliseconds
+    Closing connection
+
+TLS to the listener that never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:34833...
+    Connected to 127.0.0.1 (127.0.0.1) port 34833
+    ALPN: curl offers h2,http/1.1
+    TLSv1.3 (OUT), TLS handshake, Client hello (1):
+    CAfile: /etc/ssl/certs/ca-certificates.crt
+    CApath: /etc/ssl/certs
+    SSL connection timeout
+    Closing connection
+
+the same with 1 ms to connect
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:34833...
+    Connected to 127.0.0.1 (127.0.0.1) port 34833
+    SSL connection timeout
+    Closing connection
+
+an answer, on a pool that keeps its connection
+  Trying line:  yes
+  error:        none
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 38
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:34834...
+    Connected to 127.0.0.1 (127.0.0.1) port 34834
+    Connection #0 to host 127.0.0.1 left intact
+
+no answer, on the connection that was open
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    WARNING: failed to open cookie file ""
+    Connecting to hostname: 127.0.0.1
+    Found bundle for host: 0xaaaac46bbee0 [serially]
+    Re-using existing connection with host pinned.invalid
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection
+
+R 4.1.2, curl 8.3.0, libcurl 7.81.0, Ubuntu 22.04.5 LTS, aarch64
+
+no pause: the listener accepts and never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:32231...
+    Connected to (nil) (127.0.0.1) port 32231 (#0)
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection 0
+
+a pause of 0.8 s, past the 0.5 s to connect
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '(nil)' with timeout after 802 ms
+    Closing connection 0
+
+the same, past the total time too
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Failed to resolve host '(nil)' with timeout after 801 ms
+    Closing connection 0
+
+the same pause after libcurl's first turn instead
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:32231...
+    Connected to (nil) (127.0.0.1) port 32231 (#0)
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection 0
+
+no pause, 1 ms to connect, and the pin's entry naming another host
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Resolving timed out after 2 milliseconds
+    Closing connection 0
+
+TLS to the listener that never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:32231...
+    Connected to (nil) (127.0.0.1) port 32231 (#0)
+    ALPN, offering h2
+    ALPN, offering http/1.1
+    CAfile: /etc/ssl/certs/ca-certificates.crt
+    CApath: /etc/ssl/certs
+    TLSv1.0 (OUT), TLS header, Certificate Status (22):
+    TLSv1.3 (OUT), TLS handshake, Client hello (1):
+    SSL connection timeout
+    Closing connection 0
+
+the same with 1 ms to connect
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:32231...
+    Connected to (nil) (127.0.0.1) port 32231 (#0)
+    SSL connection timeout
+    Closing connection 0
+
+an answer, on a pool that keeps its connection
+  Trying line:  yes
+  error:        none
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 38
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:32232...
+    Connected to (nil) (127.0.0.1) port 32232 (#0)
+    Mark bundle as not supporting multiuse
+    Connection #0 to host (nil) left intact
+
+no answer, on the connection that was open
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Found bundle for host 127.0.0.1: 0xaaaade309db0 [serially]
+    Re-using existing connection! (#0) with host pinned.invalid
+    Connected to (nil) (127.0.0.1) port 32232 (#0)
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection 0
+
+R 4.6.2, curl 8.3.0, libcurl 7.76.1, Rocky Linux 9.9 (Blue Onyx), aarch64
+
+no pause: the listener accepts and never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:23796...
+    Connected to 127.0.0.1 (127.0.0.1) port 23796 (#0)
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection 0
+
+a pause of 0.8 s, past the 0.5 s to connect
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Closing connection 0
+
+the same, past the total time too
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Closing connection 0
+
+the same pause after libcurl's first turn instead
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:23796...
+    Connected to 127.0.0.1 (127.0.0.1) port 23796 (#0)
+    Operation timed out after 1500 milliseconds with 0 bytes received
+    Closing connection 0
+
+no pause, 1 ms to connect, and the pin's entry naming another host
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup 0, connect 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Resolving timed out after 2 milliseconds
+    Closing connection 0
+
+TLS to the listener that never answers
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:23796...
+    Connected to 127.0.0.1 (127.0.0.1) port 23796 (#0)
+    ALPN, offering h2
+    ALPN, offering http/1.1
+    CAfile: /etc/pki/tls/certs/ca-bundle.crt
+    TLSv1.0 (OUT), TLS header, Certificate Status (22):
+    TLSv1.3 (OUT), TLS handshake, Client hello (1):
+    Operation timed out after 500 milliseconds with 0 out of 0 bytes received
+    Closing connection 0
+
+the same with 1 ms to connect
+  Trying line:  yes
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:23796...
+    Connected to 127.0.0.1 (127.0.0.1) port 23796 (#0)
+    ALPN, offering h2
+    ALPN, offering http/1.1
+    CAfile: /etc/pki/tls/certs/ca-bundle.crt
+    SSL connection timeout
+    Closing connection 0
+
+an answer, on a pool that keeps its connection
+  Trying line:  yes
+  error:        none
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 38
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Trying 127.0.0.1:23797...
+    Connected to 127.0.0.1 (127.0.0.1) port 23797 (#0)
+    Mark bundle as not supporting multiuse
+    Connection #0 to host 127.0.0.1 left intact
+
+no answer, on the connection that was open
+  Trying line:  no
+  error:        curl_error_operation_timedout
+  timers:       namelookup above 0, connect above 0, pretransfer above 0
+  header bytes: 0
+  trace:
+    Connecting to hostname: 127.0.0.1
+    Found bundle for host 127.0.0.1: 0xaaab0e3dcb00 [serially]
+    Re-using existing connection! (#0) with host pinned.invalid
+    Connected to 127.0.0.1 (127.0.0.1) port 23797 (#0)
+    Operation timed out after 1501 milliseconds with 0 bytes received
+    Closing connection 0

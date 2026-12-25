@@ -113,6 +113,35 @@ reads_encoded_stop <- function(url) {
   TRUE
 }
 
+# Whether the installed rurl reports the shape of a numeric host behind a root
+# dot, fullwidth digits or percent-encoded ones: rurl 3.1.0 does not, a later
+# version does (rurl#63), and from 4.0.0 on every one has to. It is asked about
+# a host no row has.
+reads_hidden_number <- function() {
+  shape <- rurl::get_url_diagnostics(
+    "http://16909060./",
+    url_standard = "whatwg",
+    scheme_policy = "require"
+  )
+  read <- any(shape %in% numeric_literal_shapes)
+  stopifnot(read || utils::packageVersion("rurl") < "4.0.0")
+  read
+}
+
+# The code a pending verdict row has today: its final one where the installed
+# rurl reads it, and otherwise what ssrfr makes of the host without that.
+pending_code <- function(row) {
+  number <- row$group == "numeric-literal"
+  read <- if (number) reads_hidden_number() else reads_encoded_stop(row$input)
+  if (read) {
+    row$code
+  } else if (number) {
+    "-"
+  } else {
+    "parse"
+  }
+}
+
 # Steps 1-3 of a parse-vector row under the default policy (§7 component 2):
 # "parse", "scheme" or "agree", and the host the guard acts on.
 parse_row <- function(input) {

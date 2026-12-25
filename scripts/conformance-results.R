@@ -242,7 +242,7 @@ vector_lines <- function(file) {
   # An active row passes when it meets its expectation. A pending parse row
   # holds while it still differs from it. A pending verdict row holds when it
   # has the code the installed dependencies allow: the expected one with the
-  # upstream fix, today's refusal without it (test-corpus.R).
+  # upstream fix, today's outcome without it (test-corpus.R).
   verdicts <- file == "verdict-vectors.tsv"
   held <- c(
     active = "pass",

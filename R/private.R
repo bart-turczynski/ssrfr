@@ -234,7 +234,7 @@ private_result <- function(private, i, policy, account, result) {
       accepted <- account$accepted
       cap <- min(private$failure_bytes, policy$max_response_size)
       extent <- private$extent
-      if (!is.null(extent) && account$cut_short) {
+      if (!is.null(extent) && (account$cut_short || account$unread)) {
         extent <- "incomplete"
       }
       private_copy(accepted$chunks, accepted$size, cap, extent)

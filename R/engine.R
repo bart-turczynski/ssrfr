@@ -248,9 +248,9 @@ service_unpacking <- function(fetch, run) {
 # One step of unpacking the fetch's body, and whether there is more to do. What
 # it comes to is in what the attempt has `seen`, as if a callback had left it
 # there. The time is checked before every step, and while another body is being
-# unpacked nothing else is done. A failure of ssrfr's own reader, which can
-# only be that R has no connection left for it, is no reason to blame the body,
-# so it has a check of its own.
+# unpacked nothing else is done. That R has no connection left for the reader
+# is no reason to blame the body, so it has a check of its own. Any other R
+# error is a defect and ends the call (§2.7).
 unpack_step <- function(fetch, run) {
   attempt <- fetch$attempt
   seen <- attempt$seen
@@ -271,7 +271,7 @@ unpack_step <- function(fetch, run) {
       }
       attempt_address_unpack(attempt, run$unpacker, fetch$binding$policy)
     },
-    error = function(cnd) {
+    ssrfr_no_connection = function(cnd) {
       attempt_address_abort(seen, "protocol-error", "unpack-error")
     }
   )

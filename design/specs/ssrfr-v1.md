@@ -461,7 +461,7 @@ body is also non-carryable across origins in v1. Transport-controlled routing an
 framing fields MUST NOT be accepted as caller-supplied headers at all, matched
 case-insensitively: `Host`, `Connection`, `Proxy-Connection`, `Keep-Alive`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length`,
-`Accept-Encoding` (the transport sets it, §5.3, and decodes accordingly) and
+`Accept-Encoding` (the transport sets it, to what §5.3 accepts) and
 `Expect` (the transport suppresses it: under `100-continue` a `417` makes libcurl
 send the request a second time, against §2.5), plus any name beginning with `:`
 (HTTP/2 and HTTP/3 pseudo-headers). *Amended 2026-09-26* (`Expect` added;
@@ -638,9 +638,10 @@ any redirect and passes it in a later batch.
   in which hops are fetched is not promised.
 - **Time.** A hop is charged against its chain's `total_timeout` from its own
   start to its own end, address failover included. Waiting for a slot is not
-  charged, nor is waiting for the other hops to finish. The clock is wall time, so it includes the
-  moments R spends on the hops running beside it. No limit bounds the call as a
-  whole.
+  charged, nor is waiting for the other hops to finish once it has ended. The
+  clock is wall time, so it includes the moments R spends on the hops running
+  beside it, and the time a gzip body waits because another is being unpacked
+  (§5.3). No limit bounds the call as a whole.
 - **Independence.** A refusal, failure or limit in one hop does not stop or
   change another. Each connection attempt has its own handle and its own pool
   (INV-5, INV-6), and nothing one hop received is visible to another.
@@ -1384,8 +1385,10 @@ failover over it is bounded by `total_timeout`.
 hands every body over as the server sent it (`r-binding.md` §5). The
 `Content-Encoding` fields of the final response, read as one list, MUST name no
 coding, or `gzip` or `x-gzip` once; `identity`, `none` and empty elements do not
-count. Any other coding, and any transfer coding but `chunked`, ends the transfer
-at the first body byte as `protocol-error`, check `content-coding` (§6.6). A
+count. Any other coding ends the transfer at the first body byte as
+`protocol-error`, check `content-coding` (§6.6), and so does a
+`Transfer-Encoding` that names anything but `chunked`, or `identity` alone.
+libcurl refuses most of those itself from 8.14.0 on, check `transport`. A
 response with no body byte is not judged by its coding.
 
 - A packed body is unpacked once its transfer has ended and closed, the pin is
@@ -1394,16 +1397,21 @@ response with no body byte is not judged by its coding.
   `max_response_size` after it. A step asks for at most one byte beyond
   `max_response_size`.
 - On the wire a packed body has a limit of its own, `max_response_size` plus nine
-  64ths of it and 64 KiB, more than any body of `max_response_size` packs to.
-  The transfer ends there, and what arrived is unpacked. If that does not pass
-  `max_response_size`, the hop fails as `response-too-large`, check
-  `compressed-bytes`.
-- A body MUST be whole: one gzip member, whose CRC and size agree with what was
-  unpacked, and nothing after it. Any other is `content-coding`.
+  64ths of it and 64 KiB. A body of `max_response_size` packs to less, unless
+  its server starts a new block every few bytes. The transfer ends there, and
+  what arrived is unpacked. If that does not pass `max_response_size`, the hop
+  fails as `response-too-large`, check `compressed-bytes`, whatever else is wrong
+  with the part that arrived.
+- A body must be whole: one gzip member, whose CRC and size agree with what was
+  unpacked, and nothing after it. Any other is `content-coding`. This finds
+  accidental damage. It is no defense against a server that forges the end of a
+  body, which R's reader gives no sign of (ADR 0010, item 7) and which gains that
+  server nothing it could not send in a body that is whole.
 - The time a step takes is bounded by the bytes on the wire: a step that decodes
-  nothing takes in all that is left. The slowest found took 0.1 to 0.15 s for
-  each MiB **[verified]** (`design/evidence/2026-12-25-gzip-reader.R`). So a hop
-  can pass `total_timeout` by one such step.
+  nothing takes in all that is left. The slowest found took 0.15 to 0.18 s for
+  each MiB, on one machine **[verified]**
+  (`design/evidence/2026-12-25-gzip-reader.R`). So a hop can pass `total_timeout`
+  by one such step.
 
 *Amended 2026-12-25* (was: the transport decoded what it was built to decode,
 as it was delivered, and nothing could stop it; §8 item 38, #36, ADR 0010).
@@ -1417,8 +1425,8 @@ the limit and that one delivery or step is ever held. The response then also
 carries `truncated`,
 true, and `observed_bytes`, the decoded bytes reached, counting the
 delivery or step that exceeded the limit, as §6.6 counts them; the full size is
-not known. What a gzip body holds after the cut is not read, so damage there is
-not noticed. Under the option, a response within the limit carries
+not known. What a gzip body holds after the step that passed the limit is not
+read, so damage there is not noticed. Under the option, a response within the limit carries
 `truncated` false and `observed_bytes`, its body's size. The cut falls
 at a byte. A multi-byte character or any other unit of the media type
 that straddles the limit is left as cut, for the consumer to handle.
@@ -1671,7 +1679,7 @@ for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`).
 Two checks of `protocol-error` belong to a body with a content coding (§5.3), and
 neither carries a status. `content-coding` is a coding `ssrfr` does not take, or a
 gzip body that is damaged, breaks off or has more after it. `unpack-error` is a
-fault on `ssrfr`'s own side: R had no connection left to unpack with. *Amended
+fault on `ssrfr`'s own side: R could not open a connection to unpack with. *Amended
 2026-12-25* (#36).
 
 When failover (§2.5) exhausts the validated addresses, the cause is `timeout`

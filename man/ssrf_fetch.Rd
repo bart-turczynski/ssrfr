@@ -95,10 +95,13 @@ exception to a whole body: the response keeps the body's first
 
 \code{ssrfr} asks for \code{gzip} and accepts one layer of it. A body with any other
 coding, or one that is damaged or breaks off, fails as \code{"protocol-error"}. A
-compressed body is downloaded first and unpacked
-afterwards, in steps between which the limits are checked, so one that
-unpacks to more than \code{max_response_size} is found too large only then. The
-download itself stops a little above \code{max_response_size}.
+compressed body is downloaded first and unpacked afterwards, in steps between
+which the limits are checked, so one that unpacks to more than
+\code{max_response_size} is found too large only then. The download itself stops a
+little above \code{max_response_size}. A step can't be interrupted. One takes
+milliseconds, but a body made slow to unpack can hold R for about two seconds
+past \code{total_timeout} under the default \code{max_response_size}, and for longer
+under a higher one or on a slow machine.
 
 A redirect is returned, not followed: its status and \code{Location} are in the
 response, and the next hop is prepared with

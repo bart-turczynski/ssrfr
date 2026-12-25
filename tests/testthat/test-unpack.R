@@ -172,6 +172,46 @@ test_that("a damaged body is refused, and so is one with more after it", {
   }
 })
 
+# An empty body has a sum of zero and a size of zero, so what is left of the two
+# still looks like the size once a few bytes are gone.
+test_that("an empty body needs the sum of one", {
+  end <- raw(8)
+  plain <- c(gzip_magic, raw(6), as.raw(3L))
+  stored <- c(plain, as.raw(c(1L, 0L, 0L, 0xff, 0xff)), end)
+  expect_identical(unpack(stored), raw())
+  for (gone in 1:3) {
+    cut <- stored[seq_len(length(stored) - gone)]
+    expect_identical(unpack(cut), "content-coding", label = gone)
+  }
+  expect_identical(unpack(gzip_bytes(raw())), raw())
+})
+
+# The size and the start of a member, as a second member would follow the first.
+test_that("a header may hold what looks like another member", {
+  packed <- gzip_bytes(charToRaw("hello"))
+  looks <- c(utils::tail(packed, 4L), gzip_magic)
+  extra <- c(as.raw(c(length(looks), 0L)), looks)
+  expect_identical(
+    unpack(with_gzip_header(packed, 0x04, extra)),
+    charToRaw("hello")
+  )
+})
+
+# A gzip file of 65,535 bytes, sent as one block that is stored as it is.
+test_that("a gzip file inside is not taken for another member", {
+  file <- gzip_bytes(noise(65535 - 100))
+  file <- c(file, raw(65535 - length(file)))
+  packed <- gzip_bytes(file)
+  stored <- c(
+    packed[1:10],
+    as.raw(c(0x01, 0xff, 0xff, 0x00, 0x00)),
+    file,
+    utils::tail(packed, 8L)
+  )
+  expect_identical(unpack(stored), file)
+  expect_identical(unpack(c(stored, stored)), "content-coding")
+})
+
 # Whatever single bit of a body is damaged, the result is a refusal or the right
 # bytes: the ones that say nothing about them, such as the time, are ignored.
 test_that("no flipped bit gives another body", {
@@ -198,7 +238,7 @@ test_that("no flipped bit gives another body", {
 
 # R reports a wrong sum with a line on its message stream and in no other way
 # (r-binding.md §5). Should R stop writing that line, or word it so that
-# crc_line misses it, the damage would go unnoticed: this fails then.
+# crc_line() misses it, the damage would go unnoticed: this fails then.
 test_that("a wrong sum is noticed, and R's line about it is not printed", {
   packed <- gzip_bytes(noise(1000L))
   bad <- flip(packed, length(packed) - 4L)
@@ -206,16 +246,41 @@ test_that("a wrong sum is noticed, and R's line about it is not printed", {
   expect_identical(got, "content-coding")
   expect_identical(printed, character())
   expect_identical(sink.number(type = "message"), 2L)
-  # The line in English and in R's translations of it.
+  # The line in English and in R's translations of it, and in one it doesn't
+  # have, where only the sum the body states gives it away.
+  without <- function(text, sum = "9") {
+    gsub(crc_line(sum), "", text, perl = TRUE, useBytes = TRUE)
+  }
   lines <- c(
     "crc error 77badf5c 77bade5c\n",
-    "Erreur crc 0 77bade5c\n",
-    "CRC-Fehler 1 2\n",
-    "crc\u9519\u8bef77badf5c 77bade5c\n",
+    "erreur CRC 0 77bade5c\n",
+    "crc-fejl 1 2\n",
+    "Checksummenfehler 77badf5c 1\n",
+    "crc\u9519\u8bef77badf5c77bade5c\n",
     "crc \u30a8\u30e9\u30fc 77badf5c 77bade5c \n"
   )
   for (line in lines) {
-    expect_identical(gsub(crc_line, "", line, perl = TRUE, useBytes = TRUE), "")
+    expect_identical(without(line), "", label = line)
+  }
+  other <- "suma kontrolna 77badf5c 77bade5c\n"
+  expect_identical(without(other, "77badf5c"), "")
+  expect_identical(without(other), other)
+  # What another package may say about a sum of its own.
+  for (text in c("CRC check passed\n", "crc32 added\n", "crc: ok\nface 1\n")) {
+    expect_identical(without(text), text)
+  }
+})
+
+test_that("a wrong sum is noticed in every language R speaks", {
+  skip_if_not_installed("withr", "3.0.0")
+  packed <- gzip_bytes(noise(1000L))
+  bad <- flip(packed, length(packed) - 4L)
+  for (language in c("de", "fr", "ja", "pl", "ru", "zh_CN", "en")) {
+    withr::with_language(language, {
+      printed <- capture.output(got <- unpack(bad), type = "message")
+    })
+    expect_identical(got, "content-coding", label = language)
+    expect_identical(printed, character(), label = language)
   }
 })
 
@@ -227,7 +292,7 @@ test_that("a user's message stream gets everything else, and is put back", {
   before <- sink.number(type = "message")
   unpacker <- new_unpacker(gzip_bytes(raw(10)))
   # What a finalizer or another package printed meanwhile.
-  said <- charToRaw("caf\xe9 closed\nand more")
+  said <- charToRaw("caf\xe9 closed\nCRC check passed\nand more")
   writeBin(said, unpacker$held)
   step <- unpacker_read(unpacker, 65536L)
   close_unpacker(unpacker)
@@ -283,8 +348,8 @@ test_that("the final header block says how a body is coded", {
   expect_identical(codings("content-ENCODING:X-GZip \r\n"), "x-gzip")
   expect_identical(codings(field("")), character())
   expect_identical(codings(field(" , ,")), character())
-  expect_identical(codings(field("Identity, none")), character())
-  expect_identical(codings(field("identity ,\tgzip,")), "gzip")
+  expect_identical(codings(field("Identity, none")), c("identity", "none"))
+  expect_identical(codings(field("identity ,\tgzip,")), c("identity", "gzip"))
   expect_identical(codings(field("gzip, gzip")), c("gzip", "gzip"))
   expect_identical(codings(field("gzip"), field("br")), c("gzip", "br"))
   expect_identical(codings(field("gzip;q=1")), "?")
@@ -302,10 +367,7 @@ test_that("the final header block says how a body is coded", {
     line <- paste0("Transfer-Encoding: ", value, "\r\n")
     codings(line, of = "transfer-encoding")
   }
-  expect_identical(transfer("chunked"), character())
-  expect_identical(transfer("Chunked, identity"), character())
-  expect_identical(transfer("gzip, chunked"), "gzip")
-  expect_identical(transfer("none"), "none")
+  expect_identical(transfer("gzip, Chunked"), c("gzip", "chunked"))
   expect_identical(transfer("chunked;a=b"), "?")
   expect_identical(
     codings(field("gzip"), of = "transfer-encoding"),
@@ -327,7 +389,9 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(body, field("identity")),
     list(body, ""),
     # The framing, which libcurl has taken off.
-    list(body, "Transfer-Encoding: chunked\r\n"),
+    list(body, "Transfer-Encoding: Chunked\r\n"),
+    list(body, "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n"),
+    list(body, "Transfer-Encoding: identity\r\n"),
     list(packed, paste0(field("gzip"), "Transfer-Encoding: chunked\r\n"))
   )
   for (case in accepted) {
@@ -350,6 +414,10 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(body, field("gzip")),
     # As libcurl before 8.14.0 hands it over. Later ones refuse it.
     list(packed, "Transfer-Encoding: gzip, chunked\r\n"),
+    list(body, "Transfer-Encoding: none\r\n"),
+    list(body, "Transfer-Encoding: chunked;a=b\r\n"),
+    # libcurl 8.1.0 to 8.13.0 leaves the chunk sizes in this one's body.
+    list(body, "Transfer-Encoding: identity, chunked\r\n"),
     list(packed, paste0(field("gzip"), "Transfer-Encoding: gzip\r\n"))
   )
   for (case in refused) {
@@ -421,6 +489,32 @@ test_that("a packed body has a limit of its own on the wire", {
   # The transfer stopped at the delivery that passed the limit.
   expect_length(fake$delivery, ceiling(limit / 1000))
   expect_false(fake$delivery[[length(fake$delivery)]])
+
+  # The limit is the outcome whatever is wrong with the part that arrived: its
+  # header has no end yet, or what follows a member of one byte is no member.
+  packed <- gzip_bytes(raw(1))
+  bodies <- list(
+    comment = with_gzip_header(
+      packed,
+      0x10,
+      c(rep(as.raw(1L), 65600L), raw(1))
+    ),
+    after = c(packed, raw(65600)),
+    sum = c(flip(packed, length(packed) - 4L), raw(65600))
+  )
+  for (case in names(bodies)) {
+    local_fake_transfer(coded_script(bodies[[case]]))
+    r <- ssrf_fetch(coded_hop(coded_policy(max_response_size = 1)))
+    expect_identical(r$cause, "response-too-large", label = case)
+    expect_identical(r$detail$check, "compressed-bytes", label = case)
+  }
+  # One byte under it, the same comment does no harm.
+  most <- floor(packed_limit(1)) - length(packed) - 1
+  fits <- with_gzip_header(packed, 0x10, c(rep(as.raw(1L), most), raw(1)))
+  expect_length(fits, floor(packed_limit(1)))
+  local_fake_transfer(coded_script(fits))
+  r <- ssrf_fetch(coded_hop(coded_policy(max_response_size = 1)))
+  expect_identical(r$body, raw(1))
 })
 
 # A body that unpacks to more than max_response_size is that failure, or that
@@ -549,8 +643,8 @@ test_that("one body is unpacked at a time, and the other hops go on", {
       drop(unpacker)
     }
   )
-  # "plain" takes ten more turns after the first; unpacking either body takes
-  # eleven steps.
+  # "plain" takes two more turns after the first; unpacking one of the other
+  # bodies takes eleven steps.
   local_fake_transfer(function(opts, i) {
     if (startsWith(opts$url, "http://plain")) {
       return(coded_script(charToRaw("x"), "", waits = 2L))
@@ -569,8 +663,8 @@ test_that("one body is unpacked at a time, and the other hops go on", {
   expect_identical(open$most, 1L)
   expect_identical(open$now, 0L)
   expect_identical(clock$steps, 33L)
-  # Two turns beside the first body: far from its end, let alone all three's.
-  expect_lte(hops$plain$state$elapsed, 2 * unpack_steps_a_turn)
+  # Two turns beside the first body: short of its end, let alone all three's.
+  expect_lte(hops$plain$state$elapsed, 8)
 })
 
 # A hop that waits for its turn to be unpacked keeps its own clock.
@@ -588,7 +682,8 @@ test_that("a hop that waits to be unpacked still times out", {
     vapply(results, ending, ""),
     c(long = "response", short = "total", last = "response")
   )
-  expect_lt(hops$short$state$elapsed, 6 + unpack_steps_a_turn)
+  # The turn of the long one's that it runs out in, and not all eleven steps.
+  expect_lt(hops$short$state$elapsed, 10)
   expect_identical(clock$steps, 22L)
 })
 
@@ -686,8 +781,8 @@ test_that("a body compressed several times over can't hold a fetch", {
   expect_lt(seconds, 2)
 })
 
-# libcurl before 8.14.0 also unpacks a transfer coding, unless told to leave
-# content codings alone.
+# ssrfr never asks for a transfer coding. libcurl refuses one from 8.14.0 on, and
+# before that hands the body over as it is, now that it decodes nothing.
 test_that("nor can one that names the layers as transfer codings", {
   mock_answers("127.0.0.1")
   bodies <- nested_bodies()
@@ -730,6 +825,9 @@ test_that("nothing is unpacked for a response that fails anyway", {
   other$status <- 404L
   error <- function(class) coded_script(packed, error = class)
   usual <- coded_policy()
+  # Past the limit on the wire, which alone would have it unpacked.
+  long <- coded_script(gzip_bytes(noise(70000)), failed = "progress")
+  tiny <- coded_policy(max_response_size = 100)
   cases <- list(
     list("header", coded_script(packed, paste0(field, "no colon\r\n")), usual),
     list("header", other, usual),
@@ -739,6 +837,7 @@ test_that("nothing is unpacked for a response that fails anyway", {
     list("transport", error("curl_error_partial_file"), usual),
     list("transport", error("curl_error_operation_timedout"), usual),
     list("callback-error", coded_script(packed, failed = "progress"), usual),
+    list("compressed-bytes", long, tiny),
     list("aborted", coded_script(packed, stopped = TRUE), usual)
   )
   for (i in seq_along(cases)) {
@@ -759,6 +858,21 @@ test_that("a redirect with a packed body is unpacked and followed", {
   expect_identical(r$body, charToRaw("moved"))
   expect_identical(hop$state$location, "/b")
   expect_true(hop$state$fetched)
+
+  local_fake_transfer(function(opts, i) {
+    if (i == 1L) {
+      coded_script(packed, fields, 302L)
+    } else {
+      coded_script(gzip_bytes(charToRaw("here")))
+    }
+  })
+  r <- ssrf_fetch_chain(
+    "http://a.example.invalid/",
+    coded_policy(),
+    request = list()
+  )
+  expect_identical(r$status, 200L)
+  expect_identical(r$body, charToRaw("here"))
 })
 
 # --- when R itself fails -----------------------------------------------------
@@ -794,6 +908,38 @@ test_that("no connection left to unpack with is not the body's fault", {
   expect_identical(two$body, raw(10))
 })
 
+# The one failure of ssrfr's own that is an outcome is having no connection. A
+# defect ends the call, a batch's too, as it does without a coding (§2.7).
+test_that("any other error of R's is not taken for a lack of connections", {
+  mock_answers("127.0.0.1")
+  local_fake_transfer(coded_script(gzip_bytes(raw(10))))
+  hops <- list(coded_hop(), coded_hop(), coded_hop())
+  before <- open_connections()
+  local_mocked_bindings(attempt_address_take = function(seen, policy, x) {
+    stop("a defect")
+  })
+  expect_error(ssrf_fetch(hops[[1L]]), "a defect", fixed = TRUE)
+  expect_error(ssrf_fetch_batch(hops[2:3], 2), "a defect", fixed = TRUE)
+  expect_identical(open_connections(), before)
+  expect_identical(sink.number(type = "message"), 2L)
+})
+
+test_that("an interrupt during a step waits until the stream is back", {
+  mock_answers("127.0.0.1")
+  local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
+  hop <- coded_hop()
+  before <- open_connections()
+  restore <- restore_message_stream
+  local_mocked_bindings(restore_message_stream = function(stream) {
+    rlang::interrupt()
+    restore(stream)
+  })
+  got <- tryCatch(ssrf_fetch(hop), interrupt = function(cnd) "interrupted")
+  expect_identical(got, "interrupted")
+  expect_identical(sink.number(type = "message"), 2L)
+  expect_identical(open_connections(), before)
+})
+
 test_that("an interrupt while unpacking leaves nothing open", {
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
@@ -817,7 +963,6 @@ test_that("an interrupt while unpacking leaves nothing open", {
     got <- tryCatch(fetch[[i]](), interrupt = function(cnd) "interrupted")
     expect_identical(got, "interrupted")
     expect_identical(open_connections(), before)
-    expect_identical(sink.number(type = "message"), 2L)
     expect_false(hops[[i]]$state$fetchable)
     expect_false(hops[[i]]$state$fetched)
   }
@@ -861,6 +1006,21 @@ test_that("observations count unpacked bytes, never packed ones", {
     expect_identical(unread$retained, 0)
     expect_identical(unread$measurement, "lower-bound")
   }
+  # Nor is one that the header, or the time, ended the transfer at.
+  field <- "Content-Encoding: gzip\r\n"
+  moved <- paste0(field, "Location: /a\r\n")
+  policies <- list(
+    fields = coded_policy(max_header_fields = 1),
+    redirect = coded_policy(max_redirects = 0)
+  )
+  for (policy in policies) {
+    unread <- row(coded_script(packed, moved, 302L), policy)
+    expect_identical(unread$observed, 0)
+    expect_identical(unread$retained, 0)
+  }
+  # As ever, a body with no coding counts.
+  read <- row(coded_script(body, "Location: /a\r\n", 302L), policies$redirect)
+  expect_identical(read$observed, 1e5)
 })
 
 test_that("a private capture keeps unpacked bytes, and says what was whole", {
@@ -888,5 +1048,32 @@ test_that("a private capture keeps unpacked bytes, and says what was whole", {
     expect_identical(unread$failure_prefix$bytes, raw())
     expect_identical(unread$failure_prefix$extent, "incomplete")
     expect_identical(unread$headers$extent, "incomplete")
+  }
+
+  # Nor when the transfer ran to its end and the header failed the response.
+  field <- "Content-Encoding: gzip\r\n"
+  two <- paste0(field, "Location: /a\r\nLocation: /b\r\n")
+  unread <- capture(coded_script(packed, two, 302L))
+  expect_identical(unread$failure_prefix$bytes, raw())
+  expect_identical(unread$failure_prefix$extent, "incomplete")
+  expect_identical(unread$headers$extent, "complete")
+
+  # A header that doesn't parse can't say how the body is coded. One that names
+  # a coding somewhere leaves nothing to show for the body.
+  broken <- c(
+    paste0(field, "no colon\r\n"),
+    paste0("Bad Field: 1\r\n", field),
+    "content-encoding : gzip\r\n",
+    "no colon\r\nTransfer-Encoding: gzip, chunked\r\n"
+  )
+  for (fields in broken) {
+    unread <- capture(coded_script(packed, fields))
+    expect_identical(unread$failure_prefix$bytes, raw(), label = fields)
+    expect_identical(unread$failure_prefix$extent, "incomplete")
+  }
+  plain <- "no colon\r\nTransfer-Encoding: Chunked \r\n"
+  for (fields in c("no colon\r\n", plain)) {
+    read <- capture(coded_script(body, fields))
+    expect_identical(read$failure_prefix$bytes, body, label = fields)
   }
 })

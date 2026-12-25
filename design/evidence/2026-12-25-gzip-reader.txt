@@ -4,10 +4,12 @@
 #   1. gzcon() before R 4.6 and memDecompress() in either version can run
 #      without end on a few bytes, so ssrfr reads the gzip header itself and
 #      does not use memDecompress().
-#   2. A wrong CRC-32 is reported on the message stream in both versions, and
-#      everything else that is wrong shows in the size or the members.
+#   2. A wrong CRC-32 is reported on the message stream in both versions, in
+#      the session's language where R has a translation. Everything else that is
+#      wrong shows in the size or the members, unless the last four bytes are
+#      made to state the size of what came before.
 #   3. A step that decodes 64 KiB takes about a millisecond. One that decodes
-#      nothing can take in the whole body: at worst about 0.1 to 0.15 s for
+#      nothing can take in the whole body: at worst about 0.15 to 0.18 s for
 #      each MiB on the wire, which packed_limit() bounds.
 #   4. Unpacking takes two of R's 128 connections and, while it opens, twice
 #      the memory of the packed body again.
@@ -17,10 +19,10 @@
 R version 4.6.2 (2026-10-29) | aarch64-apple-darwin23 | zlib 1.2.12 | libdeflate 1.25
 
 1. Readers given a body as the server sent it
-  gzcon(), a file name that never ends, 11 bytes       returned in 0.5 s
+  gzcon(), a file name that never ends, 11 bytes       returned in 0.8 s
   gzcon(), a comment that never ends, 11 bytes         returned in 0.5 s
-  memDecompress(), a whole body                        returned in 0.5 s
-  memDecompress(), the last 9 bytes missing            failed after 0.5 s (status 1)
+  memDecompress(), a whole body                        returned in 0.6 s
+  memDecompress(), the last 9 bytes missing            failed after 0.6 s (status 1)
   memDecompress(), 1,000 bytes that say they are 1     still running after 10 s, killed
 
 2. What gzcon() says about a body, read through R/unpack.R
@@ -34,22 +36,31 @@ R version 4.6.2 (2026-10-29) | aarch64-apple-darwin23 | zlib 1.2.12 | libdeflate
   the same member again        200000 bytes, reader says nothing, size and members wrong
   another member               100010 bytes, reader says nothing, size and members wrong
   an empty member before it    100000 bytes, reader says nothing, size and members right
+  an empty one, zeros after it      0 bytes, reader says damaged, size and members right
+  broken off, the size forged       5 bytes, reader says nothing, size and members right
   the zlib format              not gzip
+  What R prints for another sum, by LANGUAGE:
+    en     crc error e28a6876 e38a6876
+    de     crc error e28a6876 e38a6876
+    fr     crc error e28a6876 e38a6876
+    ja     crc error e28a6876 e38a6876
+    ru     ошибка crc e28a6876 e38a6876
+    zh_CN  crc error e28a6876 e38a6876
 
 3. The cost of a step, for bodies of 10 MiB on the wire or decoded
-  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.029 s, longest step 0.029 s
-  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.195 s, longest step 0.195 s
-  dynamic  10485740 on the wire,        0 decoded,   1 steps, whole, CPU 1.040 s, longest step 1.040 s
-  random   10487378 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.014 s, longest step 0.001 s
-  text        25485 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.015 s, longest step 0.001 s
-  zeros       10208 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.016 s, longest step 0.003 s
+  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.028 s, longest step 0.028 s
+  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.191 s, longest step 0.191 s
+  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.597 s, longest step 1.597 s
+  random   10487378 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.009 s, longest step 0.001 s
+  text        25485 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.014 s, longest step 0.001 s
+  zeros       10208 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.017 s, longest step 0.001 s
 
 4. Memory and connections, for the 10 MiB of random bytes
   2 connections, and 21 MB while opening, on top of the packed body
 
 5. A CRC-32 in R code, over 1 MB
   of "123456789": cbf43926
-  CPU 3.19 s
+  CPU 3.05 s
 
 == docker run --rm --memory 3g --cpus 2 -v "$PWD":/w:ro -w /w rocker/r-ver:4.1.3 Rscript --vanilla design/evidence/2026-12-25-gzip-reader.R
 R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdeflate NA
@@ -57,9 +68,9 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
 1. Readers given a body as the server sent it
   gzcon(), a file name that never ends, 11 bytes       still running after 10 s, killed
   gzcon(), a comment that never ends, 11 bytes         still running after 10 s, killed
-  memDecompress(), a whole body                        returned in 0.5 s
+  memDecompress(), a whole body                        returned in 0.6 s
   memDecompress(), the last 9 bytes missing            still running after 10 s, killed
-  memDecompress(), 1,000 bytes that say they are 1     failed after 0.6 s (status 1)
+  memDecompress(), 1,000 bytes that say they are 1     failed after 0.4 s (status 1)
 
 2. What gzcon() says about a body, read through R/unpack.R
   whole                        100000 bytes, reader says nothing, size and members right
@@ -72,19 +83,28 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
   the same member again        100000 bytes, reader says nothing, size and members wrong
   another member               100000 bytes, reader says nothing, size and members wrong
   an empty member before it         0 bytes, reader says nothing, size and members wrong
+  an empty one, zeros after it      0 bytes, reader says nothing, size and members right
+  broken off, the size forged       5 bytes, reader says nothing, size and members right
   the zlib format              not gzip
+  What R prints for another sum, by LANGUAGE:
+    en     crc error e28a6876 e38a6876
+    de     Checksummenfehler e28a6876 e38a6876
+    fr     erreur CRC e28a6876 e38a6876
+    ja      crc エラー e28a6876 e38a6876
+    ru     ошибка crc e28a6876 e38a6876
+    zh_CN  crc错误e28a6876e38a6876
 
 3. The cost of a step, for bodies of 10 MiB on the wire or decoded
-  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.022 s, longest step 0.022 s
-  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.154 s, longest step 0.154 s
-  dynamic  10485740 on the wire,        0 decoded,   1 steps, whole, CPU 1.551 s, longest step 1.551 s
-  random   10487378 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.025 s, longest step 0.001 s
-  text        25485 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.027 s, longest step 0.001 s
-  zeros       10208 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.062 s, longest step 0.002 s
+  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.013 s, longest step 0.013 s
+  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.175 s, longest step 0.175 s
+  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.759 s, longest step 1.759 s
+  random   10487378 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.027 s, longest step 0.001 s
+  text        25485 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.033 s, longest step 0.003 s
+  zeros       10208 on the wire, 10485760 decoded, 161 steps, whole, CPU 0.057 s, longest step 0.002 s
 
 4. Memory and connections, for the 10 MiB of random bytes
   2 connections, and 21 MB while opening, on top of the packed body
 
 5. A CRC-32 in R code, over 1 MB
   of "123456789": cbf43926
-  CPU 2.63 s
+  CPU 2.68 s

@@ -66,10 +66,13 @@ connected_cause <- function(error) {
 #'
 #' `ssrfr` asks for `gzip` and accepts one layer of it. A body with any other
 #' coding, or one that is damaged or breaks off, fails as `"protocol-error"`. A
-#' compressed body is downloaded first and unpacked
-#' afterwards, in steps between which the limits are checked, so one that
-#' unpacks to more than `max_response_size` is found too large only then. The
-#' download itself stops a little above `max_response_size`.
+#' compressed body is downloaded first and unpacked afterwards, in steps between
+#' which the limits are checked, so one that unpacks to more than
+#' `max_response_size` is found too large only then. The download itself stops a
+#' little above `max_response_size`. A step can't be interrupted. One takes
+#' milliseconds, but a body made slow to unpack can hold R for about two seconds
+#' past `total_timeout` under the default `max_response_size`, and for longer
+#' under a higher one or on a slow machine.
 #'
 #' A redirect is returned, not followed: its status and `Location` are in the
 #' response, and the next hop is prepared with
@@ -209,8 +212,9 @@ fetch_entry <- function(binding, obs, private = NULL) {
 #             `cause` and did not end in step 13
 #   observed_bytes  at the decoded-body check, the decoded bytes reached
 #   accepted  the decoded bytes accepted, a body_accepted()
-#   cut_short whether libcurl, a callback or a limit ended the transfer
-#             before its end, or the body was not unpacked to its end
+#   cut_short whether libcurl, a callback or a limit ended the transfer, or
+#             the unpacking, before its end
+#   unread    whether the body was coded and not unpacked to its end
 #   packed    whether nothing is wrong so far but the body still has to be
 #             unpacked, so that this account is not the attempt's last
 #   accept_encoding  the value the attempt's options asked libcurl to send
@@ -241,6 +245,7 @@ new_account <- function(
     observed_bytes = observed_bytes,
     accepted = NULL,
     cut_short = NULL,
+    unread = FALSE,
     packed = FALSE,
     accept_encoding = NULL
   )
@@ -323,6 +328,7 @@ attempt_connected <- function(attempt, transfer, binding) {
     length(transfer$failed) > 0L ||
     !is.null(transfer$error) ||
     !is.null(seen$abort)
+  account$unread <- !is.null(seen$packed) && !seen$unpacked
   account$packed <- attempt_address_packed(seen, transfer, account)
   account$accept_encoding <- attempt$opts$accept_encoding
   account
@@ -432,14 +438,16 @@ body_measured <- function(chunks) {
 # --- the callbacks ------------------------------------------------------------
 
 # What the callbacks of one attempt record, before any has run. `body` is the
-# decoded body, and `packed`, NULL for a body with no content coding, the bytes
-# of one that has any, as the server sent them.
+# decoded body, and `packed`, NULL for a body with no coding, the bytes of one
+# that has any, as the server sent them. `unpacked` says that all of those were
+# unpacked and found whole.
 attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
   seen$header <- new_header()
   seen$body <- new_body()
   seen$packed <- NULL
+  seen$unpacked <- FALSE
   seen$body_started <- FALSE
   seen$body_since_progress <- FALSE
   seen$abort <- NULL
@@ -515,11 +523,8 @@ attempt_address_on_body <- function(
     }
     on.exit(if (is.null(seen$packed)) count_delivery(counter, x))
     seen$body_since_progress <- TRUE
-    if (!seen$body_started) {
-      seen$body_started <- TRUE
-      if (!header_check(received()) || !attempt_address_coding(seen)) {
-        return(FALSE)
-      }
+    if (!attempt_address_body_start(seen, header_check, received)) {
+      return(FALSE)
     }
     if (remaining() <= 0) {
       return(attempt_address_abort(seen, "timeout", "total", "total_timeout"))
@@ -532,29 +537,58 @@ attempt_address_on_body <- function(
   }
 }
 
-# Reads from the header, whole by now, how the body is coded, and answers TRUE
-# to go on. §5.3: ssrfr takes a body with no content coding and one with a
-# single layer of gzip, which RFC 9110 §8.4.1.3 has a recipient accept as
-# `x-gzip` too. A transfer coding other than `chunked`, which ssrfr never asks
-# for, is refused as well: libcurl does that itself since 8.14.0, and before it
-# hands the body over still coded. A header whose fields don't parse makes no
-# response (attempt_address_response()), so its body needs no reading.
+# What the first delivery decides, TRUE to go on: the header check, then the
+# body's coding. The coding is read even when the header check ends the
+# transfer, because only it says whether the delivery is of decoded bytes.
+attempt_address_body_start <- function(seen, header_check, received) {
+  if (seen$body_started) {
+    return(TRUE)
+  }
+  seen$body_started <- TRUE
+  passed <- header_check(received())
+  wrong <- attempt_address_coding(seen)
+  if (passed && !is.null(wrong)) {
+    return(attempt_address_abort(seen, "protocol-error", wrong))
+  }
+  passed
+}
+
+# Reads from the header, whole by now, how the body is coded: a coded one is
+# kept in `packed`, never counted or accepted as it is. Answers the check it
+# fails, or NULL. §5.3: ssrfr takes a body with no content coding and one with
+# a single layer of gzip, which RFC 9110 §8.4.1.3 has a recipient accept as
+# `x-gzip` too. `identity` names no coding, nor does `none`, as libcurl reads it.
+# A header whose fields don't parse makes no response, whatever follows
+# (attempt_address_response()), so the transfer can end there when the body may
+# be coded.
 attempt_address_coding <- function(seen) {
   fields <- header_fields(seen$header)
   if (is.null(fields)) {
-    return(TRUE)
+    if (!header_hints_coding(seen$header)) {
+      return(NULL)
+    }
+    seen$packed <- new_body()
+    return("header")
   }
   codings <- header_codings(fields, "content-encoding")
-  transfer <- header_codings(fields, "transfer-encoding")
-  if (!length(codings) && !length(transfer)) {
-    return(TRUE)
+  codings <- codings[!codings %in% c("identity", "none")]
+  framed <- attempt_address_framed(fields)
+  if (!length(codings) && framed) {
+    return(NULL)
   }
   seen$packed <- new_body()
   gzip <- length(codings) == 1L && codings %in% c("gzip", "x-gzip")
-  if (gzip && !length(transfer)) {
-    return(TRUE)
-  }
-  attempt_address_abort(seen, "protocol-error", "content-coding")
+  if (!gzip || !framed) "content-coding"
+}
+
+# Whether libcurl has taken off all that Transfer-Encoding put on: it names
+# `chunked`, or `identity`, which is nothing, and never both. ssrfr asks for no
+# other. libcurl refuses one itself since 8.14.0, and before that it hands the
+# body over still coded. From 8.1.0 to 8.13.0 it stops at the first name that is
+# not `chunked`, so a body that names `identity` first keeps its chunk sizes.
+attempt_address_framed <- function(fields) {
+  transfer <- header_codings(fields, "transfer-encoding")
+  all(transfer == "chunked") || all(transfer == "identity")
 }
 
 # Takes the decoded bytes `x`, a delivery or a step of unpacking, and answers

@@ -9,12 +9,12 @@
 # The reader is base R's gzcon(). It is used within these bounds, each with a
 # reason in design/evidence/2026-12-25-gzip-reader.txt:
 #
-#   it never reads a header the server wrote. Before R 4.6, gzcon() reads a
-#       file name or a comment that never ends without end itself;
-#   it reports a wrong CRC only as a line on R's message stream, so each step
-#       listens there (unpacker_read());
+#   it never reads the header the body begins with. Before R 4.6, gzcon()
+#       reads a file name or a comment that never ends without end itself;
+#   it reports a wrong CRC only as a line on R's message stream, in the
+#       session's language, so each step listens there (unpacker_read());
 #   it does not check the size, and before R 4.6 it ignores what follows the
-#       first member, so unpacker_whole() does.
+#       first member, so unpacker_whole() does what can be done about both.
 #
 # memDecompress() is not used: given a body that breaks off, it can run
 # without end.
@@ -25,7 +25,7 @@ unpack_step_size <- 65536L
 # The most bytes a packed body may have on the wire: what zlib's own bound
 # gives for a body of max_response_size under its most wasteful settings, plus
 # room for the member's header. A body that unpacks to max_response_size or
-# less is never larger, unless its packing was made to be.
+# less is hardly ever larger: its server would have to flush every few bytes.
 packed_limit <- function(max_response_size) {
   max_response_size + max_response_size / 8 + max_response_size / 64 + 65536
 }
@@ -79,14 +79,15 @@ gzip_text_end <- function(wire, at) {
 }
 
 # A reader of `wire`, a whole packed body, or NULL when it isn't gzip. It
-# holds two connections until close_unpacker(), and an R error means that
-# there were none to be had:
+# holds two connections until close_unpacker(), and fails with
+# `ssrfr_no_connection` when they can't be had:
 #
 #   con     gzcon()'s, over the body
 #   held    where R's message stream goes during a step
 #   heard   how many bytes of `held` were read
 #   bytes   the decoded bytes read so far
-#   size    the size the body's last four bytes state, modulo 2^32
+#   sum     the CRC the body's last eight bytes state, as R prints it
+#   size    the size they state, modulo 2^32
 #   joined  whether a second member follows one of that size. A reader that
 #           stops after the first (before R 4.6) would find the size right
 new_unpacker <- function(wire) {
@@ -95,24 +96,40 @@ new_unpacker <- function(wire) {
     return(NULL)
   }
   size <- wire[length(wire) - 3:0]
+  sum <- paste(wire[length(wire) - 4:7], collapse = "")
   unpacker <- new.env(parent = emptyenv())
   unpacker$heard <- 0
   unpacker$bytes <- 0
+  unpacker$sum <- sub("^0+(?=.)", "", sum, perl = TRUE)
   unpacker$size <- sum(as.integer(size) * 256^(0:3))
-  again <- grepRaw(c(size, gzip_magic), wire, fixed = TRUE)
+  # 2 bytes of data and the CRC come before the first member's size. What is
+  # there before that can look like it: a stored block of 65,535 bytes begins
+  # with the size of such a body, and may hold a gzip file.
+  again <- grepRaw(c(size, gzip_magic), wire, offset = start + 6, fixed = TRUE)
   unpacker$joined <- length(again) > 0L
   open <- FALSE
   on.exit(if (!open) close_unpacker(unpacker))
-  unpacker$held <- rawConnection(raw(), open = "wb")
+  unpacker$held <- open_raw_connection(raw(), "wb")
   # The plain header goes right before the data, over the end of the server's,
   # and the reader starts there: cutting the server's off would take an index
   # as long as the body, at four bytes for each of its own.
   wire[start - 10:1] <- gzip_plain_header
-  unpacker$con <- rawConnection(wire)
+  unpacker$con <- open_raw_connection(wire, "rb")
   seek(unpacker$con, start - 11)
   unpacker$con <- gzcon(unpacker$con)
   open <- TRUE
   unpacker
+}
+
+# rawConnection(). Its error means that R has no connection left, and has a
+# class for unpack_step() (R/engine.R) to tell it from any other by.
+open_raw_connection <- function(bytes, open) {
+  tryCatch(rawConnection(bytes, open), error = function(cnd) {
+    stop(structure(
+      list(message = conditionMessage(cnd), call = NULL),
+      class = c("ssrfr_no_connection", "error", "condition")
+    ))
+  })
 }
 
 close_unpacker <- function(unpacker) {
@@ -168,9 +185,21 @@ restore_message_stream <- function(stream) {
   sink(target, type = "message")
 }
 
-# R's line about a CRC, `crc error 77badf5c 77bade5c` in English. Every
-# translation R ships has "crc" in it, in some case, and ends in the two sums.
-crc_line <- "(?im)^[^\n]*crc[^\n]*[0-9a-f][ ]*\n?"
+# A pattern for R's line about a wrong CRC, `crc error 77badf5c 77bade5c` in
+# English, in any language R may be speaking: the CRC `sum` the body states and
+# the one its bytes have, both at the end of the line. A body that has more
+# after its member states another than R has read, so the words count too.
+crc_line <- function(sum) {
+  line <- c(
+    # Every translation R ships but one, German having a word of its own.
+    "(?:crc|checksummenfehler)[^\n]* [0-9a-f]+ [0-9a-f]+",
+    # The Chinese one, which has no spaces.
+    "crc[^ -~\n]+[0-9a-f]+",
+    # One it may ship yet.
+    paste0("(?: |[^ -~])", sum, " ?[0-9a-f]+")
+  )
+  paste0("(?im)^[^\n]*(?:", paste(line, collapse = "|"), ") ?$\n?")
+}
 
 # Whether R's reader reported a wrong CRC since the last call. Everything else
 # held is passed on to the message stream, as it was.
@@ -181,7 +210,8 @@ unpacker_crc_failed <- function(unpacker) {
   }
   text <- rawToChar(held[(unpacker$heard + 1):length(held)])
   unpacker$heard <- length(held)
-  rest <- gsub(crc_line, "", text, perl = TRUE, useBytes = TRUE)
+  line <- crc_line(unpacker$sum)
+  rest <- gsub(line, "", text, perl = TRUE, useBytes = TRUE)
   # As it was printed, whatever the encoding: "bytes" would be escaped.
   Encoding(rest) <- "unknown"
   if (nzchar(rest)) {
@@ -191,13 +221,14 @@ unpacker_crc_failed <- function(unpacker) {
 }
 
 # Whether the decoded bytes, all of them read, are those of the whole body: as
-# many as it states, and in one member. A body that breaks off, that has more
-# members or that has other bytes after the last fails one of the two. One
-# exception is accepted from R 4.6 on, where the reader goes on to further
-# members: a body whose members before the last are all empty, which is then
-# complete.
+# many as it states, in one member, and with the CRC of no bytes when there are
+# none. A body that breaks off, that has more members or that has other bytes
+# after the last fails one of these, but for a few cases R's reader gives no
+# sign of (ADR 0010, item 7). None of them changes the decoded bytes.
 unpacker_whole <- function(unpacker) {
-  unpacker$bytes %% 2^32 == unpacker$size && !unpacker$joined
+  unpacker$bytes %% 2^32 == unpacker$size &&
+    !unpacker$joined &&
+    (unpacker$bytes > 0 || unpacker$sum == "0")
 }
 
 # One step of unpacking the packed body of `attempt`: reads the next decoded
@@ -205,22 +236,36 @@ unpacker_whole <- function(unpacker) {
 # same count (§6.9). Answers whether there is more to unpack. A step asks for at
 # most one byte past max_response_size, so no more is ever unpacked. A body
 # found damaged is `content-coding`, and its last step is not accepted. One
-# whose download stopped at packed_limit() has no end to check: when it does
-# not pass max_response_size, the record of that stop stands.
+# whose download stopped at packed_limit() has no end to check: whatever is
+# wrong with it, the record of that stop stands unless it passes
+# max_response_size.
 attempt_address_unpack <- function(attempt, unpacker, policy) {
   seen <- attempt$seen
   if (is.null(unpacker)) {
-    return(attempt_address_abort(seen, "protocol-error", "content-coding"))
+    return(attempt_address_damaged(seen))
   }
   left <- policy$max_response_size - seen$body$bytes
   step <- unpacker_read(unpacker, min(unpack_step_size, left + 1))
   count_delivery(attempt$counter, step$bytes)
-  short <- step$ended && is.null(seen$abort) && !unpacker_whole(unpacker)
-  if (step$damaged || short) {
-    return(attempt_address_abort(seen, "protocol-error", "content-coding"))
+  if (step$damaged) {
+    return(attempt_address_damaged(seen))
+  }
+  if (step$ended && is.null(seen$abort)) {
+    if (!unpacker_whole(unpacker)) {
+      return(attempt_address_damaged(seen))
+    }
+    seen$unpacked <- TRUE
   }
   if (!length(step$bytes)) {
     return(FALSE)
   }
   attempt_address_take(seen, policy, step$bytes) && !step$ended
+}
+
+attempt_address_damaged <- function(seen) {
+  if (is.null(seen$abort)) {
+    attempt_address_abort(seen, "protocol-error", "content-coding")
+  } else {
+    FALSE
+  }
 }

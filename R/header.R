@@ -10,6 +10,7 @@
 #   header_response()    the status and fields of an ended final block
 #   header_locations()   the Location values among parsed fields
 #   header_codings()     the content or transfer codings among parsed fields
+#   header_hints_coding()   whether a header that doesn't parse may name one
 #   header_is_of()       whether the header holds exactly these bytes
 #   status_agrees()      whether libcurl reports the status line's status
 #
@@ -149,18 +150,11 @@ header_locations <- function(fields) {
   unname(fields[names(fields) == "location"])
 }
 
-# The names that leave a body as it is: `identity`, `none`, which libcurl reads
-# the same, and `chunked`, which libcurl takes off with the framing.
-no_coding <- list(
-  `content-encoding` = c("identity", "none"),
-  `transfer-encoding` = c("identity", "chunked")
-)
-
 # The codings header_fields()'s `fields` name in `name`, content-encoding (RFC
 # 9110 §8.4) or transfer-encoding (RFC 9112 §6.1): lowercase and in order, over
-# every such field and every element of its list. Left out are an empty
-# element, which RFC 9110 §5.6.1 has a recipient ignore, and `no_coding`. An
-# element that is not a token names no coding ssrfr knows, so it is "?".
+# every such field and every element of its list, without the empty ones, which
+# RFC 9110 §5.6.1 has a recipient ignore. An element that is not a token names
+# no coding ssrfr knows, so it is "?".
 header_codings <- function(fields, name) {
   values <- fields[names(fields) == name]
   codings <- trim_ows(as.character(
@@ -168,8 +162,18 @@ header_codings <- function(fields, name) {
   ))
   codings <- codings[nzchar(codings)]
   codings[!grepl(http_token, codings, useBytes = TRUE)] <- "?"
-  codings <- ascii_lower(codings)
-  codings[!codings %in% no_coding[[name]]]
+  ascii_lower(codings)
+}
+
+# Whether `header`, whose fields don't parse, may name a coding of its body:
+# it says content-encoding anywhere, or a transfer-encoding other than chunked.
+header_hints_coding <- function(header) {
+  times <- function(pattern) {
+    length(grepRaw(pattern, header$bytes, ignore.case = TRUE, all = TRUE))
+  }
+  times("content-encoding") > 0L ||
+    times("transfer-encoding") >
+      times("transfer-encoding:[ \t]*chunked[ \t]*\r?\n")
 }
 
 # Whether `reported`, the status libcurl reports, is `status`, a final status

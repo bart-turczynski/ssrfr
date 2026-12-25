@@ -28,14 +28,16 @@
 #' }
 #'
 #' A hop's `total_timeout` runs from its own start to its own end. Waiting for
-#' a slot is not charged, nor is waiting for the other hops to finish. The
-#' clock is wall time, so it includes the moments R spends on the hops running
-#' beside it. A server can make those longer: with a body in very many tiny
-#' pieces, or with a large compressed one made slow to unpack, which can hold
-#' R for one to two seconds under the default `max_response_size`, and for
-#' longer under a higher one. Several such servers at once can make the other
-#' hops time out. So fetch URLs from sources that must not affect each other in
-#' batches of their own. Nothing limits the time of the call as a whole.
+#' a slot is not charged, nor is waiting for the other hops to finish once it
+#' has ended. The clock is wall time, so it includes the moments R spends on
+#' the hops running beside it. Compressed bodies are unpacked one at a time, and
+#' a hop's wait for its turn is charged too. A server can make those moments
+#' longer: with a body in very many tiny pieces, or with a large compressed one
+#' made slow to unpack, which can hold R for about two seconds under the default
+#' `max_response_size`, and for longer under a higher one or on a slow machine.
+#' Several such servers at once can make the other hops time out. So fetch URLs
+#' from sources that must not affect each other in batches of their own. Nothing
+#' limits the time of the call as a whole.
 #'
 #' `max_active` limits the hops fetched at once in this call. It does not pace
 #' requests to a host: an application that must be gentle with one spaces the

@@ -52,7 +52,8 @@ response and no \code{Location}, so it is never a \code{from}.
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
 that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
 the body is not at fault: R could not open the connections \code{ssrfr}
-unpacks with, because all it has were in use.
+unpacks with, because all it has were in use, or this version of R does
+not report the checksum \code{ssrfr} compares.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting

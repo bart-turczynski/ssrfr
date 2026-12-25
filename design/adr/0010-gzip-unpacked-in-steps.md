@@ -85,28 +85,37 @@ Apache labels `x-gzip`, and over leaving it.
    right before the body's last eight bytes, with the CRC and the size those
    state. A body that is damaged, breaks off, has other bytes after it, or has
    several members is `content-coding`. R before 4.6 cannot read a second member,
-   so every version refuses one. One case differs. From R 4.6 on, a body whose
-   last member states the size of all is accepted, such as one with empty members
-   before it. Its bytes are what the members hold.
+   so every version refuses one. The exception is a body whose last member states
+   the size of all of them together, such as one with empty members before it:
+   from R 4.6 on it is accepted, and its bytes are what the members hold.
 8. **`ssrfr` reads the gzip header itself** and gives `gzcon()` a plain one, so
    the first member's never reaches R's reader. From R 4.6 on the reader meets
    those of later members, and there it stops at the end of the body. A flag that
    RFC 1952 reserves is refused. The header's optional CRC is skipped, because
    nothing in the header is used.
 9. **R computes the CRC, and `ssrfr` makes it say which.** The reader gets a body
-   without its last eight bytes. Where the data ends it then finds no CRC, and
-   its complaint names the one it computed. `ssrfr` compares that with the one the
-   body states. No complaint means that the reader never got to that end.
+   with a mark in place of its CRC: four bytes that occur nowhere else in it.
+   Where the data ends the reader compares the mark with the CRC it computed, and
+   its complaint names both. `ssrfr` accepts the body only on a complaint that
+   names the mark and the CRC the body states.
    Reading the whole body and refusing the ones R complains about is not enough:
    one that stops making sense after the right number of bytes gets no complaint,
    and a single flipped bit can do that (`another flipped bit` in the evidence).
    - R's message stream goes to a connection of `ssrfr`'s own while a step runs,
      with interrupts held back, and then back to where it was, a caller's `sink()`
-     included. R's line is not printed. Any other text is passed on unchanged.
+     included. R's line is not printed. Any other text, such as a finalizer's, is
+     passed on.
    - R words the line in the session's language, in German without the letters
-     "crc", and prints the missing CRC differently by version and platform. So
-     each body is preceded by an empty one that has no CRC, which shows how the
-     line looks. That takes about 0.4 ms.
+     "crc". So each body is preceded by an empty one with a mark, which shows how
+     the line looks. That takes about 0.4 ms.
+   - There are four marks to choose from. A body that holds all four was made to,
+     and is refused.
+   - A body that states more than `max_response_size`, or whose download stopped
+     at the limit on the wire, gets no mark. It cannot be accepted whole, and a cut
+     one must hold nothing but what the server sent.
+   - Leaving the CRC out instead of marking it is not enough: some bytes look like
+     a missing one, on R 4.1 `ff fe fe fe` (`four bytes before the sum` in the
+     evidence), so a body with those before its CRC would pass.
    - Should R ever stop writing the line, every gzip body fails, as
      `unpack-error`, and so do the tests.
 10. **In a batch, a fetch unpacks up to four steps a turn,** then the others are
@@ -131,7 +140,7 @@ Declined:
 - The two bodies above are refused at their first byte, alone and in a batch.
 - **A step is bounded by the bytes on the wire, not by time.** Deflate blocks that
   hold nothing give the reader no reason to stop. The slowest found take 0.15 to
-  0.18 s for each MiB on the wire, on a fast laptop, so under the default
+  0.2 s for each MiB on the wire, on a fast laptop, so under the default
   `max_response_size` a hostile server can hold R for about 2 s, once, and a
   batch for that long per such hop. Under 50 MiB it is about 10 s. A slower
   processor takes longer. Nothing in base R can interrupt that.

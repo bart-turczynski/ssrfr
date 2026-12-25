@@ -265,8 +265,11 @@ unpack_step <- function(fetch, run) {
   tryCatch(
     {
       if (is.null(run$unpacker)) {
+        # A download that packed_limit() stopped has no end to judge it by.
+        whole <- is.null(seen$abort)
+        limit <- if (whole) fetch$binding$policy$max_response_size else -1
         suspendInterrupts(
-          run$unpacker <- new_unpacker(body_take(seen$packed))
+          run$unpacker <- new_unpacker(body_take(seen$packed), limit)
         )
       }
       attempt_address_unpack(attempt, run$unpacker, fetch$binding$policy)

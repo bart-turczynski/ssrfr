@@ -1407,7 +1407,7 @@ response with no body byte is not judged by its coding.
   From R 4.6 on, a body of several members whose last states the size of all is
   accepted too, such as one with empty members before it.
 - The time a step takes is bounded by the bytes on the wire: a step that decodes
-  nothing takes in all that is left. The slowest found took 0.15 to 0.18 s for
+  nothing takes in all that is left. The slowest found took 0.15 to 0.2 s for
   each MiB, on one machine **[verified]**
   (`design/evidence/2026-12-25-gzip-reader.R`). So a hop can pass `total_timeout`
   by one such step.

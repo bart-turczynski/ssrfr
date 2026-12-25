@@ -174,9 +174,10 @@ header_hints_coding <- function(header) {
   upper <- bytes >= as.raw(0x41) & bytes <= as.raw(0x5a)
   bytes[upper] <- xor(bytes[upper], as.raw(0x20))
   times <- function(pattern) length(grepRaw(pattern, bytes, all = TRUE))
+  chunked <- "transfer-encoding:[ \t]*chunked[ \t]*\r?\n"
+  continued <- paste0(chunked, "[ \t]")
   times("content-encoding") > 0L ||
-    times("transfer-encoding") >
-      times("transfer-encoding:[ \t]*chunked[ \t]*\r?\n[^ \t]")
+    times("transfer-encoding") > times(chunked) - times(continued)
 }
 
 # Whether `reported`, the status libcurl reports, is `status`, a final status

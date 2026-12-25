@@ -144,7 +144,8 @@ connected_cause <- function(error) {
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
 #'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
 #'   the body is not at fault: R could not open the connections `ssrfr`
-#'   unpacks with, because all it has were in use.
+#'   unpacks with, because all it has were in use, or this version of R does
+#'   not report the checksum `ssrfr` compares.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
@@ -560,8 +561,8 @@ attempt_address_body_start <- function(seen, header_check, received) {
 # kept in `packed`, never counted or accepted as it is. Answers the check it
 # fails, or NULL. §5.3: ssrfr takes a body with no content coding and one with
 # a single layer of gzip, which RFC 9110 §8.4.1.3 has a recipient accept as
-# `x-gzip` too. `identity` names no coding, nor does `none`, as libcurl reads it.
-# A header whose fields don't parse makes no response, whatever follows
+# `x-gzip` too. `identity` names no coding, nor does `none`, as libcurl reads
+# it. A header whose fields don't parse makes no response, whatever follows
 # (attempt_address_response()), so the transfer can end there when the body may
 # be coded.
 attempt_address_coding <- function(seen) {

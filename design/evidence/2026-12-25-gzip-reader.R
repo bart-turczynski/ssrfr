@@ -77,7 +77,7 @@ alone("memDecompress(), 1,000 bytes that say they are 1", c(as_code(low), unzip)
 # Reads `wire` as attempt_address_unpack() does, without a limit on the bytes,
 # and prints what the reader said.
 read_all <- function(wire) {
-  unpacker <- new_unpacker(wire)
+  unpacker <- new_unpacker(wire, Inf)
   if (is.null(unpacker)) {
     return("not gzip")
   }
@@ -126,6 +126,12 @@ cases <- list(
   `a flipped bit in the data` = flip(packed, 5000L),
   `the last byte missing` = packed[-last],
   `half missing` = packed[1:50000],
+  # R 4.1 prints the same line about these four bytes as about none.
+  `four bytes before the sum` = c(
+    packed[seq_len(last - 8L)],
+    as.raw(c(0xff, 0xfe, 0xfe, 0xfe)),
+    packed[last - 7:0]
+  ),
   `9 bytes after it` = c(packed, as.raw(1:9)),
   `the same member again` = c(packed, packed),
   `another member` = c(packed, gzip_bytes(raw(10))),
@@ -145,12 +151,12 @@ for (case in names(cases)) {
   cat(sprintf("  %-28s %s\n", case, read_all(wire)))
   cat(sprintf("  %-28s   as it is, R prints %s\n", "", prints(wire)))
 }
-cat("  What R prints for a body without its last eight bytes, by LANGUAGE:\n")
+cat("  What R prints for a body with the mark in place of its CRC, by LANGUAGE:\n")
 file <- tempfile(fileext = ".R")
 small <- gzip_bytes(charToRaw("hello world"))
 writeLines(
   c(
-    as_code(utils::head(small, -8L)),
+    as_code(c(utils::head(small, -8L), gzip_marks[[1L]])),
     "invisible(readBin(gzcon(rawConnection(x)), 'raw', 100))"
   ),
   file
@@ -176,7 +182,7 @@ for (i in 1:200) {
     for (bit in 0:7) {
       bad <- wire
       bad[[at]] <- xor(bad[[at]], as.raw(bitwShiftL(1L, bit)))
-      unpacker <- new_unpacker(bad)
+      unpacker <- new_unpacker(bad, Inf)
       step <- unpacker_read(unpacker, unpack_step_size)
       close_unpacker(unpacker)
       what <- if (!step$whole) {
@@ -222,7 +228,7 @@ wires$text <- gzip_bytes(rep_len(charToRaw("User-agent: *\nDisallow: /p\n"), siz
 wires$zeros <- gzip_bytes(raw(size))
 for (name in names(wires)) {
   wire <- wires[[name]]
-  unpacker <- new_unpacker(wire)
+  unpacker <- new_unpacker(wire, Inf)
   took <- numeric()
   repeat {
     took <- c(
@@ -255,7 +261,7 @@ rm(wires)
 # gc()'s last column is the most used since the reset, in MB.
 most <- function(...) sum(gc(...)[, ncol(gc())])
 base <- most(reset = TRUE)
-unpacker <- new_unpacker(wire)
+unpacker <- new_unpacker(wire, Inf)
 cat(sprintf(
   "  %d connections, and %.0f MB while opening, on top of the packed body\n",
   nrow(showConnections()),

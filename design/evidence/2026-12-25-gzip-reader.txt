@@ -4,13 +4,13 @@
 #   1. gzcon() before R 4.6 and memDecompress() in either version can run
 #      without end on a few bytes, so ssrfr reads the gzip header itself and
 #      does not use memDecompress().
-#   2. R prints nothing about most bodies that are wrong. Given a body without
-#      its last eight bytes, it prints the CRC-32 it computed when, and only
-#      when, the data ends right there. R/unpack.R accepts a body on that line
-#      and the size, and then no flipped bit gives a wrong one. The line is in
-#      the session's language where R has a translation.
+#   2. R prints nothing about most bodies that are wrong. Given a body with a
+#      mark in place of its CRC, it prints the mark and the CRC-32 it computed
+#      when, and only when, the data ends right there. R/unpack.R accepts a body
+#      on that line and the size, and then no flipped bit gives a wrong one. The
+#      line is in the session's language where R has a translation.
 #   3. A step that decodes 64 KiB takes about a millisecond. One that decodes
-#      nothing can take in the whole body: at worst about 0.15 to 0.18 s for
+#      nothing can take in the whole body: at worst about 0.15 to 0.2 s for
 #      each MiB on the wire, which packed_limit() bounds.
 #   4. Unpacking takes two of R's 128 connections and, while it opens, twice
 #      the memory of the packed body again.
@@ -21,10 +21,10 @@
 R version 4.6.2 (2026-10-29) | aarch64-apple-darwin23 | zlib 1.2.12 | libdeflate 1.25
 
 1. Readers given a body as the server sent it
-  gzcon(), a file name that never ends, 11 bytes       returned in 0.4 s
-  gzcon(), a comment that never ends, 11 bytes         returned in 0.4 s
-  memDecompress(), a whole body                        returned in 0.4 s
-  memDecompress(), the last 9 bytes missing            failed after 0.4 s (status 1)
+  gzcon(), a file name that never ends, 11 bytes       returned in 0.7 s
+  gzcon(), a comment that never ends, 11 bytes         returned in 0.9 s
+  memDecompress(), a whole body                        returned in 0.5 s
+  memDecompress(), the last 9 bytes missing            failed after 0.7 s (status 1)
   memDecompress(), 1,000 bytes that say they are 1     still running after 10 s, killed
 
 2. What gzcon() prints about a body, and what R/unpack.R makes of it
@@ -36,15 +36,17 @@ R version 4.6.2 (2026-10-29) | aarch64-apple-darwin23 | zlib 1.2.12 | libdeflate
                                  as it is, R prints nothing
   a flipped bit in the data    100000 bytes, damaged
                                  as it is, R prints crc error 5a8eb59b 91b47fc6
-  the last byte missing         99999 bytes, the data does not end where it should
+  the last byte missing        100000 bytes, damaged
                                  as it is, R prints nothing
-  half missing                  49972 bytes, the data does not end where it should
+  half missing                  49976 bytes, the data does not end where it should
                                  as it is, R prints nothing
+  four bytes before the sum    100000 bytes, damaged
+                                 as it is, R prints crc error fefefeff 5a8eb59b
   9 bytes after it             100000 bytes, damaged
                                  as it is, R prints nothing
-  the same member again        200000 bytes, damaged
+  the same member again        131072 bytes, damaged
                                  as it is, R prints nothing
-  another member               100010 bytes, damaged
+  another member                65536 bytes, damaged
                                  as it is, R prints nothing
   an empty member before it    100000 bytes, whole
                                  as it is, R prints nothing
@@ -54,32 +56,32 @@ R version 4.6.2 (2026-10-29) | aarch64-apple-darwin23 | zlib 1.2.12 | libdeflate
                                  as it is, R prints nothing
   the zlib format              not gzip
                                  as it is, R prints nothing
-  What R prints for a body without its last eight bytes, by LANGUAGE:
-    en     crc error fffefefeff d4a1185
-    de     crc error fffefefeff d4a1185
-    fr     crc error fffefefeff d4a1185
-    ja     crc error fffefefeff d4a1185
-    ru     ошибка crc fffefefeff d4a1185
-    zh_CN  crc error fffefefeff d4a1185
+  What R prints for a body with the mark in place of its CRC, by LANGUAGE:
+    en     crc error a5e73b9d d4a1185
+    de     crc error a5e73b9d d4a1185
+    fr     crc error a5e73b9d d4a1185
+    ja     crc error a5e73b9d d4a1185
+    ru     ошибка crc a5e73b9d d4a1185
+    zh_CN  crc error a5e73b9d d4a1185
   Every flip of one bit, in 200 random bodies of up to 40 bytes:
     refused   49320
     right       696
     WRONG         0
 
 3. The cost of a step, for bodies of 10 MiB on the wire or decoded
-  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.026 s, longest step 0.026 s
-  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.157 s, longest step 0.157 s
-  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.501 s, longest step 1.501 s
-  random   10487378 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.015 s, longest step 0.001 s
-  text        25485 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.018 s, longest step 0.001 s
-  zeros       10208 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.023 s, longest step 0.001 s
+  stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.030 s, longest step 0.030 s
+  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.198 s, longest step 0.198 s
+  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.649 s, longest step 1.649 s
+  random   10487378 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.025 s, longest step 0.001 s
+  text        25485 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.028 s, longest step 0.001 s
+  zeros       10208 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.027 s, longest step 0.001 s
 
 4. Memory and connections, for the 10 MiB of random bytes
   2 connections, and 21 MB while opening, on top of the packed body
 
 5. A CRC-32 in R code, over 1 MB
   of "123456789": cbf43926
-  CPU 2.82 s
+  CPU 3.21 s
 
 == docker run --rm --memory 3g --cpus 2 -v "$PWD":/w:ro -w /w rocker/r-ver:4.1.3 Rscript --vanilla design/evidence/2026-12-25-gzip-reader.R
 R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdeflate NA
@@ -87,9 +89,9 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
 1. Readers given a body as the server sent it
   gzcon(), a file name that never ends, 11 bytes       still running after 10 s, killed
   gzcon(), a comment that never ends, 11 bytes         still running after 10 s, killed
-  memDecompress(), a whole body                        returned in 0.4 s
+  memDecompress(), a whole body                        returned in 0.8 s
   memDecompress(), the last 9 bytes missing            still running after 10 s, killed
-  memDecompress(), 1,000 bytes that say they are 1     failed after 0.4 s (status 1)
+  memDecompress(), 1,000 bytes that say they are 1     failed after 0.6 s (status 1)
 
 2. What gzcon() prints about a body, and what R/unpack.R makes of it
   whole                        100000 bytes, whole
@@ -100,15 +102,17 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
                                  as it is, R prints nothing
   a flipped bit in the data    100000 bytes, damaged
                                  as it is, R prints crc error 5a8eb59b 91b47fc6
-  the last byte missing         99999 bytes, the data does not end where it should
+  the last byte missing        100000 bytes, damaged
                                  as it is, R prints nothing
-  half missing                  49972 bytes, the data does not end where it should
+  half missing                  49976 bytes, the data does not end where it should
                                  as it is, R prints nothing
+  four bytes before the sum    100000 bytes, damaged
+                                 as it is, R prints crc error fefefeff 5a8eb59b
   9 bytes after it             100000 bytes, the data does not end where it should
                                  as it is, R prints nothing
   the same member again        100000 bytes, the data does not end where it should
                                  as it is, R prints nothing
-  another member               100000 bytes, the data does not end where it should
+  another member                65536 bytes, damaged
                                  as it is, R prints nothing
   an empty member before it         0 bytes, the data does not end where it should
                                  as it is, R prints nothing
@@ -118,13 +122,13 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
                                  as it is, R prints nothing
   the zlib format              not gzip
                                  as it is, R prints nothing
-  What R prints for a body without its last eight bytes, by LANGUAGE:
-    en     crc error fefefeff d4a1185
-    de     Checksummenfehler fefefeff d4a1185
-    fr     erreur CRC fefefeff d4a1185
-    ja      crc エラー fefefeff d4a1185
-    ru     ошибка crc fefefeff d4a1185
-    zh_CN  crc错误fefefeffd4a1185
+  What R prints for a body with the mark in place of its CRC, by LANGUAGE:
+    en     crc error a5e73b9d d4a1185
+    de     Checksummenfehler a5e73b9d d4a1185
+    fr     erreur CRC a5e73b9d d4a1185
+    ja      crc エラー a5e73b9d d4a1185
+    ru     ошибка crc a5e73b9d d4a1185
+    zh_CN  crc错误a5e73b9dd4a1185
   Every flip of one bit, in 200 random bodies of up to 40 bytes:
     refused   49320
     right       696
@@ -132,15 +136,15 @@ R version 4.1.3 (2022-03-10) | aarch64-unknown-linux-gnu | zlib 1.2.11 | libdefl
 
 3. The cost of a step, for bodies of 10 MiB on the wire or decoded
   stored   10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.015 s, longest step 0.015 s
-  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.153 s, longest step 0.153 s
-  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.809 s, longest step 1.809 s
-  random   10487378 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.029 s, longest step 0.001 s
-  text        25485 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.034 s, longest step 0.001 s
-  zeros       10208 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.081 s, longest step 0.024 s
+  fixed    10485780 on the wire,        0 decoded,   1 steps, whole, CPU 0.164 s, longest step 0.164 s
+  dynamic  10485704 on the wire,        0 decoded,   1 steps, whole, CPU 1.930 s, longest step 1.930 s
+  random   10487378 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.046 s, longest step 0.001 s
+  text        25485 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.052 s, longest step 0.002 s
+  zeros       10208 on the wire, 10485760 decoded, 160 steps, whole, CPU 0.091 s, longest step 0.024 s
 
 4. Memory and connections, for the 10 MiB of random bytes
   2 connections, and 21 MB while opening, on top of the packed body
 
 5. A CRC-32 in R code, over 1 MB
   of "123456789": cbf43926
-  CPU 4.13 s
+  CPU 4.32 s

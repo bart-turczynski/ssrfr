@@ -482,6 +482,8 @@ test_that("libcurl's refusal of a second Location is the location check", {
     expect_identical(r$cause, "protocol-error", label = name)
     expect_identical(r$detail$step, 12L, label = name)
     expect_identical(r$detail$check, "location", label = name)
+    # Only a failure at a check of the body carries the status (§6.6).
+    expect_null(r$detail$status, label = name)
     b <- attr(r, "binding")
     status <- if (name %in% c("reported", "interim")) 302L
     expect_identical(b$state$status, status, label = name)

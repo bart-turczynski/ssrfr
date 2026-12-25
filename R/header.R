@@ -9,7 +9,7 @@
 #   header_fields()      the final block's fields, ended or not
 #   header_response()    the status and fields of an ended final block
 #   header_locations()   the Location values among parsed fields
-#   header_codings()     the content codings the final block names
+#   header_codings()     the content or transfer codings among parsed fields
 #   header_is_of()       whether the header holds exactly these bytes
 #   status_agrees()      whether libcurl reports the status line's status
 #
@@ -149,25 +149,27 @@ header_locations <- function(fields) {
   unname(fields[names(fields) == "location"])
 }
 
-# The content codings the final block of `header` names, lowercase and in
-# order, over every Content-Encoding field and every element of its list (RFC
-# 9110 §8.4), or NULL when the block doesn't parse. Left out are an empty
-# element, which RFC 9110 §5.6.1 has a recipient ignore, and the two names for
-# no coding: `identity`, and `none`, which libcurl reads the same. An element
-# that is not a token names no coding there is, so it is "?".
-header_codings <- function(header) {
-  fields <- header_fields(header)
-  if (is.null(fields)) {
-    return(NULL)
-  }
-  values <- fields[names(fields) == "content-encoding"]
+# The names that leave a body as it is: `identity`, `none`, which libcurl reads
+# the same, and `chunked`, which libcurl takes off with the framing.
+no_coding <- list(
+  `content-encoding` = c("identity", "none"),
+  `transfer-encoding` = c("identity", "chunked")
+)
+
+# The codings header_fields()'s `fields` name in `name`, content-encoding (RFC
+# 9110 §8.4) or transfer-encoding (RFC 9112 §6.1): lowercase and in order, over
+# every such field and every element of its list. Left out are an empty
+# element, which RFC 9110 §5.6.1 has a recipient ignore, and `no_coding`. An
+# element that is not a token names no coding ssrfr knows, so it is "?".
+header_codings <- function(fields, name) {
+  values <- fields[names(fields) == name]
   codings <- trim_ows(as.character(
     unlist(strsplit(values, ",", fixed = TRUE, useBytes = TRUE))
   ))
   codings <- codings[nzchar(codings)]
   codings[!grepl(http_token, codings, useBytes = TRUE)] <- "?"
   codings <- ascii_lower(codings)
-  codings[!codings %in% c("identity", "none")]
+  codings[!codings %in% no_coding[[name]]]
 }
 
 # Whether `reported`, the status libcurl reports, is `status`, a final status

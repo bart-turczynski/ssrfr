@@ -18,32 +18,32 @@ test_that("total_timeout ends a slow response as timeout", {
   expect_identical(r$detail$limit, "total_timeout")
   # Only the ceiling, well under /slow's 30 s answer, proves the fetch ended
   # near the budget: one that waits for the answer still reads `timeout`,
-  # from the re-check after decoding. It leaves room a loaded runner cannot
+  # from the re-check after the transfer. It leaves room a loaded runner cannot
   # use up.
   expect_lt(elapsed, 15)
 })
 
-test_that("total_timeout is re-checked after decoding", {
+test_that("total_timeout is re-checked after the transfer", {
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   elapsed <- elapsed_since
-  decoded <- new.env(parent = emptyenv())
-  decoded$done <- FALSE
-  # A transfer that returns in time, followed by decoding that does not: once
-  # the transfer returns, the clock reads past the budget. A fake clock, not
-  # a sleep, so a slow machine cannot spend the budget before step 12.
+  returned <- new.env(parent = emptyenv())
+  returned$done <- FALSE
+  # A transfer that ends in time and is heard of too late: once it returns, the
+  # clock reads past the budget. A fake clock, not a sleep, so a slow machine
+  # cannot spend the budget before step 12.
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress) {
       change_result(transfer(opts, on_body, debug, progress), function(out) {
-        decoded$done <- TRUE
+        returned$done <- TRUE
         out
       })
     },
     elapsed_since = function(start) {
-      if (decoded$done) 1e6 else elapsed(start)
+      if (returned$done) 1e6 else elapsed(start)
     }
   )
   r <- guarded_get(pinned_url(port), loopback_policy(port, total_timeout = 30))

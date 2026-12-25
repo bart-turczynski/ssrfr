@@ -65,14 +65,11 @@ connected_cause <- function(error) {
 #' `max_response_size` decoded bytes.
 #'
 #' `ssrfr` asks for `gzip` and accepts one layer of it. A body with any other
-#' content coding, or one that is damaged or breaks off, fails as
-#' `"protocol-error"`. A compressed body is downloaded first and unpacked
+#' coding, or one that is damaged or breaks off, fails as `"protocol-error"`. A
+#' compressed body is downloaded first and unpacked
 #' afterwards, in steps between which the limits are checked, so one that
 #' unpacks to more than `max_response_size` is found too large only then. The
-#' download itself stops a little above `max_response_size`. One case still
-#' gets past `total_timeout`: libcurl before 8.14.0 also decodes a
-#' `Transfer-Encoding` of several `gzip` layers, which `ssrfr` never asks for,
-#' and cannot be stopped while it does.
+#' download itself stops a little above `max_response_size`.
 #'
 #' A redirect is returned, not followed: its status and `Location` are in the
 #' response, and the next hop is prepared with
@@ -121,11 +118,10 @@ connected_cause <- function(error) {
 #'   `truncated`, `TRUE` when `body` holds only the first
 #'   `max_response_size` decoded bytes of a longer `2xx` body, and
 #'   `observed_bytes`, the decoded body bytes reached: for a truncated body,
-#'   the bytes up to the end of the delivery that exceeded the limit, so
-#'   more than `max_response_size` but not the full size, which is never
-#'   read; otherwise the body's size. The cut falls at a byte, so text may
-#'   end inside a multi-byte character. Under the default policy a response
-#'   has neither field.
+#'   those read when it passed the limit, so more than `max_response_size` but
+#'   not the full size, which is never read; otherwise the body's size. The
+#'   cut falls at a byte, so text may end inside a multi-byte character. Under
+#'   the default policy a response has neither field.
 #'
 #'   A failure carries `cause`, from `ssrf_vocabulary("causes")`:
 #'   `"connect-failed"`, `"timeout"`, `"tls-failed"`, `"pin-mismatch"`,
@@ -135,11 +131,17 @@ connected_cause <- function(error) {
 #'   `"decoded-bytes"` (the body exceeded `max_response_size`) also carries
 #'   `detail$status`, the final response's status, which
 #'   `binding$state$status` records too, and `detail$observed_bytes`, the
-#'   decoded body bytes reached, the delivery that exceeded the limit
-#'   included. So a `404` with a large body stays distinguishable from a
-#'   large `200`. The status is left out when libcurl's and the status
-#'   line's disagree, and a header limit (`"header"`) records none. Such a
-#'   binding records no response and no `Location`, so it is never a `from`.
+#'   decoded body bytes read when it passed the limit. So a `404` with a large
+#'   body stays distinguishable from a large `200`. The status is left out
+#'   when libcurl's and the status line's disagree. A header limit
+#'   (`"header"`) records none, nor does a compressed body stopped for its
+#'   size on the wire (`"compressed-bytes"`). Such a binding records no
+#'   response and no `Location`, so it is never a `from`.
+#'
+#'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
+#'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
+#'   the body is not at fault: R could not open the connections `ssrfr`
+#'   unpacks with, because all it has were in use.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
@@ -533,15 +535,23 @@ attempt_address_on_body <- function(
 # Reads from the header, whole by now, how the body is coded, and answers TRUE
 # to go on. §5.3: ssrfr takes a body with no content coding and one with a
 # single layer of gzip, which RFC 9110 §8.4.1.3 has a recipient accept as
-# `x-gzip` too. A header whose fields don't parse makes no response
-# (attempt_address_response()), so its body needs no reading.
+# `x-gzip` too. A transfer coding other than `chunked`, which ssrfr never asks
+# for, is refused as well: libcurl does that itself since 8.14.0, and before it
+# hands the body over still coded. A header whose fields don't parse makes no
+# response (attempt_address_response()), so its body needs no reading.
 attempt_address_coding <- function(seen) {
-  codings <- header_codings(seen$header)
-  if (!length(codings)) {
+  fields <- header_fields(seen$header)
+  if (is.null(fields)) {
+    return(TRUE)
+  }
+  codings <- header_codings(fields, "content-encoding")
+  transfer <- header_codings(fields, "transfer-encoding")
+  if (!length(codings) && !length(transfer)) {
     return(TRUE)
   }
   seen$packed <- new_body()
-  if (length(codings) == 1L && codings %in% c("gzip", "x-gzip")) {
+  gzip <- length(codings) == 1L && codings %in% c("gzip", "x-gzip")
+  if (gzip && !length(transfer)) {
     return(TRUE)
   }
   attempt_address_abort(seen, "protocol-error", "content-coding")

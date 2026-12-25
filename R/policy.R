@@ -47,7 +47,8 @@
 #' @param max_redirects Redirects a chain may follow. `0` refuses any redirect.
 #' @param connect_timeout Seconds allowed for each connection attempt.
 #' @param total_timeout Seconds allowed for the whole redirect chain.
-#' @param max_response_size Bytes of decoded response body allowed per hop.
+#' @param max_response_size Bytes of decoded response body allowed per hop. A
+#'   compressed body may be a little larger than that on the wire.
 #' @param max_header_bytes Bytes of response header allowed per hop.
 #' @param max_header_fields Response header fields allowed per hop.
 #' @param max_url_length Octets of URL string allowed per hop.
@@ -59,8 +60,8 @@
 #'   `"response-too-large"`, with no body. `TRUE` returns the response with
 #'   the body's first `max_response_size` decoded bytes, cut at a byte even
 #'   inside a multi-byte character, and marks it `truncated` (see
-#'   [ssrf_fetch()]). The transfer stops at the limit either way, and a body
-#'   over it under any other status still fails whole.
+#'   [ssrf_fetch()]). No more of the body is decoded either way, and a body
+#'   over the limit under any other status still fails whole.
 #' @param allow_downgrade Whether a redirect from an `https` hop may go to an
 #'   `http` URL. `FALSE`, the default, refuses it as `"downgrade"`. `TRUE`
 #'   admits it as any other hop: every other check still applies, and

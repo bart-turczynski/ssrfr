@@ -495,6 +495,7 @@ test_that("each hop of a batch ends as ssrf_fetch() ends it", {
     post = hop("/post", list(method = "POST", body = "a=1")),
     headers = hop("/echo-headers", list(headers = c(`X-Of` = "headers"))),
     gzip = hop("/gzip"),
+    # A coding `ssrfr` never asks for: a protocol-error.
     deflate = hop("/deflate"),
     missing = hop("/no-such-path"),
     redirect = hop("/redirect"),

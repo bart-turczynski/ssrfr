@@ -29,11 +29,10 @@ Under a policy with \code{truncate_body = TRUE}, a response also carries
 \code{truncated}, \code{TRUE} when \code{body} holds only the first
 \code{max_response_size} decoded bytes of a longer \verb{2xx} body, and
 \code{observed_bytes}, the decoded body bytes reached: for a truncated body,
-the bytes up to the end of the delivery that exceeded the limit, so
-more than \code{max_response_size} but not the full size, which is never
-read; otherwise the body's size. The cut falls at a byte, so text may
-end inside a multi-byte character. Under the default policy a response
-has neither field.
+those read when it passed the limit, so more than \code{max_response_size} but
+not the full size, which is never read; otherwise the body's size. The
+cut falls at a byte, so text may end inside a multi-byte character. Under
+the default policy a response has neither field.
 
 A failure carries \code{cause}, from \code{ssrf_vocabulary("causes")}:
 \code{"connect-failed"}, \code{"timeout"}, \code{"tls-failed"}, \code{"pin-mismatch"},
@@ -43,11 +42,17 @@ reached. A \code{"response-too-large"} failure whose \code{detail$check} is
 \code{"decoded-bytes"} (the body exceeded \code{max_response_size}) also carries
 \code{detail$status}, the final response's status, which
 \code{binding$state$status} records too, and \code{detail$observed_bytes}, the
-decoded body bytes reached, the delivery that exceeded the limit
-included. So a \code{404} with a large body stays distinguishable from a
-large \code{200}. The status is left out when libcurl's and the status
-line's disagree, and a header limit (\code{"header"}) records none. Such a
-binding records no response and no \code{Location}, so it is never a \code{from}.
+decoded body bytes read when it passed the limit. So a \code{404} with a large
+body stays distinguishable from a large \code{200}. The status is left out
+when libcurl's and the status line's disagree. A header limit
+(\code{"header"}) records none, nor does a compressed body stopped for its
+size on the wire (\code{"compressed-bytes"}). Such a binding records no
+response and no \code{Location}, so it is never a \code{from}.
+
+A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
+that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
+the body is not at fault: R could not open the connections \code{ssrfr}
+unpacks with, because all it has were in use.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting
@@ -79,24 +84,21 @@ another address.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a
-compressed body cannot exceed it; \code{max_header_bytes} and \code{max_header_fields} bound the header,
-including any interim \verb{1xx} responses and the trailer fields of a chunked
-body, as it arrives;
-\code{connect_timeout} bounds each connection attempt and \code{total_timeout} the
-time spent in \code{ssrfr} for the chain, decoding included. Under the policy's
+compressed body cannot exceed it; \code{max_header_bytes} and
+\code{max_header_fields} bound the header, including any interim \verb{1xx} responses
+and the trailer fields of a chunked body, as it arrives; \code{connect_timeout}
+bounds each connection attempt and \code{total_timeout} the time spent in
+\code{ssrfr} for the chain, decoding included. Under the policy's
 \code{truncate_body = TRUE}, a \verb{2xx} body over \code{max_response_size} is the one
 exception to a whole body: the response keeps the body's first
 \code{max_response_size} decoded bytes.
 
 \code{ssrfr} asks for \code{gzip} and accepts one layer of it. A body with any other
-content coding, or one that is damaged or breaks off, fails as
-\code{"protocol-error"}. A compressed body is downloaded first and unpacked
+coding, or one that is damaged or breaks off, fails as \code{"protocol-error"}. A
+compressed body is downloaded first and unpacked
 afterwards, in steps between which the limits are checked, so one that
 unpacks to more than \code{max_response_size} is found too large only then. The
-download itself stops a little above \code{max_response_size}. One case still
-gets past \code{total_timeout}: libcurl before 8.14.0 also decodes a
-\code{Transfer-Encoding} of several \code{gzip} layers, which \code{ssrfr} never asks for,
-and cannot be stopped while it does.
+download itself stops a little above \code{max_response_size}.
 
 A redirect is returned, not followed: its status and \code{Location} are in the
 response, and the next hop is prepared with

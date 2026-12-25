@@ -57,7 +57,13 @@ coded_script <- function(
   )
 }
 
-coded_hop <- function(policy = loopback_policy(), host = "a", ...) {
+# A busy machine can hold a hop for longer than the default allows, and what
+# these tests show about time has a clock of its own.
+coded_policy <- function(..., total_timeout = 600) {
+  loopback_policy(..., total_timeout = total_timeout)
+}
+
+coded_hop <- function(policy = coded_policy(), host = "a", ...) {
   ssrf_prepare_hop(
     paste0("http://", host, ".example.invalid/"),
     policy,
@@ -267,8 +273,9 @@ test_that("a body is unpacked no further than one byte past the limit", {
 # --- which bodies ------------------------------------------------------------
 
 test_that("the final header block says how a body is coded", {
-  codings <- function(...) {
-    header_codings(header_of(wire("HTTP/1.1 200 OK\r\n", ..., "\r\n")))
+  codings <- function(..., of = "content-encoding") {
+    header <- header_of(wire("HTTP/1.1 200 OK\r\n", ..., "\r\n"))
+    header_codings(header_fields(header), of)
   }
   field <- function(value) paste0("Content-Encoding: ", value, "\r\n")
   expect_identical(codings(), character())
@@ -289,9 +296,21 @@ test_that("the final header block says how a body is coded", {
     "HTTP/1.1 103 Early Hints\r\nContent-Encoding: br\r\n\r\n",
     "HTTP/1.1 200 OK\r\nX: 1\r\n\r\nContent-Encoding: br\r\n"
   )
-  expect_identical(header_codings(header_of(buffer)), character())
-  expect_null(header_codings(header_of(wire("HTTP/1.1 200 OK\r\nbad\r\n\r\n"))))
-  expect_null(header_codings(new_header()))
+  fields <- header_fields(header_of(buffer))
+  expect_identical(header_codings(fields, "content-encoding"), character())
+  transfer <- function(value) {
+    line <- paste0("Transfer-Encoding: ", value, "\r\n")
+    codings(line, of = "transfer-encoding")
+  }
+  expect_identical(transfer("chunked"), character())
+  expect_identical(transfer("Chunked, identity"), character())
+  expect_identical(transfer("gzip, chunked"), "gzip")
+  expect_identical(transfer("none"), "none")
+  expect_identical(transfer("chunked;a=b"), "?")
+  expect_identical(
+    codings(field("gzip"), of = "transfer-encoding"),
+    character()
+  )
 })
 
 test_that("one layer of gzip is accepted, and no other coding", {
@@ -306,7 +325,10 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(packed, field("identity, gzip")),
     list(packed, paste0(field("gzip"), field("identity"))),
     list(body, field("identity")),
-    list(body, "")
+    list(body, ""),
+    # The framing, which libcurl has taken off.
+    list(body, "Transfer-Encoding: chunked\r\n"),
+    list(packed, paste0(field("gzip"), "Transfer-Encoding: chunked\r\n"))
   )
   for (case in accepted) {
     local_fake_transfer(coded_script(case[[1L]], case[[2L]]))
@@ -325,7 +347,10 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(packed, field("gzip, br")),
     list(packed, field("compress")),
     list(packed, field("gzip;q=1")),
-    list(body, field("gzip"))
+    list(body, field("gzip")),
+    # As libcurl before 8.14.0 hands it over. Later ones refuse it.
+    list(packed, "Transfer-Encoding: gzip, chunked\r\n"),
+    list(packed, paste0(field("gzip"), "Transfer-Encoding: gzip\r\n"))
   )
   for (case in refused) {
     fake <- local_fake_transfer(coded_script(case[[1L]], case[[2L]]))
@@ -386,7 +411,7 @@ test_that("a packed body has a limit of its own on the wire", {
   limit <- packed_limit(1000)
   pieces <- split(empty_blocks(1e6), (seq_len(1e6 + 10) - 1) %/% 1000)
   fake <- local_fake_transfer(coded_script(unname(pieces)))
-  hop <- coded_hop(loopback_policy(max_response_size = 1000))
+  hop <- coded_hop(coded_policy(max_response_size = 1000))
   r <- ssrf_fetch(hop)
   expect_identical(r$cause, "response-too-large")
   expect_identical(r$detail$check, "compressed-bytes")
@@ -406,7 +431,7 @@ test_that("a body too large is so by its decoded bytes", {
   packed <- gzip_bytes(body)
   pieces <- unname(split(packed, (seq_along(packed) - 1) %/% 16384))
   for (limit in c(1e5, 299999)) {
-    policy <- function(...) loopback_policy(max_response_size = limit, ...)
+    policy <- function(...) coded_policy(max_response_size = limit, ...)
     fake <- local_fake_transfer(coded_script(pieces))
     r <- ssrf_fetch(coded_hop(policy()))
     # Only the smaller limit stops the download.
@@ -434,10 +459,10 @@ test_that("a body too large is so by its decoded bytes", {
   # A cut body is not read to its end, so damage after the cut goes unseen, as
   # it does in a body with no coding.
   local_fake_transfer(coded_script(flip(packed, length(packed) - 4L)))
-  policy <- loopback_policy(max_response_size = 1e5, truncate_body = TRUE)
+  policy <- coded_policy(max_response_size = 1e5, truncate_body = TRUE)
   expect_true(ssrf_fetch(coded_hop(policy))$truncated)
   # One that is whole under the option says so.
-  policy <- loopback_policy(max_response_size = 3e5, truncate_body = TRUE)
+  policy <- coded_policy(max_response_size = 3e5, truncate_body = TRUE)
   local_fake_transfer(coded_script(packed))
   r <- ssrf_fetch(coded_hop(policy))
   expect_false(r$truncated)
@@ -469,7 +494,7 @@ test_that("total_timeout is checked before every step", {
   clock <- local_step_clock()
   # Ten steps of a second each, and one that finds the end.
   local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
-  hop <- coded_hop(loopback_policy(total_timeout = 5))
+  hop <- coded_hop(coded_policy(total_timeout = 5))
   r <- ssrf_fetch(hop)
   expect_identical(r$cause, "timeout")
   expect_identical(r$detail$check, "total")
@@ -482,7 +507,7 @@ test_that("total_timeout is checked before every step", {
   # The step that ends the body ends in time or it doesn't.
   for (budget in 11:12) {
     clock$at <- 0
-    r <- ssrf_fetch(coded_hop(loopback_policy(total_timeout = budget)))
+    r <- ssrf_fetch(coded_hop(coded_policy(total_timeout = budget)))
     expect_identical(ending(r), if (budget > 11) "response" else "total")
   }
 
@@ -497,7 +522,7 @@ test_that("total_timeout is checked before every step", {
     status <- if (moved) 302L else 200L
     coded_script(gzip_bytes(raw(655360)), fields, status)
   })
-  policy <- loopback_policy(total_timeout = 15, max_redirects = 1)
+  policy <- coded_policy(total_timeout = 15, max_redirects = 1)
   r <- ssrf_fetch_chain("http://a.example.invalid/", policy, request = list())
   expect_identical(r$cause, "timeout")
   expect_identical(clock$at, 15)
@@ -534,7 +559,7 @@ test_that("one body is unpacked at a time, and the other hops go on", {
   })
   hosts <- c("one", "two", "plain", "three")
   hops <- lapply(stats::setNames(nm = hosts), function(host) {
-    coded_hop(loopback_policy(total_timeout = 100), host)
+    coded_hop(coded_policy(total_timeout = 100), host)
   })
   results <- ssrf_fetch_batch(hops, 4)
   for (host in setdiff(hosts, "plain")) {
@@ -554,9 +579,9 @@ test_that("a hop that waits to be unpacked still times out", {
   clock <- local_step_clock()
   local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
   hops <- list(
-    long = coded_hop(loopback_policy(total_timeout = 100)),
-    short = coded_hop(loopback_policy(total_timeout = 6)),
-    last = coded_hop(loopback_policy(total_timeout = 100))
+    long = coded_hop(coded_policy(total_timeout = 100)),
+    short = coded_hop(coded_policy(total_timeout = 6)),
+    last = coded_hop(coded_policy(total_timeout = 100))
   )
   results <- ssrf_fetch_batch(hops, 3)
   expect_identical(
@@ -589,7 +614,7 @@ test_that("a damaged body ends its own hop only, alone and in a batch", {
     lapply(
       stats::setNames(nm = names(bodies)),
       coded_hop,
-      policy = loopback_policy()
+      policy = coded_policy()
     )
   }
   want <- c(
@@ -629,7 +654,7 @@ test_that("a body compressed several times over can't hold a fetch", {
   web <- local_test_server(app, threads = 8)
   port <- web$get_port()
   mock_answers("127.0.0.1")
-  policy <- loopback_policy(port, total_timeout = 60)
+  policy <- coded_policy(port, total_timeout = 60)
   hop <- function(path) {
     ssrf_prepare_hop(pinned_url(port, path), policy, request = list())
   }
@@ -661,6 +686,32 @@ test_that("a body compressed several times over can't hold a fetch", {
   expect_lt(seconds, 2)
 })
 
+# libcurl before 8.14.0 also unpacks a transfer coding, unless told to leave
+# content codings alone.
+test_that("nor can one that names the layers as transfer codings", {
+  mock_answers("127.0.0.1")
+  bodies <- nested_bodies()
+  for (size in names(bodies)) {
+    body <- bodies[[size]]
+    server <- local_raw_server(c(
+      wire(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, gzip, gzip, chunked\r\n",
+        "Connection: close\r\n\r\n",
+        sprintf("%x\r\n", length(body))
+      ),
+      body,
+      wire("\r\n0\r\n\r\n")
+    ))
+    policy <- coded_policy(server$port, total_timeout = 60)
+    before <- proc.time()
+    r <- guarded_get(pinned_url(server$port), policy)
+    seconds <- sum((proc.time() - before)[1:2])
+    expect_identical(r$cause, "protocol-error", label = size)
+    expect_true(r$detail$check %in% c("content-coding", "transport"))
+    expect_lt(seconds, 1)
+  }
+})
+
 # --- what is decided without unpacking ---------------------------------------
 
 test_that("nothing is unpacked for a response that fails anyway", {
@@ -672,13 +723,13 @@ test_that("nothing is unpacked for a response that fails anyway", {
   field <- "Content-Encoding: gzip\r\n"
   two <- paste0(field, "Location: /a\r\nLocation: /b\r\n")
   moved <- paste0(field, "Location: /a\r\n")
-  none <- loopback_policy(max_redirects = 0)
-  few <- loopback_policy(max_header_fields = 1)
+  none <- coded_policy(max_redirects = 0)
+  few <- coded_policy(max_header_fields = 1)
   # libcurl reports another status than the status line's.
   other <- coded_script(packed)
   other$status <- 404L
   error <- function(class) coded_script(packed, error = class)
-  usual <- loopback_policy()
+  usual <- coded_policy()
   cases <- list(
     list("header", coded_script(packed, paste0(field, "no colon\r\n")), usual),
     list("header", other, usual),
@@ -717,7 +768,7 @@ test_that("a redirect with a packed body is unpacked and followed", {
 test_that("no connection left to unpack with is not the body's fault", {
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(10))))
-  hops <- lapply(rep("a", 4L), coded_hop, policy = loopback_policy())
+  hops <- lapply(rep("a", 4L), coded_hop, policy = coded_policy())
   taken <- list()
   withr::defer(lapply(taken, close))
   repeat {
@@ -778,7 +829,7 @@ test_that("observations count unpacked bytes, never packed ones", {
   mock_answers("127.0.0.1")
   body <- noise(1e5)
   packed <- gzip_bytes(body)
-  row <- function(script, policy = loopback_policy()) {
+  row <- function(script, policy = coded_policy()) {
     local_fake_transfer(script)
     ssrf_fetch_diagnostic(coded_hop(policy))$observations$attempts[[1L]]
   }
@@ -795,7 +846,7 @@ test_that("observations count unpacked bytes, never packed ones", {
   expect_identical(damaged$check, "content-coding")
   expect_false(damaged$stopped)
 
-  over <- row(coded_script(packed), loopback_policy(max_response_size = 5e4))
+  over <- row(coded_script(packed), coded_policy(max_response_size = 5e4))
   expect_identical(over$observed, 50001)
   expect_identical(over$retained, 0)
   expect_identical(over$measurement, "lower-bound")
@@ -816,7 +867,7 @@ test_that("a private capture keeps unpacked bytes, and says what was whole", {
   mock_answers("127.0.0.1")
   body <- noise(1e5)
   packed <- gzip_bytes(body)
-  capture <- function(script, policy = loopback_policy()) {
+  capture <- function(script, policy = coded_policy()) {
     local_fake_transfer(script)
     ssrf_fetch_private(coded_hop(policy), 65536, 1048576, TRUE)$capture
   }

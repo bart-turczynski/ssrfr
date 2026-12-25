@@ -53,7 +53,8 @@ that points to \code{allow_provider_endpoints}.}
 
 \item{total_timeout}{Seconds allowed for the whole redirect chain.}
 
-\item{max_response_size}{Bytes of decoded response body allowed per hop.}
+\item{max_response_size}{Bytes of decoded response body allowed per hop. A
+compressed body may be a little larger than that on the wire.}
 
 \item{max_header_bytes}{Bytes of response header allowed per hop.}
 
@@ -70,8 +71,8 @@ CR, LF and other control characters are refused, never stripped.}
 \code{"response-too-large"}, with no body. \code{TRUE} returns the response with
 the body's first \code{max_response_size} decoded bytes, cut at a byte even
 inside a multi-byte character, and marks it \code{truncated} (see
-\code{\link[=ssrf_fetch]{ssrf_fetch()}}). The transfer stops at the limit either way, and a body
-over it under any other status still fails whole.}
+\code{\link[=ssrf_fetch]{ssrf_fetch()}}). No more of the body is decoded either way, and a body
+over the limit under any other status still fails whole.}
 
 \item{allow_downgrade}{Whether a redirect from an \code{https} hop may go to an
 \code{http} URL. \code{FALSE}, the default, refuses it as \code{"downgrade"}. \code{TRUE}

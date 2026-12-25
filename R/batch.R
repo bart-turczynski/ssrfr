@@ -78,8 +78,19 @@
 #'   which the hops are fetched is not promised. Each binding's `state` records
 #'   what fetching it did, as after [ssrf_fetch()]. Timing the call does not
 #'   tell how long one hop took: that is `state$elapsed`, the seconds its
-#'   chain has used, less `budget$elapsed`, those used before this fetch.
-#'   [ssrf_hop_record()] takes the binding with its outcome.
+#'   chain has used, less `budget$elapsed`, those used before this fetch. When
+#'   a hop started is `state$started`: the seconds from this call to the moment
+#'   the hop got its slot and its `total_timeout` began to run. It is `NULL`
+#'   for a hop that never started, because an interrupt, a time limit or an
+#'   error ended the call. [ssrf_hop_record()] takes the binding with its
+#'   outcome.
+#'
+#'   An application that spaces its requests to a host reads its own clock
+#'   right before the call and adds one of these. The hop's request went out
+#'   after `state$started`, once a connection was open, so counting from there
+#'   the next one can follow it too soon, by the time that connection took. It
+#'   went out before the hop's end, `state$started + state$elapsed -
+#'   budget$elapsed`, so counting from there it can't.
 #'
 #'   An element that is anything else, the same binding twice, or a bad
 #'   `max_active` is an error of class `ssrfr_error_invalid_argument`. A
@@ -127,6 +138,8 @@
 #'
 #' @export
 ssrf_fetch_batch <- function(hops, max_active) {
+  # Before anything is evaluated: preparing the hops may be part of the call.
+  called <- now()
   # Both arguments are evaluated before anything is checked: evaluating one
   # could spend a binding in the other.
   valid_cap <- !missing(max_active) && is_batch_cap(max_active)
@@ -148,7 +161,8 @@ ssrf_fetch_batch <- function(hops, max_active) {
   hops[bound] <- run_fetches(
     lapply(bindings, new_fetch),
     slots = max_active,
-    alone = FALSE
+    alone = FALSE,
+    called = called
   )
   hops
 }

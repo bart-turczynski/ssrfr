@@ -371,6 +371,7 @@ state_fields <- c(
   "pin_used",
   "accept_encoding",
   "attempts",
+  "started",
   "elapsed"
 )
 
@@ -533,4 +534,51 @@ test_that("a refusal opens no connection, whatever refused it", {
     }
   }
   expect_false(connection_arrives(listener$socket, 2))
+})
+
+# §2.7: R's clock follows the machine's, which can be set back.
+test_that("the clock never goes back", {
+  before <- as.list(session_clock)
+  withr::defer(list2env(before, session_clock))
+  list2env(list(read = 0, behind = 0), session_clock)
+  clock <- new.env(parent = emptyenv())
+  local_mocked_bindings(r_clock = function() clock$says)
+  read_at <- function(x) {
+    clock$says <- x
+    now()
+  }
+  # Set back by 50 seconds, and later by 41.5.
+  r <- vapply(c(100, 101, 51, 51.5, 10, 20), read_at, 0)
+  expect_identical(r, c(100, 101, 101, 101.5, 101.5, 111.5))
+  expect_identical(elapsed_since(r[[2L]]), 10.5)
+})
+
+# §2.5: total_timeout still ends a chain whose time R's clock would take back.
+# The clock is set back between two readings here, never during a wait (§2.7).
+test_that("time measured before the clock is set back still counts", {
+  before <- as.list(session_clock)
+  withr::defer(list2env(before, session_clock))
+  clock <- new.env(parent = emptyenv())
+  clock$says <- before$read
+  local_mocked_bindings(r_clock = function() clock$says)
+  mock_answers("127.0.0.1")
+  hop <- ssrf_prepare_hop(
+    "http://a.test/",
+    loopback_policy(total_timeout = 10),
+    request = list()
+  )
+  local_fake_transfer(transfer_script(
+    headers = wire("HTTP/1.1 200 OK\r\n\r\n"),
+    body = as.list(charToRaw("ab")),
+    on_delivery = function() {
+      # Six seconds pass before each byte, and the clock is set back an hour.
+      clock$says <- clock$says + 6
+      now()
+      clock$says <- clock$says - 3600
+    }
+  ))
+  result <- ssrf_fetch(hop)
+  expect_s3_class(result, "ssrfr_failure")
+  expect_identical(result$cause, "timeout")
+  expect_equal(hop$state$elapsed, 12)
 })

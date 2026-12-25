@@ -15,15 +15,35 @@
 # (R/redirect.R) is prepared from the previous, spent binding, which stays
 # referenceable (§2.5, §2.6).
 
-# Seconds elapsed since `start`, a value of proc.time()[["elapsed"]].
-elapsed_since <- function(start) {
-  proc.time()[["elapsed"]] - start
-}
-
+# The seconds this R session has run, by a clock that never goes back. R's own,
+# proc.time(), follows the machine's, which can be set back; then this one stays
+# where it was at that reading and goes on from there. A clock set forward can't
+# be told from time that passed, and ends a fetch early. So does a reading cut
+# short between the two writes: the next one counts the setback twice.
 now <- function() {
-  proc.time()[["elapsed"]]
+  read <- r_clock()
+  behind <- session_clock$behind + max(0, session_clock$read - read)
+  session_clock$behind <- behind
+  session_clock$read <- read
+  read + behind
 }
 
+r_clock <- function() proc.time()[["elapsed"]]
+
+# What R's clock said at the last reading, and by how much it has been set back
+# in all.
+session_clock <- new.env(parent = emptyenv())
+session_clock$read <- 0
+session_clock$behind <- 0
+
+# Seconds elapsed since `start`, a value of now().
+elapsed_since <- function(start) {
+  now() - start
+}
+
+# Sys.sleep() follows the machine's clock too, on Linux and macOS, and R has no
+# other wait. When that clock is set back in one, it lasts as much longer. So
+# does curl's own, multi_run() with a time (ssrfr#46).
 wait_for <- function(seconds) {
   Sys.sleep(seconds)
 }
@@ -463,6 +483,7 @@ new_binding_state <- function(spent) {
       pin_used = NULL,
       accept_encoding = NULL,
       attempts = character(),
+      started = NULL,
       elapsed = spent
     ),
     parent = emptyenv()

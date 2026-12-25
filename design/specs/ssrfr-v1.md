@@ -652,6 +652,23 @@ any redirect and passes it in a later batch.
   clock is wall time, so it includes the moments R spends on the hops running
   beside it, and the time a gzip body waits because another is being unpacked
   (§5.3). No limit bounds the call as a whole.
+- **Start.** A fetched binding's `state$started` says when its fetch started:
+  the seconds from the call of the fetching function to the hop's own start,
+  `NULL` until then. It is counted from the call so that a caller can add it to
+  whatever clock it paces its requests by. The request is sent after it, once a
+  connection is open, and before the hop's end, which is `state$started` plus the
+  time the hop is charged. A gap that must hold between two requests is counted
+  from that end. *Added 2026-12-25* (#43).
+- **The clock.** The time `ssrfr` measures, this one, `state$elapsed` and its own
+  check of `total_timeout`, is read from R's clock, which follows the machine's.
+  libcurl has clocks of its own, by which it ends an attempt at `connect_timeout`
+  and, beside `ssrfr`, at `total_timeout`. When the machine's clock is set back,
+  `ssrfr`'s stands still for one reading and goes on from there, so nothing
+  measured before is taken back. A wait is not covered: R sleeps by the machine's
+  clock on Linux and macOS, so a setback during one holds the fetch, and the batch
+  it is in, for as long as the clock went back, past `total_timeout`. One set
+  forward cannot be told from time that passed: a fetch then ends early, as
+  `timeout`. *Added 2026-12-25* (#43).
 - **Independence.** A refusal, failure or limit in one hop does not stop or
   change another. Each connection attempt has its own handle and its own pool
   (INV-5, INV-6), and nothing one hop received is visible to another.
@@ -2678,6 +2695,11 @@ From 2026-09-30 they are also logged here:
 - **2026-12-25** (#39). §2.5, §2.7 and INV-11: a time limit the caller set ends
   the call with R's error, as an interrupt does; before, the hop it struck failed
   and the call went on. No reason code, cause, check or misuse class changes.
+- **2026-12-25** (#43). §2.7: a fetched binding records when its fetch started,
+  in the new state field `state$started`, and the clock `ssrfr` measures by never
+  goes back, though a wait can still outlast a setback.
+  The hop record (§6.8) is unchanged. No reason code, cause, check or misuse
+  class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

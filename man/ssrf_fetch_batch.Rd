@@ -24,8 +24,18 @@ order and with the same names: the response, failure or refusal
 which the hops are fetched is not promised. Each binding's \code{state} records
 what fetching it did, as after \code{\link[=ssrf_fetch]{ssrf_fetch()}}. Timing the call does not
 tell how long one hop took: that is \code{state$elapsed}, the seconds its
-chain has used, less \code{budget$elapsed}, those used before this fetch.
-\code{\link[=ssrf_hop_record]{ssrf_hop_record()}} takes the binding with its outcome.
+chain has used, less \code{budget$elapsed}, those used before this fetch. When
+a hop started is \code{state$started}: the seconds from this call to the moment
+the hop got its slot and its \code{total_timeout} began to run. It is \code{NULL}
+for a hop that never started, because an interrupt, a time limit or an
+error ended the call. \code{\link[=ssrf_hop_record]{ssrf_hop_record()}} takes the binding with its
+outcome.
+
+An application that spaces its requests to a host reads its own clock
+right before the call and adds one of these. The hop's request went out
+after \code{state$started}, once a connection was open, so counting from there
+the next one can follow it too soon, by the time that connection took. It
+went out before the hop's end, \code{state$started + state$elapsed - budget$elapsed}, so counting from there it can't.
 
 An element that is anything else, the same binding twice, or a bad
 \code{max_active} is an error of class \code{ssrfr_error_invalid_argument}. A

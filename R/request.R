@@ -200,13 +200,14 @@ check_headers_entry <- function(field, lower, value, markers, policy, entry) {
   }
 }
 
-# A body: NULL, a raw vector, or a single string sent as its UTF-8 bytes.
+# A body: NULL, a raw vector, or a single string sent as its UTF-8 bytes, or as
+# the bytes it has when it is not text.
 check_body <- function(body, method, label) {
   if (is.null(body)) {
     return(NULL)
   }
   if (is_string(body)) {
-    body <- charToRaw(enc2utf8(body))
+    body <- charToRaw(as_utf8(body))
   }
   if (!is.raw(body)) {
     request_argument_error(paste0(

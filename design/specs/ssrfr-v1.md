@@ -671,6 +671,15 @@ advice belongs in documentation, not in an API surface that weakens the
 invariant. A components form is addable later without breaking this contract; the
 reverse is not true.
 
+**A URL is text.** A string whose bytes are not valid in the encoding it is
+marked with, the session's when it has no mark, refuses as `parse`, and so does
+one marked as bytes. It is not converted first: for a byte it can't convert, R
+writes other characters, by version, session and platform, so what is checked and
+fetched would be an address nobody gave. In a C session only ASCII is text without
+a mark. The previous hop's URL and a `Location` (§3.2) are read by the same rule,
+and a policy entry that breaks it is a construction error (§5.3). *Added
+2026-12-25* (#42, #44).
+
 ### 3.2 Relative references are resolved by `ssrfr`
 
 `Location` headers are commonly relative. `ssrfr` resolves them against the base
@@ -1353,10 +1362,10 @@ position.
 matches nothing is a fail-open for a deny list and a false refusal for an allow
 list. Building a policy MUST raise an operational error for an entry that is
 empty, carries leading or trailing whitespace, joins several values in one string
-(`"com, ru"`), is not a valid hostname rule under §5.0's normalization, or is a
-range `raddr` cannot parse. `linklint` shipped all three of the first failures
-with exit status 0 before fixing them **[sourced]** (`linklint` commits `e632d78`,
-`12f56ab`, `2ac85ff`).
+(`"com, ru"`), is not text (§3.1), is not a valid hostname rule under §5.0's
+normalization, or is a range `raddr` cannot parse. `linklint` shipped all three of
+the first failures with exit status 0 before fixing them **[sourced]** (`linklint`
+commits `e632d78`, `12f56ab`, `2ac85ff`).
 
 A limit that is missing, `NA`, negative, non-finite or not a whole number is
 also a construction error, and so is a `user_agent` that is not a valid RFC 9110
@@ -2647,6 +2656,11 @@ From 2026-09-30 they are also logged here:
   of a million sites, 3,373 TLS failures could not be told apart afterwards. No
   reason code, cause, check or misuse class changes, and nothing decides
   anything from the text.
+- **2026-12-25** (#42, #44). §3.1: a URL is text, and one that is not refuses as
+  `parse`, whatever the R version, the session or the platform. A policy entry
+  follows the same rule, and is a construction error (§5.3). A body that is not
+  text is sent as the bytes it has. No reason code, cause, check or misuse class
+  changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

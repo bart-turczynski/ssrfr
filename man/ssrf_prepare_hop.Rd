@@ -12,7 +12,10 @@ redirect hop, the \code{Location} value \code{from} recorded,
 \code{from$state$location}, byte for byte, which may be a relative
 reference. Any other value on a redirect hop, even the same URL spelled
 another way, is an error of class \code{ssrfr_error_invalid_from}: a redirect
-goes where the server pointed, and a different URL starts a new chain.}
+goes where the server pointed, and a different URL starts a new chain. A
+URL whose bytes are not valid text in the encoding it is marked with
+(\code{\link[=Encoding]{Encoding()}}), the session's when it has no mark, is refused as
+\code{"parse"}.}
 
 \item{policy}{The policy to decide under, from \code{\link[=ssrf_policy]{ssrf_policy()}}.}
 
@@ -82,7 +85,8 @@ metadata-service request markers of \code{ssrf_vocabulary("metadata_headers")}
 unless the policy's \code{allow_provider_endpoints} names a provider
 endpoint.}
 \item{\code{body}}{The request body: a raw vector or a single string, sent as
-its UTF-8 bytes. \code{NULL} (the default) sends none.}
+its UTF-8 bytes, or as the bytes it has when they are not valid text.
+\code{NULL} (the default) sends none.}
 \item{\code{carry}}{Names of fields in \code{headers} the application asserts
 carry no credential, so a redirect to another origin may keep them.
 Every other field and the body are treated as secret.

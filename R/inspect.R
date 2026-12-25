@@ -71,7 +71,9 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 #' `rurl` remembers the URLs it parsed. To inspect many in one session, see
 #' "Memory in a long session" in [ssrf_prepare_hop()].
 #'
-#' @param url The URL, a single string.
+#' @param url The URL, a single string. One whose bytes are not valid text in
+#'   the encoding it is marked with ([Encoding()]), the session's when it has
+#'   no mark, is reported as `"parse"`.
 #' @param policy The policy to inspect it under, from [ssrf_policy()].
 #' @param base The URL of the previous hop, a single string, when `url` came
 #'   from a redirect: `url` may then be a relative reference, and an `https`
@@ -164,10 +166,11 @@ ssrf_inspect_url <- function(
   if (!is_string(layer) || !layer %in% inspection_layers) {
     bad("`layer` must be \"L0\" or \"L1\".")
   }
+  url <- as_utf8(url)
   hop <- inspect_hop(
-    enc2utf8(url),
+    url,
     policy,
-    base = base,
+    base = if (!is.null(base)) as_utf8(base),
     resolve = identical(layer, "L1")
   )
   finding <- hop$finding

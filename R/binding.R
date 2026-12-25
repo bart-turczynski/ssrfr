@@ -60,7 +60,8 @@ wait_for <- function(seconds) {
 #'     unless the policy's `allow_provider_endpoints` names a provider
 #'     endpoint.}
 #'   \item{`body`}{The request body: a raw vector or a single string, sent as
-#'     its UTF-8 bytes. `NULL` (the default) sends none.}
+#'     its UTF-8 bytes, or as the bytes it has when they are not valid text.
+#'     `NULL` (the default) sends none.}
 #'   \item{`carry`}{Names of fields in `headers` the application asserts
 #'     carry no credential, so a redirect to another origin may keep them.
 #'     Every other field and the body are treated as secret.
@@ -132,7 +133,10 @@ wait_for <- function(seconds) {
 #'   `from$state$location`, byte for byte, which may be a relative
 #'   reference. Any other value on a redirect hop, even the same URL spelled
 #'   another way, is an error of class `ssrfr_error_invalid_from`: a redirect
-#'   goes where the server pointed, and a different URL starts a new chain.
+#'   goes where the server pointed, and a different URL starts a new chain. A
+#'   URL whose bytes are not valid text in the encoding it is marked with
+#'   ([Encoding()]), the session's when it has no mark, is refused as
+#'   `"parse"`.
 #' @param policy The policy to decide under, from [ssrf_policy()].
 #' @param request The request plan for a first hop, a list as described
 #'   above; `list()` for a plain `GET`. Exactly one of `request` and `from`
@@ -264,7 +268,7 @@ prepare_entry <- function(url, policy, request, from) {
   }
   if (is.null(from)) {
     plan <- check_request(request, policy)
-    return(prepare_hop(enc2utf8(url), policy, plan, started))
+    return(prepare_hop(as_utf8(url), policy, plan, started))
   }
   check_from(from, policy)
   # §2.6: a redirect goes where the server pointed. `url` is the Location
@@ -283,9 +287,9 @@ prepare_entry <- function(url, policy, request, from) {
   }
   # The hop is prepared from the value `from` recorded, never from `url`:
   # the same bytes marked in another encoding would re-encode into another
-  # URL. enc2utf8() leaves a recorded value as it is, UTF-8, ASCII or
+  # URL. as_utf8() leaves a recorded value as it is, UTF-8, ASCII or
   # "bytes", so an exact copy is prepared as it always was.
-  location <- enc2utf8(from$state$location)
+  location <- as_utf8(from$state$location)
   # §2.3: the inherited plan is never re-supplied; prepare_hop() transforms
   # it for the redirect and checks what the new hop sends.
   prepare_hop(location, policy, from$request, started, from = from)

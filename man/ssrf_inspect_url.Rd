@@ -7,7 +7,9 @@
 ssrf_inspect_url(url, policy = ssrf_policy(), base = NULL, layer = "L0")
 }
 \arguments{
-\item{url}{The URL, a single string.}
+\item{url}{The URL, a single string. One whose bytes are not valid text in
+the encoding it is marked with (\code{\link[=Encoding]{Encoding()}}), the session's when it has
+no mark, is reported as \code{"parse"}.}
 
 \item{policy}{The policy to inspect it under, from \code{\link[=ssrf_policy]{ssrf_policy()}}.}
 

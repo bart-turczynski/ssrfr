@@ -162,7 +162,8 @@ entry_label <- function(field, i) {
 
 # The entry checks every string list shares (§5.3): an entry that is missing
 # or empty, carries leading or trailing whitespace, or joins several values in
-# one string (`"com, ru"`). Returns the entries as UTF-8.
+# one string (`"com, ru"`), or is not text (is_text()). Returns the entries as
+# UTF-8.
 check_entries <- function(x, field) {
   if (is.null(x)) {
     x <- character()
@@ -170,11 +171,17 @@ check_entries <- function(x, field) {
   if (!is.character(x)) {
     policy_error(paste0("`", field, "` must be a character vector."))
   }
-  x <- enc2utf8(unname(x))
+  x <- as_utf8(unname(x))
   for (i in seq_along(x)) {
     entry <- x[[i]]
     if (is.na(entry) || !nzchar(entry)) {
       policy_error(paste0(entry_label(field, i), " is missing or empty."))
+    }
+    if (is_bytes(entry)) {
+      policy_error(paste0(
+        entry_label(field, i),
+        " is not valid text in the encoding it is marked with."
+      ))
     }
     if (grepl("^[\\h\\v]|[\\h\\v]$", entry, perl = TRUE)) {
       policy_error(paste0(
@@ -265,12 +272,13 @@ check_limit <- function(x, field, zero = FALSE) {
 # A valid field value (RFC 9110 §5.5): visible ASCII, obs-text, and SP or
 # HTAB between them, never at either end. CR, LF, NUL and every other control
 # are refused, never stripped. An empty value is refused too: a User-Agent
-# names at least one product (RFC 9110 §10.1.5).
+# names at least one product (RFC 9110 §10.1.5). The bytes are those of the
+# string as it is, which is what the policy keeps.
 check_user_agent <- function(x) {
   if (!is.character(x) || length(x) != 1L || is.na(x)) {
     policy_error("`user_agent` must be a single string.")
   }
-  bytes <- as.integer(charToRaw(enc2utf8(x)))
+  bytes <- as.integer(charToRaw(x))
   n <- length(bytes)
   if (!n) {
     policy_error("`user_agent` must not be empty.")

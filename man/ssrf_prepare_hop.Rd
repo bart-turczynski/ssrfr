@@ -77,7 +77,10 @@ accepted; the application decides which methods an untrusted party
 may choose.}
 \item{\code{headers}}{Header fields to send, as a named character vector or a
 named list of strings. Names must be HTTP tokens and values carry no
-CR or LF. Fields the transport owns (\code{Host}, \code{Connection},
+CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
+the encoding it is marked with (\code{\link[=Encoding]{Encoding()}}), the session's when it has
+no mark; one marked \code{"bytes"} is sent as it is.
+Fields the transport owns (\code{Host}, \code{Connection},
 \code{Proxy-Connection}, \code{Keep-Alive}, \code{Transfer-Encoding}, \code{TE},
 \code{Trailer}, \code{Upgrade}, \code{Content-Length}, \code{Accept-Encoding}, \code{Expect}
 and \code{User-Agent}, which the policy sets) are refused, and so are the

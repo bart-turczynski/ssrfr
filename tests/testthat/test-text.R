@@ -354,3 +354,132 @@ test_that("a body that is not text is sent as the bytes it has", {
     expect_identical(b$request$body, sent, label = name)
   })
 })
+
+# The request plan's own answers (§2.3): a header value is text or bytes the
+# caller marked as such, sent as it is, and everything else in the plan is
+# ASCII. No condition quotes what the caller wrote.
+plan_outcome <- function(request, policy = ssrf_policy()) {
+  tryCatch(
+    ssrf_prepare_hop("http://93.184.216.34/", policy, request = request),
+    condition = identity
+  )
+}
+
+test_that("a header value is text, or bytes marked as such", {
+  each_odd_string(function(x, name, text) {
+    value <- between("v", x)
+    admitted <- text || is_bytes(x)
+    sent <- charToRaw(if (text) enc2utf8(value) else value)
+    forms <- list(c("X-A" = value), list("X-A" = value))
+    for (headers in forms) {
+      out <- plan_outcome(list(headers = headers))
+      if (admitted) {
+        expect_s3_class(out, "ssrfr_binding")
+        expect_identical(charToRaw(out$request$headers[["X-A"]]), sent)
+      } else {
+        expect_s3_class(out, "ssrfr_error_invalid_request")
+        expect_match(
+          conditionMessage(out),
+          "`request$headers[1]` has a value that is not valid text",
+          fixed = TRUE,
+          label = name
+        )
+      }
+    }
+  })
+})
+
+# What is checked is what is sent, whatever a class makes of the vector.
+test_that("a class of the headers has no say in what is sent", {
+  hides <- function(x, i) "ok"
+  registerS3method("[[", "ssrfr_test_hides", hides, baseenv())
+  headers <- structure(c("X-A" = "v\r\nX-B: 1"), class = "ssrfr_test_hides")
+  expect_identical(headers[[1L]], "ok")
+  out <- plan_outcome(list(headers = headers))
+  expect_s3_class(out, "ssrfr_error_invalid_request")
+  headers <- structure(c("X-A" = "v"), class = "ssrfr_test_hides")
+  out <- plan_outcome(list(headers = headers))
+  expect_identical(out$request$headers, c("X-A" = "v"))
+})
+
+test_that("CR and LF are found in every header value", {
+  breaks <- c("\r\n", "\r", "\n")
+  each_odd_string(function(x, name, text) {
+    for (at in breaks) {
+      values <- list(
+        after = between("v", x, paste0(at, "b")),
+        before = between(paste0("v", at), x),
+        last = between("v", x, at),
+        first = between(at, x)
+      )
+      for (place in names(values)) {
+        out <- plan_outcome(list(headers = c("X-A" = values[[place]])))
+        label <- paste(name, place, encodeString(at))
+        expect_s3_class(out, "ssrfr_error_invalid_request")
+        expect_match(
+          conditionMessage(out),
+          "`request$headers[1]` has a value containing CR or LF",
+          fixed = TRUE,
+          label = label
+        )
+      }
+    }
+  })
+})
+
+test_that("a field name, a method and a nomination are read byte by byte", {
+  each_odd_string(function(x, name, text) {
+    ascii <- identical(charToRaw(x), charToRaw("a"))
+    headers <- stats::setNames("v", between("X", x))
+    out <- plan_outcome(list(headers = headers))
+    expect_identical(inherits(out, "ssrfr_binding"), ascii, label = name)
+    # A field name outside ASCII before and after one that is refused.
+    for (request in list(
+      list(headers = c(headers, "X-B" = "1")),
+      list(headers = c("X-B" = "1", headers)),
+      list(method = between("M", x)),
+      list(headers = c("X-B" = "1"), carry = between("X-B", x)),
+      list(headers = c("X-B" = "1"), carry = c("X-B", between("X", x)))
+    )) {
+      out <- plan_outcome(request)
+      if (ascii && is.null(request$carry)) {
+        expect_s3_class(out, "ssrfr_binding")
+      } else {
+        expect_s3_class(out, "ssrfr_error_invalid_request")
+      }
+    }
+  })
+  # A line break at the end is part of the string.
+  for (end in c("\n", "\r", "\r\n")) {
+    for (request in list(
+      list(headers = stats::setNames("v", paste0("X-A", end))),
+      list(method = paste0("GET", end)),
+      list(headers = c("X-A" = "v"), carry = paste0("X-A", end))
+    )) {
+      expect_s3_class(plan_outcome(request), "ssrfr_error_invalid_request")
+    }
+  }
+})
+
+# A redirect hop checks the plan it inherits again, so bytes stay as they are.
+test_that("a redirect hop keeps the bytes of the header it inherits", {
+  policy <- ssrf_policy()
+  value <- marked(c(0x76, 0xff), "bytes")
+  b <- ssrf_prepare_hop(
+    "http://93.184.216.34/",
+    policy,
+    request = list(headers = c("X-A" = value))
+  )
+  set_state(
+    b,
+    fetchable = FALSE,
+    fetched = TRUE,
+    outcome = "response",
+    status = 302L,
+    location_count = 1L,
+    location = "/next"
+  )
+  hop <- ssrf_prepare_hop("/next", policy, from = b)
+  expect_identical(hop$request$headers, c("X-A" = value))
+  expect_identical(charToRaw(hop$request$headers[["X-A"]]), charToRaw(value))
+})

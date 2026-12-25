@@ -9,6 +9,7 @@
 * `ssrf_fetch_private(errors = TRUE)` keeps the class and the text of curl's error for each attempt that failed, so that an expired certificate can be told from a wrong one (#29).
 * A URL with a byte that is not valid text is now refused as `"parse"` on every R version; such a policy entry is an error, such a body is sent unchanged (#42).
 * In a C session, a URL, a policy entry or a header value with a byte outside ASCII is refused unless the string is marked with its encoding (#44).
+* A header value that is not valid text raises `ssrfr_error_invalid_request`; one marked `"bytes"` is sent as it is (#45).
 * The introduction and `?ssrf_prepare_hop` say how a long crawl can limit the memory that `rurl` takes to remember the URLs it parsed (#32).
 * `ssrf_fetch_private()` can retain bounded response headers and accepted failure prefixes for sensitive extraction (SSRF-wfrlbgaj).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).

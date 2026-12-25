@@ -467,7 +467,10 @@ send the request a second time, against §2.5), plus any name beginning with `:`
 (HTTP/2 and HTTP/3 pseudo-headers). *Amended 2026-09-26* (`Expect` added;
 `SSRF-rgcijatt`). A caller-supplied
 field whose name is not a valid RFC 9110 token, or whose value contains CR, LF, or
-NUL, is refused rather than sanitized. Violations are operational errors raised at
+NUL, is refused rather than sanitized. So is a value that is not text (§3.1),
+unless the caller marked it as bytes, which are sent as they are; names and values
+are searched byte by byte, whatever their encoding. *Amended 2026-12-25* (the last
+sentence; #45). Violations are operational errors raised at
 `prepare`. These fixed rules cover protocol-defined credentials and routing
 integrity; the carry allowlist handles unknown application fields without
 pretending that `ssrfr` can identify every secret-bearing name.
@@ -2661,6 +2664,9 @@ From 2026-09-30 they are also logged here:
   follows the same rule, and is a construction error (§5.3). A body that is not
   text is sent as the bytes it has. No reason code, cause, check or misuse class
   changes.
+- **2026-12-25** (#45). §2.3: a header value that is not text is refused, unless
+  it is marked as bytes, and the plan's rules read names and values byte by byte.
+  No reason code, cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

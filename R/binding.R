@@ -52,7 +52,10 @@ wait_for <- function(seconds) {
 #'     may choose.}
 #'   \item{`headers`}{Header fields to send, as a named character vector or a
 #'     named list of strings. Names must be HTTP tokens and values carry no
-#'     CR or LF. Fields the transport owns (`Host`, `Connection`,
+#'     CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
+#'     the encoding it is marked with ([Encoding()]), the session's when it has
+#'     no mark; one marked `"bytes"` is sent as it is.
+#'     Fields the transport owns (`Host`, `Connection`,
 #'     `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`,
 #'     `Trailer`, `Upgrade`, `Content-Length`, `Accept-Encoding`, `Expect`
 #'     and `User-Agent`, which the policy sets) are refused, and so are the

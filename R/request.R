@@ -18,6 +18,10 @@ request_fields <- c("method", "headers", "body", "carry")
 http_tchars <- "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
 http_token <- paste0("^", http_tchars, "$")
 
+# Whether each string of `x` is a token, read byte by byte, so any string will
+# do.
+is_token <- function(x) grepl(http_token, x, useBytes = TRUE)
+
 # Field names a caller may not supply (§2.3), matched case-insensitively:
 # transport-controlled routing and framing, plus any HTTP/2 or HTTP/3
 # pseudo-header (a name beginning with `:`, which is not a token anyway).
@@ -102,7 +106,7 @@ check_method <- function(method, label) {
   if (!is_string(method)) {
     request_argument_error(paste0(label("method"), " must be a single string."))
   }
-  if (!grepl(http_token, method)) {
+  if (!is_token(method)) {
     request_error(paste0(
       label("method"),
       " is not a valid HTTP method token."
@@ -118,14 +122,14 @@ check_headers <- function(headers, policy, label) {
   }
   headers <- check_headers_shape(headers, label)
   fields <- names(headers)
-  headers <- enc2utf8(headers)
-  lower <- ascii_lower(fields)
+  text <- is_text(headers) | is_bytes(headers)
+  headers <- as_utf8(headers)
   markers <- ascii_lower(domain_metadata_headers()$header)
   for (i in seq_along(headers)) {
     check_headers_entry(
       fields[[i]],
-      lower[[i]],
       headers[[i]],
+      text[[i]],
       markers,
       policy,
       label("headers", i)
@@ -165,37 +169,54 @@ check_headers_shape <- function(headers, label) {
       " must be named."
     ))
   }
-  headers
+  # A plain vector, so that no method of a class answers for what is sent.
+  stats::setNames(as.vector(unclass(headers)), fields)
 }
 
 # The rules on one header field, in order (\u00a72.3): a token name, not a
-# transport-owned field, no CR or LF in the value, and no metadata-service
-# marker unless the policy reopens a provider endpoint. `lower` is the name
-# ASCII-lowercased; `entry` names the field in a message.
-check_headers_entry <- function(field, lower, value, markers, policy, entry) {
-  if (!grepl(http_token, field)) {
+# transport-owned field, a value check_headers_value() admits, and no
+# metadata-service marker unless the policy reopens a provider endpoint. `text`
+# says whether the value is text; `entry` names the field in a message.
+check_headers_entry <- function(field, value, text, markers, policy, entry) {
+  if (!is_token(field)) {
     request_error(paste0(
       entry,
       " has a field name that is not a valid token (RFC 9110 \u00a75.1)."
     ))
   }
+  lower <- ascii_lower(field)
   if (lower %in% transport_owned_fields) {
     request_error(paste0(
       entry,
       " names a field the transport owns; it cannot be supplied."
     ))
   }
-  if (grepl("[\r\n]", value)) {
-    request_error(paste0(
-      entry,
-      " has a value containing CR or LF; it is refused, never sanitized."
-    ))
-  }
+  check_headers_value(value, text, entry)
   if (lower %in% markers && !length(policy$allow_provider_endpoints)) {
     request_error(paste0(
       entry,
       " is a metadata-service request marker; it is refused unless the ",
       "policy's `allow_provider_endpoints` names a provider endpoint."
+    ))
+  }
+}
+
+# The rules on one field value (\u00a72.3): no CR or LF, and text in the
+# encoding it is marked with, or bytes the caller marked as such. CR and LF are
+# looked for byte by byte: R's regular expressions can't search a string that is
+# not text, and warn with the value in the message.
+check_headers_value <- function(value, text, entry) {
+  if (grepl("[\r\n]", value, useBytes = TRUE)) {
+    request_error(paste0(
+      entry,
+      " has a value containing CR or LF; it is refused, never sanitized."
+    ))
+  }
+  if (!text) {
+    request_error(paste0(
+      entry,
+      " has a value that is not valid text in the encoding it is marked with, ",
+      "or the session's when it has no mark."
     ))
   }
 }
@@ -236,6 +257,8 @@ check_carry <- function(carry, headers, label) {
       " must be a character vector of field names."
     ))
   }
+  # What is not a token names no field, and R may not be able to lowercase it.
+  carry[!is_token(carry)] <- ""
   carry <- ascii_lower(carry)
   for (i in seq_along(carry)) {
     if (carry[[i]] %in% never_carryable_fields) {

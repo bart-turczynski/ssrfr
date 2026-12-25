@@ -71,6 +71,11 @@ test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
   free <- unlist(lapply(c("ssrf_fetch_chain", steps), function(name) {
     f <- get(name, envir = ns)
     expect_identical(environment(f), ns)
+    # Only the body is walked, so a step has no default that could read more.
+    if (name %in% steps) {
+      defaults <- Filter(function(x) !identical(x, quote(expr = )), formals(f))
+      expect_length(defaults, 0L)
+    }
     reads <- read_symbols(body(f))
     setdiff(reads[nzchar(reads)], c(names(formals(f)), assigned(body(f))))
   }))

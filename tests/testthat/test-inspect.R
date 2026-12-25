@@ -21,7 +21,8 @@ test_that("L0 returns facts under a name that claims no verdict", {
       "host_kind",
       "address",
       "answers",
-      "addresses"
+      "addresses",
+      "host_depends_on_parser"
     )
   )
   expect_identical(res$code, "loopback")
@@ -514,6 +515,9 @@ test_that("unreadable diagnostics for the received string refuse at step 6", {
 # §5.0, §12 step 6: the URL parsed, its serialization and the string received
 # are each read, and one string is read once however many of the three it is.
 test_that("each string's diagnostics are read once in a hop", {
+  # Whether rurl can report a host in doubt is asked once a session, not here.
+  host_doubt_cache$value <- FALSE
+  withr::defer(host_doubt_cache$value <- NULL)
   read <- dep_rurl_diagnostics
   seen <- new.env(parent = emptyenv())
   local_mocked_bindings(dep_rurl_diagnostics = function(url) {
@@ -828,6 +832,150 @@ test_that("an inspection prints its URL with the query withheld", {
     "^  url: http://10\\.0\\.0\\.1/cb\\?<query withheld>$",
     all = FALSE
   )
+})
+
+# §4.2: a `\` that ends the host with an `@` behind it. rurl reports it from
+# 4.0.0 on; the installed one is asked, so each answer is tested with a rurl
+# that gives it, and then with the installed one.
+local_host_doubt <- function(says, env = parent.frame()) {
+  forget <- function() host_doubt_cache$value <- NULL
+  forget()
+  withr::defer(forget(), envir = env)
+  read <- dep_rurl_diagnostics
+  local_mocked_bindings(
+    dep_rurl_diagnostics = function(url) {
+      shape <- "^[[:cntrl:] ]*[a-z]+:[/\\\\]*[^/\\\\?#]+\\\\[^/?#]*@"
+      c(
+        setdiff(read(url), host_doubt),
+        if (says && grepl(shape, url, useBytes = TRUE)) host_doubt
+      )
+    },
+    .package = "ssrfr",
+    .env = env
+  )
+}
+
+depends <- function(url, ...) ssrf_inspect_url(url, ...)$host_depends_on_parser
+
+test_that("an inspection says that another program can read another host", {
+  shapes <- c(
+    "http://good.example\\@evil.example/" = NA,
+    "https://good.example\\x@evil.example/" = NA,
+    "http://127.0.0.1\\@evil.example/" = "loopback",
+    "http://u:p@good.example\\@evil.example/" = "userinfo",
+    "http://good.example:22\\@evil.example/" = "port",
+    "ftp://good.example\\@evil.example/" = "scheme",
+    "http://a..b\\@evil.example/" = "parse",
+    "http://134744072\\@evil.example/" = "numeric-literal"
+  )
+  plain <- c(
+    "http://good.example/" = NA,
+    "http://good.example/\\@evil.example/" = NA,
+    "http://good.example?@evil.example/" = NA,
+    "http://127.0.0.1/" = "loopback",
+    "ftp://good.example/" = "scheme"
+  )
+  check <- function(urls, answer) {
+    for (url in names(urls)) {
+      seen <- ssrf_inspect_url(url)
+      expect_identical(seen$code, urls[[url]], label = url)
+      expect_identical(seen$host_depends_on_parser, answer, label = url)
+    }
+  }
+  local({
+    local_host_doubt(TRUE)
+    check(shapes, TRUE)
+    check(plain, FALSE)
+    # The string received counts, also when it comes from a redirect.
+    base <- "http://a.example/b"
+    for (ref in c(names(shapes)[[1L]], "\\\\good.example\\@evil.example/")) {
+      expect_true(depends(ref, base = base), label = ref)
+    }
+    expect_false(depends("/c\\@d", base = base))
+    # Refused before a scheme was read that could stand in front of it.
+    expect_identical(depends("//a..b\\@evil.example/", base = base), NA)
+  })
+  # A rurl that can't tell makes it "not known", never FALSE.
+  local({
+    local_host_doubt(FALSE)
+    check(shapes, NA)
+    check(plain, NA)
+  })
+})
+
+test_that("a URL that did not parse has no answer about its host", {
+  local_host_doubt(TRUE)
+  for (url in c(
+    "good.example\\@evil.example",
+    "http://a b\\@evil.example/",
+    ""
+  )) {
+    expect_identical(ssrf_inspect_url(url)$code, "parse")
+    expect_identical(depends(url), NA)
+  }
+  long <- ssrf_policy(max_url_length = 20)
+  url <- "http://good.example\\@evil.example/"
+  expect_identical(depends(url, policy = long), NA)
+})
+
+# The rurl at hand: the fact shows exactly when rurl gives it.
+test_that("an inspection shows what the installed rurl says", {
+  host_doubt_cache$value <- NULL
+  withr::defer(host_doubt_cache$value <- NULL)
+  url <- "http://good.example\\@evil.example/"
+  tells <- host_doubt %in%
+    rurl::get_url_diagnostics(
+      url,
+      url_standard = "whatwg",
+      scheme_policy = "require"
+    )
+  seen <- ssrf_inspect_url(url)
+  expect_identical(seen$host, "good.example")
+  expect_identical(seen$code, NA_character_)
+  expect_identical(seen$host_depends_on_parser, if (tells) TRUE else NA)
+  expect_identical(depends("http://good.example/"), if (tells) FALSE else NA)
+})
+
+test_that("the installed rurl is asked once, and again if it failed", {
+  local_host_doubt(TRUE)
+  read <- dep_rurl_diagnostics
+  seen <- new.env(parent = emptyenv())
+  seen$asked <- character()
+  fails <- TRUE
+  local_mocked_bindings(dep_rurl_diagnostics = function(url) {
+    seen$asked <- c(seen$asked, url)
+    if (fails && grepl("b.example", url, fixed = TRUE)) {
+      stop("no")
+    } else {
+      read(url)
+    }
+  })
+  probes <- function() sum(grepl("b.example", seen$asked, fixed = TRUE))
+  expect_identical(depends("http://good.example/"), NA)
+  fails <- FALSE
+  expect_identical(probes(), 1L)
+  for (i in 1:3) {
+    expect_false(depends("http://good.example/"))
+  }
+  expect_identical(probes(), 2L)
+})
+
+# It is a fact, so the print neither calls it a finding nor shows it when there
+# is nothing to say.
+test_that("an allowed URL with a host in doubt does not look refused", {
+  local_host_doubt(TRUE)
+  seen <- ssrf_inspect_url("http://good.example\\@evil.example/")
+  shown <- format(seen)
+  note <- paste(
+    "  note: another program can read another host",
+    "in the URL as it was given"
+  )
+  expect_identical(shown[length(shown)], note)
+  expect_true("  code: none at L0" %in% shown)
+  expect_identical(seen$step, NA_integer_)
+  expect_false(note %in% format(ssrf_inspect_url("http://good.example/")))
+  seen$host_depends_on_parser <- NA
+  expect_false(note %in% format(seen))
 })
 
 test_that("a malformed argument is an invalid-argument error", {

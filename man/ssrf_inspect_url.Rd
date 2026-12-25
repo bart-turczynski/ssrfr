@@ -7,7 +7,9 @@
 ssrf_inspect_url(url, policy = ssrf_policy(), base = NULL, layer = "L0")
 }
 \arguments{
-\item{url}{The URL, a single string.}
+\item{url}{The URL, a single string. One whose bytes are not valid text in
+the encoding it is marked with (\code{\link[=Encoding]{Encoding()}}), the session's when it has
+no mark, is reported as \code{"parse"}.}
 
 \item{policy}{The policy to inspect it under, from \code{\link[=ssrf_policy]{ssrf_policy()}}.}
 
@@ -40,8 +42,9 @@ classification), or \code{NA}.}
 precedence tier, the address category, embedding kind or
 provider-endpoint kind behind a code, or which resolution failure.}
 \item{\code{layer}}{\code{"L0"} or \code{"L1"}, the layer inspected.}
-\item{\code{url}}{The URL as given, for display, without userinfo. The
-inspection prints it with its query as \verb{?<query withheld>}.}
+\item{\code{url}}{The URL for display, as \code{rurl} writes it, without
+userinfo. The inspection prints it with its query as
+\verb{?<query withheld>}.}
 \item{\code{scheme}, \code{host}, \code{port}}{The scheme, host and effective port
 libcurl reads, or \code{NA} when the URL did not parse that far.}
 \item{\code{userinfo}}{Whether the URL carries credentials.}
@@ -57,6 +60,17 @@ per answer in the resolver's order: a list of \code{address} (the
 answer), \code{code} (the reason code gates report for it, or \code{NA}),
 \code{detail} and \code{facts} (\code{raddr}'s facts, as in \code{address}). \code{NULL}
 otherwise.}
+\item{\code{host_depends_on_parser}}{Whether another program can read
+another host in the URL you gave, which \code{url} above no longer shows:
+\code{TRUE} when a \verb{\\} ends the host and an \code{@} follows it before the next
+\code{/}, \verb{?} or \verb{#}, as in \verb{http://good.example\\@evil.example/}. The
+WHATWG URL Standard reads \code{good.example} there, and curl
+\code{evil.example}. It is a fact about the URL, not a reason to refuse
+it: \code{ssrfr} checks \code{good.example} and hands curl a rewritten URL that
+names only that host. \code{FALSE} says that \code{rurl} reports no such thing,
+not that every program reads the same host. \code{NA} is not known: the URL
+did not parse, or the installed \code{rurl} can't tell, as version 3.1
+can't.}
 }
 }
 \description{

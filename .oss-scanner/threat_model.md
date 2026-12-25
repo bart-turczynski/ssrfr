@@ -140,8 +140,10 @@ a connection goes and what it carries.
 
 ## Anything to leave alone
 
-- No off switch: `ssrfr` has none. Consumers such as `robotstxtr` and `sitemapr` expose
-  `ssrf_guard = FALSE` as their own documented opt-out; do not report it, or requests made with it.
+- No off switch: `ssrfr` has none, and its consumers `robotstxtr` and `sitemapr` offer none. They
+  let a user name the ranges to reopen (`fetch_allow_ranges`) and hand them to `allow_ranges`; do
+  not report a request that such a range admits. A cloud-metadata endpoint inside one is still
+  refused, unless `allow_provider_endpoints` names it: a request to one is a finding.
 - Test policies: `loopback_policy()` in `tests/testthat/helper-transport.R` and the vignette's
   recipe (`ssrf_policy(allow_ranges = "127.0.0.0/8", allow_ports = 8080)`) reopen loopback on
   purpose. A connection to loopback under such a policy is intended. The tests reach the resolver

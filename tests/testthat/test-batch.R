@@ -387,6 +387,56 @@ test_that("a hop is charged neither for its wait nor for a queue behind it", {
   }
 })
 
+# §2.7: `state$started` counts from the call to the hop's own start.
+test_that("a binding says when its fetch started", {
+  clock <- new.env(parent = emptyenv())
+  clock$at <- 100
+  local_mocked_bindings(
+    now = function() clock$at,
+    elapsed_since = function(start) clock$at - start
+  )
+  # One slot, and each hop takes 9 seconds.
+  hops <- batch_hops(c("a", "b", "c"), loopback_policy(total_timeout = 10))
+  local_fake_transfer(ok_script(on_end = function() clock$at <- clock$at + 9))
+  expect_null(hops$a$state$started)
+  # A refusal among them takes no slot and holds up nothing.
+  refused <- ssrf_prepare_hop("ftp://a.test/", ssrf_policy(), request = list())
+  ssrf_fetch_batch(c(hops[1:2], list(refused), hops[3]), max_active = 1)
+  started <- vapply(hops, function(hop) hop$state$started, 0)
+  expect_identical(started, c(a = 0, b = 9, c = 18))
+  # What a hop took says nothing about when it started.
+  expect_identical(hops$b$state$elapsed, 9)
+
+  # The time counts from the call, so preparing the hops inside it is in it.
+  slowly <- function() {
+    hop <- batch_hops("d")$d
+    clock$at <- clock$at + 5
+    hop
+  }
+  ssrf_fetch_batch(list(d <- slowly()), max_active = 1)
+  expect_identical(d$state$started, 5)
+  for (fetch in list(ssrf_fetch, ssrf_fetch_diagnostic, ssrf_fetch_private)) {
+    fetch(d <- slowly())
+    expect_identical(d$state$started, 5)
+  }
+})
+
+test_that("a hop that never started says so", {
+  hops <- batch_hops(c("a", "b", "c"))
+  local_fake_transfer(ok_script())
+  whole <- dep_curl_transfer
+  local_mocked_bindings(dep_curl_transfer = function(...) {
+    transfer <- whole(...)
+    transfer$round <- function() rlang::interrupt()
+    transfer
+  })
+  got <- tryCatch(ssrf_fetch_batch(hops, 2), interrupt = function(c) "stopped")
+  expect_identical(got, "stopped")
+  expect_type(hops$a$state$started, "double")
+  expect_null(hops$c$state$started)
+  expect_false(hops$c$state$fetchable)
+})
+
 # --- real transfers -----------------------------------------------------------
 
 # A server that answers only while `slots` requests are open, or all that are
@@ -468,7 +518,8 @@ fetch_facts <- function(hop, result) {
     result$observed_bytes <- over
   }
   result$headers <- result$headers[names(result$headers) != "date"]
-  list(result = result, state = state[names(state) != "elapsed"])
+  own <- !names(state) %in% c("started", "elapsed")
+  list(result = result, state = state[own])
 }
 
 test_that("each hop of a batch ends as ssrf_fetch() ends it", {
@@ -880,4 +931,56 @@ test_that("the documented rounds end on each chain's final outcome", {
     expect_identical(env$results[[2L]]$hop, 2L)
     expect_length(fake$options, 3L)
   }
+})
+
+# The caller's own clock plus `state$started` is when a hop started: after the
+# call, before the server heard from it, and for one that waited for a slot,
+# after the server let the one before go. Two at a time, 0.3 seconds each.
+test_that("the starts of a batch lie between the call and the first byte", {
+  server <- local_server_process(function(s, io) {
+    heard <- new.env(parent = emptyenv())
+    let_go <- numeric()
+    for (pair in 1:3) {
+      cons <- lapply(1:2, function(i) {
+        con <- socketAccept(s, blocking = TRUE, open = "r+b", timeout = 30)
+        hop <- sub("^GET /([0-9]).*", "\\1", rawToChar(io$head(con)))
+        assign(hop, as.numeric(Sys.time()), envir = heard)
+        con
+      })
+      Sys.sleep(0.3)
+      let_go[[pair]] <- as.numeric(Sys.time())
+      for (con in cons) {
+        writeBin(charToRaw("HTTP/1.1 204 No Content\r\n\r\n"), con)
+        close(con)
+      }
+    }
+    list(heard = unlist(as.list(heard)), let_go = let_go)
+  })
+  mock_answers("127.0.0.1")
+  policy <- loopback_policy(server$port, total_timeout = 60)
+  hops <- lapply(1:6, function(i) {
+    ssrf_prepare_hop(
+      pinned_url(server$port, paste0("/", i)),
+      policy,
+      request = list()
+    )
+  })
+  called <- as.numeric(Sys.time())
+  results <- ssrf_fetch_batch(hops, max_active = 2)
+  took <- as.numeric(Sys.time()) - called
+  for (result in results) {
+    expect_identical(result$status, 204L)
+  }
+  started <- vapply(hops, function(hop) hop$state$started, 0)
+  server$process$wait(25000)
+  server <- server$process$get_result()
+  # R rounds its clock.
+  slack <- 0.05
+  expect_false(is.unsorted(started))
+  expect_gte(min(started), 0)
+  expect_lte(max(started), took)
+  expect_true(all(called + started <= server$heard[paste(1:6)] + slack))
+  expect_true(all(
+    called + started[3:6] >= server$let_go[c(1, 1, 2, 2)] - slack
+  ))
 })

@@ -86,8 +86,7 @@ resolve_hop <- function(hop, policy) {
 # `expr`, a measurement only the private observations read, or NULL when it
 # fails: measuring a lookup never stops the hop (§6.9).
 measured <- function(expr) {
-  failed <- function(cnd) NULL
-  tryCatch(expr, warning = failed, error = failed, message = failed)
+  catch_condition(expr, function(cnd) NULL)
 }
 
 # resolve_hop()'s failure: `out` so far, with the cause `unresolvable`.

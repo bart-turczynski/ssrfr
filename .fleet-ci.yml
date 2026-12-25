@@ -38,12 +38,16 @@ cheap_gates:
 # tr_TR.ISO8859-9 is the Latin-5 locale, built on glibc's ISO-8859-9
 # charmap (fleet-ci maps the codeset to it). It also answers to glibc's
 # normalized name, tr_TR.iso88599, the test's other Latin-5 leg; fleet-ci
-# refuses that name as a second entry.
+# refuses that name as a second entry. The last three are for test-text.R: a
+# byte with no character, a yen sign in the place of "\", a Latin-1 session.
 locales:
   - tr_TR.UTF-8
   - tr_TR.ISO8859-9
   - az_AZ.UTF-8
   - lt_LT.UTF-8
+  - el_GR.ISO8859-7
+  - ja_JP.SHIFT_JIS
+  - en_US.ISO8859-1
 
 # The leg the assertion follows, here and in t2-locale. The gate's own check
 # runs under this locale, C.UTF-8, so here the leg is that check and none

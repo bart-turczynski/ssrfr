@@ -242,7 +242,7 @@ vector_lines <- function(file) {
   # An active row passes when it meets its expectation. A pending parse row
   # holds while it still differs from it. A pending verdict row holds when it
   # has the code the installed dependencies allow: the expected one with the
-  # upstream fix, today's refusal without it (test-corpus.R).
+  # upstream fix, today's outcome without it (test-corpus.R).
   verdicts <- file == "verdict-vectors.tsv"
   held <- c(
     active = "pass",
@@ -274,7 +274,10 @@ vector_lines <- function(file) {
 # One line for each pending verdict row: the code it has with the installed
 # dependencies, beside the one it is to have.
 pending_lines <- function(rows) {
-  helpers <- pkgload::load_all(".", quiet = TRUE)$env
+  # load_all() puts the test helpers with the attached package, not in the
+  # namespace it returns.
+  pkgload::load_all(".", quiet = TRUE)
+  helpers <- as.environment("package:ssrfr")
   vapply(
     seq_len(nrow(rows)),
     function(i) {

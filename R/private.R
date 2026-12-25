@@ -200,8 +200,7 @@ private_errors <- function(private) {
 # Only capture expressions belong inside this boundary. In particular,
 # never force the guard's decision or read a handle here.
 private_read <- function(expr) {
-  lost <- function(cnd) NULL
-  tryCatch(force(expr), error = lost, warning = lost, message = lost)
+  catch_condition(expr, function(cnd) NULL)
 }
 
 # Keeps what libcurl said of attempt number `i`, when its open transfer, `open`,

@@ -13,21 +13,66 @@
 
 inspection_layers <- c("L0", "L1")
 
+# rurl's token for a URL in which another parser can read another host: a `\`
+# ends the host, and an `@` follows it.
+host_doubt <- "host-depends-on-parser"
+
 # Steps 1-6, gates 1-3 for an address literal and, when `resolve` is TRUE,
 # steps 7 and 8 for a name. Returns parse_hop()'s list with `finding` set by
 # the first step that refuses or fails, `address_facts` for an address
-# literal that reached the address gates, and `resolution`, resolve_hop()'s
-# list, for a name that was resolved.
+# literal that reached the address gates, `resolution`, resolve_hop()'s list,
+# for a name that was resolved, and `depends`, the answer of
+# host_depends_on_parser().
 inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
   hop <- parse_hop(url, policy, base)
+  checks <- NULL
   if (is.null(hop$finding)) {
     checks <- check_hop(hop, policy, resolve)
     hop$finding <- checks$finding
     hop$address_facts <- checks$literal$facts
     hop$resolution <- checks$resolution
   }
+  hop$depends <- host_depends_on_parser(hop, checks$received)
   hop
 }
+
+# Whether rurl says that another parser can read another host in the string the
+# hop received: TRUE, FALSE, or NA when that is not known, because rurl did not
+# parse the URL or can't tell. `received` is what rurl reported about the
+# string, NULL when no step has asked. Nothing decides anything from the answer:
+# ssrfr checks the host rurl reads, and hands libcurl a string that names it
+# (§4.1).
+host_depends_on_parser <- function(hop, received) {
+  if (!identical(hop$readings$verdicts$layer1, "pass")) {
+    return(NA)
+  }
+  if (is.null(received)) {
+    received <- read_received_diagnostics(hop)
+  }
+  if (host_doubt %in% received) {
+    TRUE
+  } else if (is.null(received) || !rurl_tells_host_doubt()) {
+    NA
+  } else {
+    FALSE
+  }
+}
+
+# Whether the installed rurl can report that, which rurl 3.1 can't. It is asked
+# about a URL that has it, once a session, since no answer can change. Only a
+# reading that succeeded is kept.
+rurl_tells_host_doubt <- function() {
+  if (is.null(host_doubt_cache$value)) {
+    known <- read_diagnostics("http://a.example\\@b.example/")
+    if (is.null(known)) {
+      return(FALSE)
+    }
+    host_doubt_cache$value <- host_doubt %in% known
+  }
+  host_doubt_cache$value
+}
+
+host_doubt_cache <- new.env(parent = emptyenv())
 
 #' Inspect a URL without fetching it
 #'
@@ -71,7 +116,9 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 #' `rurl` remembers the URLs it parsed. To inspect many in one session, see
 #' "Memory in a long session" in [ssrf_prepare_hop()].
 #'
-#' @param url The URL, a single string.
+#' @param url The URL, a single string. One whose bytes are not valid text in
+#'   the encoding it is marked with ([Encoding()]), the session's when it has
+#'   no mark, is reported as `"parse"`.
 #' @param policy The policy to inspect it under, from [ssrf_policy()].
 #' @param base The URL of the previous hop, a single string, when `url` came
 #'   from a redirect: `url` may then be a relative reference, and an `https`
@@ -100,8 +147,9 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 #'       precedence tier, the address category, embedding kind or
 #'       provider-endpoint kind behind a code, or which resolution failure.}
 #'     \item{`layer`}{`"L0"` or `"L1"`, the layer inspected.}
-#'     \item{`url`}{The URL as given, for display, without userinfo. The
-#'       inspection prints it with its query as `?<query withheld>`.}
+#'     \item{`url`}{The URL for display, as `rurl` writes it, without
+#'       userinfo. The inspection prints it with its query as
+#'       `?<query withheld>`.}
 #'     \item{`scheme`, `host`, `port`}{The scheme, host and effective port
 #'       libcurl reads, or `NA` when the URL did not parse that far.}
 #'     \item{`userinfo`}{Whether the URL carries credentials.}
@@ -117,6 +165,17 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 #'       answer), `code` (the reason code gates report for it, or `NA`),
 #'       `detail` and `facts` (`raddr`'s facts, as in `address`). `NULL`
 #'       otherwise.}
+#'     \item{`host_depends_on_parser`}{Whether another program can read
+#'       another host in the URL you gave, which `url` above no longer shows:
+#'       `TRUE` when a `\` ends the host and an `@` follows it before the next
+#'       `/`, `?` or `#`, as in `http://good.example\@evil.example/`. The
+#'       WHATWG URL Standard reads `good.example` there, and curl
+#'       `evil.example`. It is a fact about the URL, not a reason to refuse
+#'       it: `ssrfr` checks `good.example` and hands curl a rewritten URL that
+#'       names only that host. `FALSE` says that `rurl` reports no such thing,
+#'       not that every program reads the same host. `NA` is not known: the URL
+#'       did not parse, or the installed `rurl` can't tell, as version 3.1
+#'       can't.}
 #'   }
 #'
 #' @seealso [ssrf_policy()] for the rules; [ssrf_vocabulary()] for the reason
@@ -164,10 +223,11 @@ ssrf_inspect_url <- function(
   if (!is_string(layer) || !layer %in% inspection_layers) {
     bad("`layer` must be \"L0\" or \"L1\".")
   }
+  url <- as_utf8(url)
   hop <- inspect_hop(
-    enc2utf8(url),
+    url,
     policy,
-    base = base,
+    base = if (!is.null(base)) as_utf8(base),
     resolve = identical(layer, "L1")
   )
   finding <- hop$finding
@@ -186,7 +246,8 @@ ssrf_inspect_url <- function(
       host_kind = default_if_null(hop$host_kind, NA_character_),
       address = hop$address_facts,
       answers = hop$resolution$answers,
-      addresses = address_records(hop$resolution$addresses)
+      addresses = address_records(hop$resolution$addresses),
+      host_depends_on_parser = hop$depends
     ),
     class = "ssrfr_inspection"
   )
@@ -226,7 +287,10 @@ format.ssrfr_inspection <- function(x, ...) {
     line("port", x$port),
     if (x$userinfo) "  userinfo: present (withheld)",
     answers,
-    if (length(addresses)) c("  addresses:", addresses)
+    if (length(addresses)) c("  addresses:", addresses),
+    if (isTRUE(x$host_depends_on_parser)) {
+      "  note: another program can read another host in the URL as it was given"
+    }
   )
 }
 

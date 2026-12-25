@@ -15,17 +15,46 @@
 # (R/redirect.R) is prepared from the previous, spent binding, which stays
 # referenceable (§2.5, §2.6).
 
-# Seconds elapsed since `start`, a value of proc.time()[["elapsed"]].
-elapsed_since <- function(start) {
-  proc.time()[["elapsed"]] - start
-}
-
+# The seconds this R session has run, by a clock that never goes back. R's own,
+# proc.time(), follows the machine's, which can be set back; then this one stays
+# where it was at that reading and goes on from there. A clock set forward can't
+# be told from time that passed, and ends a fetch early. So does a reading cut
+# short between the two writes: the next one counts the setback twice.
 now <- function() {
-  proc.time()[["elapsed"]]
+  read <- r_clock()
+  behind <- session_clock$behind + max(0, session_clock$read - read)
+  session_clock$behind <- behind
+  session_clock$read <- read
+  read + behind
 }
 
+r_clock <- function() proc.time()[["elapsed"]]
+
+# What R's clock said at the last reading, and by how much it has been set back
+# in all.
+session_clock <- new.env(parent = emptyenv())
+session_clock$read <- 0
+session_clock$behind <- 0
+
+# Seconds elapsed since `start`, a value of now().
+elapsed_since <- function(start) {
+  now() - start
+}
+
+# Sys.sleep() follows the machine's clock too, on Linux and macOS, and R has no
+# other wait. When that clock is set back in one, it lasts as much longer. So
+# does curl's own, multi_run() with a time (ssrfr#46).
 wait_for <- function(seconds) {
   Sys.sleep(seconds)
+}
+
+# Lets R act on an interrupt, or on a time limit of the caller's, that came
+# while interrupts were suspended. A sleep of no length is one look, and R acts
+# on a limit only at every sixth.
+look_at_limits <- function() {
+  for (look in 1:6) {
+    Sys.sleep(0)
+  }
 }
 
 #' Prepare one guarded hop
@@ -52,7 +81,10 @@ wait_for <- function(seconds) {
 #'     may choose.}
 #'   \item{`headers`}{Header fields to send, as a named character vector or a
 #'     named list of strings. Names must be HTTP tokens and values carry no
-#'     CR or LF. Fields the transport owns (`Host`, `Connection`,
+#'     CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
+#'     the encoding it is marked with ([Encoding()]), the session's when it has
+#'     no mark; one marked `"bytes"` is sent as it is.
+#'     Fields the transport owns (`Host`, `Connection`,
 #'     `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`,
 #'     `Trailer`, `Upgrade`, `Content-Length`, `Accept-Encoding`, `Expect`
 #'     and `User-Agent`, which the policy sets) are refused, and so are the
@@ -60,7 +92,8 @@ wait_for <- function(seconds) {
 #'     unless the policy's `allow_provider_endpoints` names a provider
 #'     endpoint.}
 #'   \item{`body`}{The request body: a raw vector or a single string, sent as
-#'     its UTF-8 bytes. `NULL` (the default) sends none.}
+#'     its UTF-8 bytes, or as the bytes it has when they are not valid text.
+#'     `NULL` (the default) sends none.}
 #'   \item{`carry`}{Names of fields in `headers` the application asserts
 #'     carry no credential, so a redirect to another origin may keep them.
 #'     Every other field and the body are treated as secret.
@@ -132,7 +165,10 @@ wait_for <- function(seconds) {
 #'   `from$state$location`, byte for byte, which may be a relative
 #'   reference. Any other value on a redirect hop, even the same URL spelled
 #'   another way, is an error of class `ssrfr_error_invalid_from`: a redirect
-#'   goes where the server pointed, and a different URL starts a new chain.
+#'   goes where the server pointed, and a different URL starts a new chain. A
+#'   URL whose bytes are not valid text in the encoding it is marked with
+#'   ([Encoding()]), the session's when it has no mark, is refused as
+#'   `"parse"`.
 #' @param policy The policy to decide under, from [ssrf_policy()].
 #' @param request The request plan for a first hop, a list as described
 #'   above; `list()` for a plain `GET`. Exactly one of `request` and `from`
@@ -164,7 +200,9 @@ wait_for <- function(seconds) {
 #'   }
 #'   A refusal and a failure name the hop, and the host and address where
 #'   they are known, for the operator; project them with
-#'   [ssrf_public_reason()] before an untrusted party sees them.
+#'   [ssrf_public_reason()] before an untrusted party sees them. A time limit
+#'   the caller set with [setTimeLimit()] is neither: it ends the call with
+#'   R's error.
 #'
 #' @seealso [ssrf_fetch()] to fetch through a binding; [ssrf_fetch_chain()]
 #'   to follow a whole redirect chain; [ssrf_policy()] for the rules;
@@ -264,7 +302,7 @@ prepare_entry <- function(url, policy, request, from) {
   }
   if (is.null(from)) {
     plan <- check_request(request, policy)
-    return(prepare_hop(enc2utf8(url), policy, plan, started))
+    return(prepare_hop(as_utf8(url), policy, plan, started))
   }
   check_from(from, policy)
   # §2.6: a redirect goes where the server pointed. `url` is the Location
@@ -283,9 +321,9 @@ prepare_entry <- function(url, policy, request, from) {
   }
   # The hop is prepared from the value `from` recorded, never from `url`:
   # the same bytes marked in another encoding would re-encode into another
-  # URL. enc2utf8() leaves a recorded value as it is, UTF-8, ASCII or
+  # URL. as_utf8() leaves a recorded value as it is, UTF-8, ASCII or
   # "bytes", so an exact copy is prepared as it always was.
-  location <- enc2utf8(from$state$location)
+  location <- as_utf8(from$state$location)
   # §2.3: the inherited plan is never re-supplied; prepare_hop() transforms
   # it for the redirect and checks what the new hop sends.
   prepare_hop(location, policy, from$request, started, from = from)
@@ -445,6 +483,7 @@ new_binding_state <- function(spent) {
       pin_used = NULL,
       accept_encoding = NULL,
       attempts = character(),
+      started = NULL,
       elapsed = spent
     ),
     parent = emptyenv()

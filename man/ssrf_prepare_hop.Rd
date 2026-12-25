@@ -12,7 +12,10 @@ redirect hop, the \code{Location} value \code{from} recorded,
 \code{from$state$location}, byte for byte, which may be a relative
 reference. Any other value on a redirect hop, even the same URL spelled
 another way, is an error of class \code{ssrfr_error_invalid_from}: a redirect
-goes where the server pointed, and a different URL starts a new chain.}
+goes where the server pointed, and a different URL starts a new chain. A
+URL whose bytes are not valid text in the encoding it is marked with
+(\code{\link[=Encoding]{Encoding()}}), the session's when it has no mark, is refused as
+\code{"parse"}.}
 
 \item{policy}{The policy to decide under, from \code{\link[=ssrf_policy]{ssrf_policy()}}.}
 
@@ -48,7 +51,9 @@ when resolution used up the policy's \code{total_timeout}.}
 }
 A refusal and a failure name the hop, and the host and address where
 they are known, for the operator; project them with
-\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted party sees them.
+\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted party sees them. A time limit
+the caller set with \code{\link[=setTimeLimit]{setTimeLimit()}} is neither: it ends the call with
+R's error.
 }
 \description{
 Decides whether a URL may be fetched under a policy and, when it may,
@@ -74,7 +79,10 @@ accepted; the application decides which methods an untrusted party
 may choose.}
 \item{\code{headers}}{Header fields to send, as a named character vector or a
 named list of strings. Names must be HTTP tokens and values carry no
-CR or LF. Fields the transport owns (\code{Host}, \code{Connection},
+CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
+the encoding it is marked with (\code{\link[=Encoding]{Encoding()}}), the session's when it has
+no mark; one marked \code{"bytes"} is sent as it is.
+Fields the transport owns (\code{Host}, \code{Connection},
 \code{Proxy-Connection}, \code{Keep-Alive}, \code{Transfer-Encoding}, \code{TE},
 \code{Trailer}, \code{Upgrade}, \code{Content-Length}, \code{Accept-Encoding}, \code{Expect}
 and \code{User-Agent}, which the policy sets) are refused, and so are the
@@ -82,7 +90,8 @@ metadata-service request markers of \code{ssrf_vocabulary("metadata_headers")}
 unless the policy's \code{allow_provider_endpoints} names a provider
 endpoint.}
 \item{\code{body}}{The request body: a raw vector or a single string, sent as
-its UTF-8 bytes. \code{NULL} (the default) sends none.}
+its UTF-8 bytes, or as the bytes it has when they are not valid text.
+\code{NULL} (the default) sends none.}
 \item{\code{carry}}{Names of fields in \code{headers} the application asserts
 carry no credential, so a redirect to another origin may keep them.
 Every other field and the body are treated as secret.

@@ -334,7 +334,7 @@ test_that("each fetch ends beside others as it does alone", {
   facts <- function(result, binding) {
     force(result)
     state <- as.list(binding$state)
-    list(result, state[names(state) != "elapsed"])
+    list(result, state[!names(state) %in% c("started", "elapsed")])
   }
   fake <- local_fake_transfer(function(opts, i) scripts[[script_host(opts)]])
   alone <- lapply(spent_bindings(hosts, policy, addresses), function(b) {

@@ -56,14 +56,15 @@ new_fetch <- function(binding, obs = NULL, private = NULL) {
   fetch
 }
 
-# What the fetches of one run_fetches() call share: `alone`, and the one body
-# being unpacked. `unpacking` is the fetch it belongs to and `unpacker` its
-# new_unpacker(), both NULL when there is none. One at a time bounds the
+# What the fetches of one run_fetches() call share: `alone`, `called`, and the
+# one body being unpacked. `unpacking` is the fetch it belongs to and `unpacker`
+# its new_unpacker(), both NULL when there is none. One at a time bounds the
 # connections and the memory unpacking takes, whatever the number of fetches,
 # and a second would not end sooner beside it.
-new_run <- function(alone) {
+new_run <- function(alone, called) {
   run <- new.env(parent = emptyenv())
   run$alone <- alone
+  run$called <- called
   run$unpacking <- NULL
   run$unpacker <- NULL
   run
@@ -86,15 +87,22 @@ spend_binding <- function(binding) {
 #
 # A fetch by itself is `alone`: with no other to make way or account for, it
 # runs its transfer in one go, and an R error raised while it waits becomes its
-# outcome. ssrf_fetch_batch() says FALSE even for one hop, because such an
-# error has to end a batch with no outcomes (§2.7). One that is not `alone`
-# also reads less in a round (transport_options()).
+# outcome, unless it is a time limit of the caller's (§2.5). ssrf_fetch_batch()
+# says FALSE even for one hop, because any such error has to end a batch with no
+# outcomes (§2.7). One that is not `alone` also reads less in a round
+# (transport_options()).
+#
+# `called` is the now() at which the caller called the function that fetches,
+# from which a binding's `started` counts.
 run_fetches <- function(
   fetches,
   slots = length(fetches),
-  alone = length(fetches) == 1L
+  alone = length(fetches) == 1L,
+  called = now()
 ) {
-  run <- new_run(alone)
+  # Before abandon_fetches() could ask for them in a call that was cut short.
+  force(fetches)
+  run <- new_run(alone, called)
   on.exit(abandon_fetches(fetches, run), add = TRUE)
   active <- list()
   taken <- 0L
@@ -158,6 +166,7 @@ start_fetch <- function(fetch, run) {
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
+  set_state(fetch$binding, started = fetch$started - run$called)
   fetch$remaining <- function() left - elapsed_since(fetch$started)
   fetch$capabilities <- session_curl_capabilities()
   service_fetch(fetch, run)

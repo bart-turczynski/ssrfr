@@ -467,7 +467,10 @@ send the request a second time, against §2.5), plus any name beginning with `:`
 (HTTP/2 and HTTP/3 pseudo-headers). *Amended 2026-09-26* (`Expect` added;
 `SSRF-rgcijatt`). A caller-supplied
 field whose name is not a valid RFC 9110 token, or whose value contains CR, LF, or
-NUL, is refused rather than sanitized. Violations are operational errors raised at
+NUL, is refused rather than sanitized. So is a value that is not text (§3.1),
+unless the caller marked it as bytes, which are sent as they are; names and values
+are searched byte by byte, whatever their encoding. *Amended 2026-12-25* (the last
+sentence; #45). Violations are operational errors raised at
 `prepare`. These fixed rules cover protocol-defined credentials and routing
 integrity; the carry allowlist handles unknown application fields without
 pretending that `ssrfr` can identify every secret-bearing name.
@@ -546,6 +549,13 @@ and carries no ability to open a connection.
   which resolves and validates afresh; on a redirect hop it passes the same
   `from`, which stays referenceable. `total_timeout` bounds one pass down the
   chain; it does not count attempts the caller discarded.
+- **A time limit of the caller's ends the call.** R raises an error when a limit
+  the caller set with `setTimeLimit()` or `setSessionTimeLimit()` is reached.
+  Like an interrupt, it is no outcome of the hop: it reaches the caller, every
+  open connection is closed, and a binding that was being fetched stays spent.
+  One that passes while libcurl reads what a server sent is acted on when libcurl
+  is done with that. The one exception is a limit that a dependency catches
+  itself. *Added 2026-12-25* (#39).
 - **A binding captures its policy by value** at prepare time. It therefore cannot
   be invalidated by a later policy change, because it holds no reference to one.
 - **Per-hop policy, chain-scoped budgets.** On a redirect hop, the `policy`
@@ -642,11 +652,29 @@ any redirect and passes it in a later batch.
   clock is wall time, so it includes the moments R spends on the hops running
   beside it, and the time a gzip body waits because another is being unpacked
   (§5.3). No limit bounds the call as a whole.
+- **Start.** A fetched binding's `state$started` says when its fetch started:
+  the seconds from the call of the fetching function to the hop's own start,
+  `NULL` until then. It is counted from the call so that a caller can add it to
+  whatever clock it paces its requests by. The request is sent after it, once a
+  connection is open, and before the hop's end, which is `state$started` plus the
+  time the hop is charged. A gap that must hold between two requests is counted
+  from that end. *Added 2026-12-25* (#43).
+- **The clock.** The time `ssrfr` measures, this one, `state$elapsed` and its own
+  check of `total_timeout`, is read from R's clock, which follows the machine's.
+  libcurl has clocks of its own, by which it ends an attempt at `connect_timeout`
+  and, beside `ssrfr`, at `total_timeout`. When the machine's clock is set back,
+  `ssrfr`'s stands still for one reading and goes on from there, so nothing
+  measured before is taken back. A wait is not covered: R sleeps by the machine's
+  clock on Linux and macOS, so a setback during one holds the fetch, and the batch
+  it is in, for as long as the clock went back, past `total_timeout`. One set
+  forward cannot be told from time that passed: a fetch then ends early, as
+  `timeout`. *Added 2026-12-25* (#43).
 - **Independence.** A refusal, failure or limit in one hop does not stop or
   change another. Each connection attempt has its own handle and its own pool
   (INV-5, INV-6), and nothing one hop received is visible to another.
-- **Interrupt.** An interrupt, or an unexpected R error inside `ssrfr`, closes
-  every open connection and returns no outcomes. Every binding stays spent.
+- **Interrupt.** An interrupt, a time limit of the caller's (§2.5) or an
+  unexpected R error inside `ssrfr` closes every open connection and returns no
+  outcomes. Every binding stays spent.
 - **Memory.** Every body is held until the call returns. The help page says so
   and advises modest batches.
 
@@ -670,6 +698,15 @@ parser, violating INV-1's corollary at the front door. The application-layer
 advice belongs in documentation, not in an API surface that weakens the
 invariant. A components form is addable later without breaking this contract; the
 reverse is not true.
+
+**A URL is text.** A string whose bytes are not valid in the encoding it is
+marked with, the session's when it has no mark, refuses as `parse`, and so does
+one marked as bytes. It is not converted first: for a byte it can't convert, R
+writes other characters, by version, session and platform, so what is checked and
+fetched would be an address nobody gave. In a C session only ASCII is text without
+a mark. The previous hop's URL and a `Location` (§3.2) are read by the same rule,
+and a policy entry that breaks it is a construction error (§5.3). *Added
+2026-12-25* (#42, #44).
 
 ### 3.2 Relative references are resolved by `ssrfr`
 
@@ -879,6 +916,13 @@ libcurl parsing the string again: the host libcurl dials is libcurl's parse of
 that string, so agreement is structural only if the pin key and the address layer
 both use that parse.
 
+The agreement is about the string libcurl is handed, not the one the caller
+gave: in `http://good.example\@evil.example/` WHATWG reads `good.example`, and
+libcurl, given that text, would read `evil.example`. `ssrfr` checks and dials
+`good.example`. An inspection reports the fact in `host_depends_on_parser`, when
+the installed `rurl` can tell, and nothing refuses for it. *Added 2026-12-25*
+(#37).
+
 ### 4.3 The obligation that travels with a dependency
 
 A dependency's correctness is **asserted by the corpus, never assumed** (§7):
@@ -1075,9 +1119,10 @@ This section is the only statement of precedence. §5.3 and INV-14 refer to it.
   authorizing the address as well.
 - **`allow_ranges` overrides multicast.** Multicast is a determinate built-in
   classification, and tier 3 overrides determinate built-ins. Carving it out would
-  add a rule with no threat behind it and would push an operator with a genuine
-  multicast target toward the off switch, which is strictly worse. This is a MUST
-  for conforming v1 implementations, not implementation discretion.
+  add a rule with no threat behind it and would leave an operator with a genuine
+  multicast target only a fetch without the guard, which is strictly worse. This is
+  a MUST for conforming v1 implementations, not implementation discretion. *Amended
+  2026-12-25* (was "would push … toward the off switch"; #41).
 - **Neither allow rule overrides gate 1b.** §5.1.
 - **`allow_ranges` does not override a refusal derived from an embedded
   address.** `raddr` grades an embedding by the address it extracts, and §5.2
@@ -1353,10 +1398,10 @@ position.
 matches nothing is a fail-open for a deny list and a false refusal for an allow
 list. Building a policy MUST raise an operational error for an entry that is
 empty, carries leading or trailing whitespace, joins several values in one string
-(`"com, ru"`), is not a valid hostname rule under §5.0's normalization, or is a
-range `raddr` cannot parse. `linklint` shipped all three of the first failures
-with exit status 0 before fixing them **[sourced]** (`linklint` commits `e632d78`,
-`12f56ab`, `2ac85ff`).
+(`"com, ru"`), is not text (§3.1), is not a valid hostname rule under §5.0's
+normalization, or is a range `raddr` cannot parse. `linklint` shipped all three of
+the first failures with exit status 0 before fixing them **[sourced]** (`linklint`
+commits `e632d78`, `12f56ab`, `2ac85ff`).
 
 A limit that is missing, `NA`, negative, non-finite or not a whole number is
 also a construction error, and so is a `user_agent` that is not a valid RFC 9110
@@ -2367,7 +2412,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 23 | The local research-note findings brought in on 2026-09-24: the proposed passages in §2.2, §2.3, §2.5, §4.3, §5, §5.0, §5.3, §6.4, §7, §7.2, §9, S5, §13 (INV-10) and §14–§15 | **closed — ratified** 2026-09-25, with four amendments: INV-10's rule and rationale corrected (ADR 0006); INV-12 and §6.4's Shape bullet widened to operational failures; the failover cause fixed in §6.6; revocation placed outside INV-9. The §5.0 A-label rule waited on `rurl` (`RURL-vicyvlvh`) until `rurl` 3.1.0, and applies since 2026-10-02 (`SSRF-imtdxdym`) — `SSRF-nbcgyled` |
 | 24 | The 2026-09-25 alignment audit of the local research notes against this document | **closed — ratified** 2026-09-25: corrections to §4.1, §6.7, INV-11 and INV-13; additions to S5, §2.3, §2.5, §5 (four gate 2 rows), §5.3, §6.1, §6.6, §7, §7.2 and §9, and the §4.1 disagreement check made a named test (`r-binding.md` §7). Contested items, ruled by a three-model vote (unanimous unless noted): gate 2 reads only destination embeddings, with the ISATAP residual documented (§5; split vote, maintainer's ruling); metadata request headers need vendor documentation naming a gate 2 endpoint, and three are added (§2.3); steps 3–5 read libcurl's parse, with corpus columns for drift (§12, §7); no method field (§9); `path_as_is = 1L` (`r-binding.md` §5); `allow_ports` stays scheme-independent (§5.3) — `SSRF-qttneqxp` |
 | 25 | A loop helper that owns the redirect chain on top of `ssrf_prepare_hop()` and `ssrf_fetch()`, or a record that it comes after v1 | **closed — ratified** 2026-09-25 by a unanimous four-model vote: v1 ships `ssrf_fetch_chain()`, built only on the two primitives (§2.2) — `SSRF-cnljaaek` |
-| 26 | Where INV-14's single off switch lives: an argument of §2.2's primitives, or the consumer-side toggle of ADR 0002 as the only one | **closed — ratified** 2026-09-25 by a unanimous four-model vote: the consumer's toggle is the only one; no `ssrfr` function disables the guard (INV-14, ADR 0007) — `SSRF-cnljaaek` |
+| 26 | Where INV-14's single off switch lives: an argument of §2.2's primitives, or the consumer-side toggle of ADR 0002 as the only one | **closed — ratified** 2026-09-25 by a unanimous four-model vote: the consumer's toggle is the only one; no `ssrfr` function disables the guard (INV-14, ADR 0007) — `SSRF-cnljaaek`. *Amended 2026-12-25* (#41): a consumer has none either and offers named ranges instead (INV-14, seor ADR 0016 decision 6) |
 | 27 | The class names of misuse conditions (§6.6); callers `tryCatch` on them, so they are API like the reason codes (§6.1) | **closed — ratified** 2026-09-25 by a unanimous four-model vote: a parent `ssrfr_error` and six `ssrfr_error_<kind>` subclasses, a versioned closed domain (§6.6) — `SSRF-cnljaaek` |
 | 28 | Whether the response's `print` and `format` methods show the body (§2.2) | **closed — ratified** 2026-09-25 by a unanimous four-model vote: no; status, media type and body size only (§2.2) — `SSRF-cnljaaek` |
 | 29 | A test helper for consumers, or only the documented `allow_ranges = "127.0.0.0/8"` recipe | **closed — ratified** 2026-09-25 by a unanimous four-model vote: the recipe only (§9) — `SSRF-cnljaaek` |
@@ -2647,6 +2692,28 @@ From 2026-09-30 they are also logged here:
   of a million sites, 3,373 TLS failures could not be told apart afterwards. No
   reason code, cause, check or misuse class changes, and nothing decides
   anything from the text.
+- **2026-12-25** (#42, #44). §3.1: a URL is text, and one that is not refuses as
+  `parse`, whatever the R version, the session or the platform. A policy entry
+  follows the same rule, and is a construction error (§5.3). A body that is not
+  text is sent as the bytes it has. No reason code, cause, check or misuse class
+  changes.
+- **2026-12-25** (#45). §2.3: a header value that is not text is refused, unless
+  it is marked as bytes, and the plan's rules read names and values byte by byte.
+  No reason code, cause, check or misuse class changes.
+- **2026-12-25** (#39). §2.5, §2.7 and INV-11: a time limit the caller set ends
+  the call with R's error, as an interrupt does; before, the hop it struck failed
+  and the call went on. No reason code, cause, check or misuse class changes.
+- **2026-12-25** (#43). §2.7: a fetched binding records when its fetch started,
+  in the new state field `state$started`, and the clock `ssrfr` measures by never
+  goes back, though a wait can still outlast a setback.
+  The hop record (§6.8) is unchanged. No reason code, cause, check or misuse
+  class changes.
+- **2026-12-25** (#41). INV-14's corollary and §8 item 26: a consumer SHOULD
+  offer named ranges and SHOULD NOT offer a switch that disables the guard. It
+  asked for one such switch before. No behavior of `ssrfr` changes.
+- **2026-12-25** (#37). §4.2: an inspection reports whether another program can
+  read another host in the URL, a new field `host_depends_on_parser`. No verdict,
+  reason code, cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -3016,7 +3083,8 @@ resolution, connection, or request (`r-binding.md` §7).
 Any error in parsing, resolution, or classification MUST result in refusal. There
 is no path from "we could not determine this" to "proceed". (A failed
 resolution is reported as the operational cause `unresolvable` (§6.6) rather
-than a policy reason; either way no connection is made.)
+than a policy reason; either way no connection is made. A time limit of the
+caller's is no such error: it ends the call, §2.5.)
 
 **Rationale.** A literal that the address decoder cannot interpret MUST NOT fall
 through to a default allow. The inherited implementation had exactly this hole
@@ -3086,15 +3154,18 @@ does, where configuring any allowlist silently flips the whole policy to
 default-deny — makes the effective policy hard to predict from the configuration.
 **[sourced]** A conjunctive model is auditable.
 
-**Corollary.** The consumer SHOULD provide one explicit, unmistakably-named way
-to disable the guard entirely. It is a single top-level argument of the
-consumer's own API, never the default, and documented as disabling the guard
-(ADR 0001 §5), like `ssrf_guard = FALSE` in `robotstxtr` and `sitemapr`. `ssrfr`
-itself has none: no `ssrfr` function takes an argument that disables the guard,
-because a binding produced without validation would be a detached guard (§9). A
-deliberately authorized internal target is reached with `allow_ranges` or
-`allow_hosts` (§5.0). *Amended 2026-09-25* (was "An implementation SHOULD
-provide"; §8 item 26, `SSRF-cnljaaek`, ADR 0007).
+**Corollary.** A consumer SHOULD let its users name the address ranges they want
+reopened, and hand them to `allow_ranges` (§5.0). It SHOULD NOT offer a switch
+that disables the guard: one that is on for a single internal target is on for
+every URL. `ssrfr` itself has no such switch: no `ssrfr` function takes an
+argument that disables the guard, because a binding produced without validation
+would be a detached guard (§9). *Amended 2026-12-25* (#41; was "The consumer
+SHOULD provide one explicit, unmistakably-named way to disable the guard
+entirely", with the toggle `robotstxtr` and `sitemapr` had then as its example,
+as amended 2026-09-25, §8 item 26, `SSRF-cnljaaek`, ADR 0007). The maintainer
+decided it for all consumers in
+[seor ADR 0016](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0016-one-fetch-safety-model.md),
+decision 6.
 
 ---
 

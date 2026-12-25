@@ -12,10 +12,10 @@
 #
 # A pending row is never skipped (§7.2). Its marker is asserted, and so is its
 # outcome. For a verdict vector the installed dependencies are asked first:
-# with the upstream fix the row must have its final code, without it the refusal
-# it has today, so the test holds with either release (#4). A parse vector has
-# no such question yet: its expectation must still not hold, so that the day the
-# fix lands the test fails and the row becomes active. That check skips on
+# with the upstream fix the row must have its final code, without it the outcome
+# it has today, so the test holds with either release (#4, #34). A parse vector
+# has no such question yet: its expectation must still not hold, so that the day
+# the fix lands the test fails and the row becomes active. That check skips on
 # CRAN, where an upstream release would fail it rather than any change here.
 
 # A field may carry only the escapes defined in fixtures/README.md.
@@ -222,19 +222,34 @@ test_that("pending L0 verdict vectors follow what the installed rurl reads", {
   # percent-encoded full stop, which rurl reads only since a version later than
   # the oldest ssrfr accepts (#4). Where it does, the rows have their final
   # code; where it does not, the host is unreadable and the refusal is `parse`.
-  # test-binding.R asserts the same of ssrf_prepare_hop(). A row marked pending
-  # later is named here, with what decides it.
-  expect_identical(rows$id, c("V0541", "V0542", "V0551", "V0552"))
+  #
+  # V0566 to V0570 hide a numeric spelling of a public address behind a root
+  # dot, fullwidth digits or a percent-encoded one, and rurl reports the shape
+  # only since such a version (#34). Before, the address alone decides, and a
+  # public one is admitted. V0571 has a root dot and no such spelling.
+  #
+  # A row marked pending later is named here, and pending_code() has what
+  # decides it.
+  expect_identical(
+    rows$id,
+    c("V0541", "V0542", "V0551", "V0552", sprintf("V%04d", 566:570))
+  )
   # A later oldest version reads them: mark the rows active when this fails.
   imports <- read.dcf(system.file("DESCRIPTION", package = "ssrfr"), "Imports")
   expect_match(imports[1, 1], "rurl \\(>=\\s+3\\.1\\.0\\)")
+  mock_answers(character())
   for (i in seq_len(nrow(rows))) {
-    fixed <- reads_encoded_stop(rows$input[i])
-    expect_identical(
-      inspect_row(rows[i, ]),
-      if (fixed) rows$code[i] else "parse",
-      label = paste(rows$id[i], if (fixed) "read by rurl" else "unreadable")
+    code <- pending_code(rows[i, ])
+    label <- paste(rows$id[i], rows$input[i])
+    expect_identical(inspect_row(rows[i, ]), code, label = label)
+    # The guard itself answers the same.
+    hop <- ssrf_prepare_hop(
+      unescape_field(rows$input[i]),
+      ssrf_policy(),
+      request = list()
     )
+    expect_identical(if (code == "-") "-" else hop$code, code, label = label)
+    expect_identical(inherits(hop, "ssrfr_binding"), code == "-", label = label)
   }
 })
 

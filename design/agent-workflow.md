@@ -132,7 +132,9 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
   code; the former CI had none either.
 - **No hostile locales in `x-floor`**, so `test-locale.R` skips its legs
   there; `t2-locale` and the local gate run them, and the locale assertion
-  fails when they could not.
+  fails when they could not. `test-text.R` skips its test of a Latin-1 session
+  there too, which can fail only on R below 4.3: passed by hand on R 4.1.3 on
+  2026-12-25, and failed without the fix.
 - **The hostile locales run on one R version.** The former `.r`
   `before_script` built them for every R job, so the release, oldrel and
   devel `full-check` legs all ran `test-locale.R`'s legs. Now only

@@ -37,13 +37,19 @@ connected_cause <- function(error) {
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
-#' `ssrfr_error_spent_binding`, even when the first was interrupted. The
-#' spent binding stays readable: its `state` records the response status,
+#' `ssrfr_error_spent_binding`, even when the first was interrupted. A time
+#' limit the caller set with [setTimeLimit()] ends the call with R's error, as
+#' an interrupt does, and closes the connection.
+#'
+#' The spent binding stays readable: its `state` records the response status,
 #' the `Location` field, the address the connection was pinned to, the
 #' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
-#' (`accept_encoding`), each address tried and the seconds its chain has used
-#' (`elapsed`): in lookups and fetches, `budget$elapsed` of them before this
-#' fetch. A recorded status alone does not mean the fetch succeeded: a
+#' (`accept_encoding`), each address tried, when the fetch `started` and the
+#' seconds its chain has used (`elapsed`): in lookups and fetches,
+#' `budget$elapsed` of them before this fetch. `started` counts the seconds
+#' from the call that fetched the binding, so it is near 0 unless the hop was
+#' prepared inside that call or waited in [ssrf_fetch_batch()], and `NULL`
+#' before. A recorded status alone does not mean the fetch succeeded: a
 #' `"redirect-limit"` refusal and a body that `ssrfr` gave up on record one
 #' too.
 #'
@@ -182,6 +188,8 @@ ssrf_fetch <- function(binding) {
 }
 
 fetch_entry <- function(binding, obs, private = NULL) {
+  # Before `binding` is evaluated: preparing it is part of the call.
+  called <- now()
   if (!inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
@@ -197,7 +205,7 @@ fetch_entry <- function(binding, obs, private = NULL) {
     )
   }
   spend_binding(binding)
-  run_fetches(list(new_fetch(binding, obs, private)))[[1L]]
+  run_fetches(list(new_fetch(binding, obs, private)), called = called)[[1L]]
 }
 
 # --- the account of one attempt -----------------------------------------------

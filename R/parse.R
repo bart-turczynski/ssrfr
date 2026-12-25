@@ -80,7 +80,8 @@ rurl_diagnostics <- c(
 
 default_ports <- c(http = 80L, https = 443L)
 
-# Steps 1-5 for one hop. `url` is the string the hop received; `base`, the
+# Steps 1-5 for one hop. `url` is the string the hop received, from as_utf8(),
+# so that one marked "bytes" is not text and refuses; `base`, the
 # previous hop's URL, or NULL on the first hop; `base_scheme`, the scheme
 # libcurl read from `base` when the caller already has it, as a redirect
 # hop's `from` does, so `base` is not parsed again. Returns a list whose
@@ -134,7 +135,7 @@ parse_hop_start <- function(url, policy, base, base_scheme) {
   refuse <- function(...) {
     list(finding = new_finding("parse", 1L, ...))
   }
-  octets <- tryCatch(nchar(url, type = "bytes"), error = function(e) NA)
+  octets <- catch_error(nchar(url, type = "bytes"), function(cnd) NA)
   if (is.na(octets) || octets > policy$max_url_length) {
     return(refuse(check = "length", limit = "max_url_length"))
   }
@@ -146,7 +147,7 @@ parse_hop_start <- function(url, policy, base, base_scheme) {
       }
       base_scheme <- prior$scheme
     }
-    url <- read_resolution(url, base)
+    url <- if (!is_bytes(url)) read_resolution(url, base)
     if (is.null(url)) {
       return(refuse(check = "resolution"))
     }
@@ -279,7 +280,8 @@ parse_boundary_refuse <- function(code, check, readings) {
 # does not admit, the diagnostics cannot be read, or a label is a false
 # A-label or empty.
 parse_boundary_verdicts <- function(url) {
-  verdicts <- read_verdicts(url)
+  # A string that is not text is no URL, whatever rurl would make of it.
+  verdicts <- if (!is_bytes(url)) read_verdicts(url)
   readings <- list(verdicts = verdicts)
   if (is.null(verdicts) || verdicts$layer1 != "pass") {
     return(parse_boundary_refuse("parse", "syntax", readings))
@@ -362,9 +364,9 @@ parse_boundary_host_kind <- function(host, is_ip) {
 # still gives FALSE, a refusal (INV-11).
 printable_ascii <- function(x) {
   is_string(x) &&
-    isTRUE(tryCatch(
+    isTRUE(catch_error(
       !grepl("[^\\x21-\\x7e]", x, perl = TRUE, useBytes = TRUE),
-      error = function(e) FALSE
+      function(cnd) FALSE
     ))
 }
 
@@ -438,12 +440,17 @@ host_policy <- function(hop, policy) {
 # slashes are found as WHATWG reads them: past leading controls and spaces, `\`
 # as `/`, tabs and newlines between them ignored.
 # The scheme goes in after those controls and spaces, as bytes, so the rest of
-# the string reaches rurl as it was received, in any encoding.
+# the string reaches rurl as it was received, in any encoding. A hop refused
+# before its scheme was read, which only an inspection asks about, has none to
+# put there, and so no answer.
 read_received_diagnostics <- function(hop) {
   received <- hop$received
   slashes <- "^[\\x01-\\x20]*(?=[/\\\\][\\t\\n\\r]*[/\\\\])"
   found <- regexpr(slashes, received, perl = TRUE, useBytes = TRUE)
   if (found == 1L) {
+    if (is.null(hop$scheme)) {
+      return(NULL)
+    }
     bytes <- charToRaw(received)
     before <- seq_along(bytes) <= attr(found, "match.length")
     encoding <- Encoding(received)

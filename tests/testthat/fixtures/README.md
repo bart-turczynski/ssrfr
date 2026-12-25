@@ -42,7 +42,7 @@ Percent-escapes such as `%0d` are URL text, not escapes of this format. So
 with every version of the dependencies the package accepts (the row names the
 upstream issue); or `superseded:<reason>`. For a pending verdict vector the test
 asks the installed dependencies and expects the row's code where they carry the
-fix, and today's refusal where they don't. The row becomes `active` once the
+fix, and today's outcome where they don't. The row becomes `active` once the
 oldest accepted version has the fix; the test fails when `DESCRIPTION` moves
 that version.
 

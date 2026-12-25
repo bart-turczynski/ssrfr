@@ -223,22 +223,9 @@ diagnostic_tokens <- function(obs, x) {
   if (keep < length(x)) {
     obs$complete <- FALSE
   }
-  allowed <- c(
-    numeric_literal_shapes,
-    ace_label_failure,
-    empty_label_diagnostic,
-    "explicit-default-port",
-    "invalid-credentials",
-    "ipv6-non-canonical",
-    "ipv6-embedded-ipv4",
-    "invalid-url-unit",
-    "reverse-solidus",
-    "special-scheme-missing-following-solidus",
-    "invalid-reverse-solidus"
-  )
   vapply(
     seq_len(keep),
-    function(i) obs_token(obs, .subset2(x, i), allowed),
+    function(i) obs_token(obs, .subset2(x, i), rurl_diagnostics),
     character(1)
   )
 }

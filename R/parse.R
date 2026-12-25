@@ -39,6 +39,45 @@ ace_label_failure <- "domain-invalid-ace-label"
 # (§5.0), and so does a hostname rule (§5.3).
 empty_label_diagnostic <- "domain-empty-label"
 
+# Every token rurl's help page of get_url_diagnostics() documents, in 3.1.0 and
+# in the version after it: the last four are the later one's. A token missing
+# here makes the private observations of an ordinary URL incomplete (§6.9), so
+# a test compares the list with the installed rurl's.
+rurl_diagnostics <- c(
+  numeric_literal_shapes,
+  "ipv4-out-of-range",
+  ace_label_failure,
+  empty_label_diagnostic,
+  "domain-hyphen-violation",
+  "domain-label-too-long",
+  "domain-name-too-long",
+  "domain-std3-violation",
+  "host-charset-shimmed",
+  "explicit-default-port",
+  "non-default-port",
+  "encoded-dot-segment",
+  "encoded-reserved-path-byte",
+  "invalid-reverse-solidus",
+  "control-char-stripped",
+  "leading-trailing-stripped",
+  "invalid-URL-unit",
+  "invalid-credentials",
+  "unicode-outside-rfc3986-uri",
+  "transform-skipped-ineligible-scheme",
+  "ws-fragment-forbidden",
+  "ws-userinfo-forbidden",
+  "mailto-fragment-discouraged",
+  "tel-missing-phone-context",
+  "data-missing-comma",
+  "file-non-absolute-path",
+  "file-userinfo-extension",
+  "file-component-outside-rfc8089",
+  "ipv6-non-canonical",
+  "ipv6-embedded-ipv4",
+  "port-out-of-integer-range",
+  "host-depends-on-parser"
+)
+
 default_ports <- c(http = 80L, https = 443L)
 
 # Steps 1-5 for one hop. `url` is the string the hop received; `base`, the

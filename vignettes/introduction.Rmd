@@ -283,6 +283,23 @@ batches. `max_active` does not pace requests to a host, and each hop fetched
 at once needs a few open files: `?ssrf_fetch_batch` says how running out of
 them looks.
 
+## Checking many URLs in one session
+
+`rurl` remembers the URLs it parsed, which saves part of the work when it is asked
+about one of them again, as within a hop. It keeps up to 100,000 of them until the
+session ends. A crawl that rarely meets a URL twice has no use for the old ones,
+and they add up: with `rurl` 3.1.0, 10,000 different URLs took 26 MB.
+
+A lower limit ends most of that growth: with this one it was 7 MB, and checking
+a URL took no longer. Set it once, before the first URL:
+
+```{r, eval = FALSE}
+rurl::rurl_cache_config(max_full_parse = 1000)
+```
+
+The setting holds for every use of `rurl` in the session, so `ssrfr` leaves it,
+and what `rurl` remembers, to the application. No outcome depends on it.
+
 ## What the guard cannot protect
 
 `ssrfr` guards only requests made through a binding. These stay unguarded,

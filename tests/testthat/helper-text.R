@@ -56,3 +56,15 @@ each_odd_string <- function(check) {
     check(row$x, paste0(row$name, ", C session"), row$c_session)
   }
 }
+
+# Calls `code()` in a session of `locale` and says whether this machine has it.
+# Windows warns about every code page but UTF-8.
+in_locale <- function(locale, code) {
+  old <- Sys.getlocale("LC_CTYPE")
+  on.exit(suppressWarnings(Sys.setlocale("LC_CTYPE", old)))
+  has <- nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", locale)))
+  if (has) {
+    code()
+  }
+  has
+}

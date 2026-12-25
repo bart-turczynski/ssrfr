@@ -5,12 +5,12 @@ default_if_null <- function(x, default) if (is.null(x)) default else x
 
 # Whether each string of `x` is text: its bytes are valid in the encoding it is
 # marked with, the session's when it has no mark. A string marked "bytes" has no
-# encoding, so it is not. The bytes are read before anything converts them:
-# enc2utf8() writes a byte it can't convert as the text "<ff>", in R 4.1 and in
-# a session that is not UTF-8, and no check of its result sees that (ssrfr#42).
+# encoding, so it is not. The bytes are read before anything converts them. For
+# one it can't convert, enc2utf8() writes other text, such as "<ff>"; which one
+# depends on the R version, the session and the platform, and no check of its
+# result sees that (ssrfr#42, ssrfr#44).
 #
-# R reads Latin-1 as Windows-1252, where five bytes have no character. In a
-# UTF-8 session iconv() may let through what validUTF8() does not.
+# R reads Latin-1 as Windows-1252, where five bytes have no character.
 is_text <- function(x) {
   encoding <- Encoding(x)
   unmarked <- encoding == "unknown"
@@ -26,14 +26,54 @@ is_text <- function(x) {
     perl = TRUE,
     useBytes = TRUE
   )
-  text[other] <- !is.na(iconv(x[other], from = "", to = "UTF-8"))
+  text[other] <- is_session_text(x[other])
   text
+}
+
+# is_text() for unmarked strings in a session that is neither UTF-8 nor Latin-1.
+# A string of ASCII alone is text in all of them; R converts none. In a C session
+# nothing else is, and no conversion is asked. In another, enc2utf8() must keep
+# what it converts (converts_whole()).
+is_session_text <- function(x) {
+  text <- is_ascii(x)
+  if (Sys.getlocale("LC_CTYPE") %in% c("C", "POSIX")) {
+    return(text)
+  }
+  text[!text] <- vapply(x[!text], converts_whole, NA, USE.NAMES = FALSE)
+  text
+}
+
+is_ascii <- function(x) {
+  !grepl("[^\\x01-\\x7f]", x, perl = TRUE, useBytes = TRUE)
+}
+
+# Whether enc2utf8() keeps every character of `string`: the way back gives the
+# same bytes, and what was ASCII is ASCII still. A Shift-JIS session can read
+# "\\" as a yen sign and "~" as an overline, and writes both back as they were.
+# A letter that the session's encoding holds under two codes can come back under
+# the other, and such a string counts as no text.
+converts_whole <- function(string) {
+  tryCatch(
+    {
+      utf8 <- enc2utf8(string)
+      codes <- utf8ToInt(utf8)
+      letters <- intToUtf8(codes[codes > 0x7f], multiple = TRUE)
+      identical(charToRaw(enc2native(utf8)), charToRaw(string)) &&
+        !any(is_ascii(enc2native(letters)))
+    },
+    error = function(cnd) FALSE
+  )
 }
 
 # `x` in UTF-8. A string that is not text keeps its bytes and is marked "bytes",
 # as a Location that is not UTF-8 is (R/header.R), and its reader refuses it.
 as_utf8 <- function(x) {
   text <- is_text(x)
+  # R 4.1 on Linux reads the bytes 80 to 9f of an unmarked string as control
+  # characters in a Latin-1 session, and those of a marked one as R 4.6 does.
+  if (l10n_info()[["Latin-1"]]) {
+    Encoding(x[text & Encoding(x) == "unknown"]) <- "latin1"
+  }
   x[text] <- enc2utf8(x[text])
   Encoding(x[!text]) <- "bytes"
   x

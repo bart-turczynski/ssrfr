@@ -180,7 +180,8 @@ check_entries <- function(x, field) {
     if (is_bytes(entry)) {
       policy_error(paste0(
         entry_label(field, i),
-        " is not valid text in the encoding it is marked with."
+        " is not valid text in the encoding it is marked with, ",
+        "or the session's when it has no mark."
       ))
     }
     if (grepl("^[\\h\\v]|[\\h\\v]$", entry, perl = TRUE)) {

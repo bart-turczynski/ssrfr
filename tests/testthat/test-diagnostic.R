@@ -183,7 +183,14 @@ test_that("known readings and indeterminate agreement survive", {
 })
 
 test_that("failed literal reads cannot confirm the address", {
-  local_mocked_bindings(dep_raddr_pton = function(...) stop("sentinel"))
+  # raddr answers the host agreement check's two calls and fails after them.
+  pton <- dep_raddr_pton
+  calls <- new.env(parent = emptyenv())
+  calls$n <- 0L
+  local_mocked_bindings(dep_raddr_pton = function(text) {
+    calls$n <- calls$n + 1L
+    if (calls$n <= 2L) pton(text) else stop("sentinel")
+  })
   pair <- ssrf_prepare_hop_diagnostic("http://8.8.8.8/", ssrf_policy(), list())
   expect_false(pair$observations$complete)
   expect_true(is.na(pair$observations$literal$readable))

@@ -1416,6 +1416,19 @@ test_that("the method and body transformation follows the status table", {
   }
 })
 
+# INV-8 (#35): a raddr call that fails leaves open what the host is, so the
+# origin matches nothing, itself included, and credentials are stripped.
+test_that("a host raddr failed to read is no origin's", {
+  for (host in c("example.com", "10.0.0.1")) {
+    origin <- list(scheme = "http", host = host, port = 80L)
+    expect_true(same_origin(origin, origin), label = host)
+    local({
+      local_mocked_bindings(dep_raddr_pton = function(text) stop("raddr"))
+      expect_false(same_origin(origin, origin), label = host)
+    })
+  }
+})
+
 # §2.3: two origins are the same when scheme, host (A-label, lowercase, no
 # trailing root dot) and effective port are equal.
 test_that("origin equality is scheme, normalized host and effective port", {

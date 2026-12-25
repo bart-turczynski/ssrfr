@@ -72,14 +72,17 @@ ssrf_fetch_private <- function(
   )
 }
 
+# Whether `x` is a byte budget: a plain whole number from 0 to `limit`.
 private_budget <- function(x, limit) {
+  private_number(x) && x >= 0 && x <= limit && x == floor(x)
+}
+
+# Whether `x` is one finite number with no class or other attribute.
+private_number <- function(x) {
   is.null(attributes(x)) &&
     typeof(x) %in% c("integer", "double") &&
     length(x) == 1L &&
-    is.finite(x) &&
-    x >= 0 &&
-    x <= limit &&
-    x == floor(x)
+    is.finite(x)
 }
 
 #' @rdname ssrf_fetch_private
@@ -88,15 +91,7 @@ ssrf_extract_sensitive <- function(result, component) {
   if (
     !inherits(result, "ssrfr_private") ||
       !is.null(attributes(component)) ||
-      !is.character(component) ||
-      length(component) != 1L ||
-      !component %in%
-        c(
-          "headers",
-          "failure_prefix",
-          "reported_method",
-          "reported_http_version"
-        )
+      !private_component_name(component)
   ) {
     abort_ssrfr(
       "invalid_argument",
@@ -109,6 +104,19 @@ ssrf_extract_sensitive <- function(result, component) {
     return(invisible(private_component("withheld")))
   }
   invisible(capture[[component]])
+}
+
+# Whether `x`, with no attributes, names a component a caller can extract.
+private_component_name <- function(x) {
+  is.character(x) &&
+    length(x) == 1L &&
+    x %in%
+      c(
+        "headers",
+        "failure_prefix",
+        "reported_method",
+        "reported_http_version"
+      )
 }
 
 private_component <- function(state, ...) {
@@ -160,12 +168,17 @@ private_headers <- function(private, policy, transfer) {
   if (!is.null(private) && private$header_bytes > 0) {
     private$headers <- private_read({
       buffer <- transfer[["headers"]]
-      if (is.raw(buffer) && !is.object(buffer)) {
+      if (private_plain_raw(buffer)) {
         cap <- min(private$header_bytes, policy$max_header_bytes)
         private_copy(list(buffer), length(buffer), cap, "unknown")
       }
     })
   }
+}
+
+# Whether `x` is raw bytes with no class, whose methods a copy would run.
+private_plain_raw <- function(x) {
+  is.raw(x) && !is.object(x)
 }
 
 # Copy before parsing, then reuse the guard's final reading, `header`, and
@@ -224,20 +237,39 @@ private_result <- function(private, i, policy, account, result) {
   }
 }
 
-# Allocate the result once. Bound temporary subsetting even for a single
-# large delivery and stop walking chunks as soon as the copy is full.
+# The first `cap` bytes of `chunks`, `size` bytes in all, as an available
+# component, or NULL when they can't be copied whole.
 private_copy <- function(chunks, size, cap, extent) {
   if (is.null(extent) || is.null(size)) {
     return(NULL)
   }
   keep <- min(size, cap)
+  bytes <- private_copy_bytes(chunks, keep)
+  if (is.null(bytes)) {
+    return(NULL)
+  }
+  private_component(
+    "available",
+    bytes = bytes,
+    source_bytes = as.numeric(size),
+    kept_bytes = as.numeric(keep),
+    capped = size > keep,
+    extent = extent
+  )
+}
+
+# The first `keep` bytes of `chunks`, or NULL when there are fewer or a chunk
+# is not plain raw bytes. Allocate the result once. Bound temporary subsetting
+# even for a single large delivery and stop walking chunks as soon as the copy
+# is full.
+private_copy_bytes <- function(chunks, keep) {
   bytes <- raw(keep)
   filled <- 0L
   for (chunk in chunks) {
     if (filled == keep) {
       break
     }
-    if (!is.raw(chunk) || is.object(chunk)) {
+    if (!private_plain_raw(chunk)) {
       return(NULL)
     }
     take <- min(length(chunk), keep - filled)
@@ -254,17 +286,7 @@ private_copy <- function(chunks, size, cap, extent) {
       offset <- offset + n
     }
   }
-  if (filled != keep) {
-    return(NULL)
-  }
-  private_component(
-    "available",
-    bytes = bytes,
-    source_bytes = as.numeric(size),
-    kept_bytes = as.numeric(keep),
-    capped = size > keep,
-    extent = extent
-  )
+  if (filled == keep) bytes
 }
 
 #' @export

@@ -123,11 +123,7 @@ parse_hop_policy <- function(hop, policy, base_scheme) {
   if (!hop$scheme %in% policy$allow_schemes) {
     return(new_finding("scheme", 3L, host = hop$host))
   }
-  if (
-    identical(base_scheme, "https") &&
-      identical(hop$scheme, "http") &&
-      !isTRUE(policy$allow_downgrade)
-  ) {
+  if (parse_hop_downgrade(hop, policy, base_scheme)) {
     return(new_finding("downgrade", 3L, host = hop$host))
   }
 
@@ -141,6 +137,13 @@ parse_hop_policy <- function(hop, policy, base_scheme) {
     return(new_finding("port", 5L, host = hop$host))
   }
   NULL
+}
+
+# Whether the hop goes from https to http without the policy's leave.
+parse_hop_downgrade <- function(hop, policy, base_scheme) {
+  identical(base_scheme, "https") &&
+    identical(hop$scheme, "http") &&
+    !isTRUE(policy$allow_downgrade)
 }
 
 # Parses one absolute URL at the boundary (§4.1, §4.2, §5.0), with no policy.
@@ -336,8 +339,8 @@ unbracket <- function(host) {
 # the A-label (§4.1, §5.0). The ASCII test on libcurl's host is the second
 # half of §4.1's printable-ASCII rule, the first being parse_boundary()'s on
 # the wire string: libcurl percent-decodes the host, so an ASCII string can
-# still parse to a host that is not. NA when raddr parsed both and then failed
-# to format one (§6.5: `malformed-address`).
+# still parse to a host that is not. NA when a raddr call failed on either
+# (§6.5: `malformed-address`).
 hosts_agree <- function(ours, theirs) {
   if (hosts_agree_absent(ours) || hosts_agree_absent(theirs)) {
     return(hosts_agree_absent(ours) && hosts_agree_absent(theirs))
@@ -353,16 +356,17 @@ hosts_agree_absent <- function(h) {
   is.null(h) || is.na(h) || !nzchar(h)
 }
 
-# hosts_agree() for two present, printable ASCII hosts: equal raddr values
-# when both are addresses, NA when raddr failed to format one, equal
-# lowercase strings when both are names, FALSE otherwise.
+# hosts_agree() for two present, printable ASCII hosts: NA when a raddr call
+# failed on either, which leaves open what that host is (INV-11), equal raddr
+# values when both are addresses, equal lowercase strings when both are names,
+# FALSE otherwise.
 hosts_agree_values <- function(ours, theirs) {
   a <- canonical_address(unbracket(ours))
   b <- canonical_address(unbracket(theirs))
+  if (anyNA(c(a, b))) {
+    return(NA)
+  }
   if (!is.null(a) && !is.null(b)) {
-    if (is.na(a) || is.na(b)) {
-      return(NA)
-    }
     return(identical(a, b))
   }
   is.null(a) && is.null(b) && identical(ascii_lower(ours), ascii_lower(theirs))

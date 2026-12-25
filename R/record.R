@@ -231,6 +231,11 @@ is_prepare_outcome <- function(x) {
   !is.object(step) && is.numeric(step) && length(step) == 1L && step %in% 1:8
 }
 
+# Whether `step`, from outcome_step(), is one ssrf_fetch() takes (§12): 9 to 13.
+is_fetch_step <- function(step) {
+  !is.na(step) && step >= 9L && step <= 13L
+}
+
 # Checks that `outcome`, of `kind`, is what the spent `binding` records
 # (§6.8): a response with its status, or a fetch-side refusal or failure of
 # its hop with its code or cause. No message quotes a value.
@@ -248,9 +253,7 @@ check_hop_record_binding <- function(binding, outcome, kind, step, bad) {
       identical(as.integer(outcome$status), state$status)
   } else {
     token <- if (kind == "refusal") outcome$code else outcome$cause
-    !is.na(step) &&
-      step >= 9L &&
-      step <= 13L &&
+    is_fetch_step(step) &&
       identical(as.integer(outcome$hop), as.integer(binding$hop)) &&
       identical(token, recorded)
   }

@@ -124,8 +124,8 @@ redirect_limit_refusal <- function(binding) {
 }
 
 # The host of an origin as §2.3 compares it: an address literal as its
-# canonical text (INV-3), a name in §5.0's matching form. NA when raddr
-# cannot format an address it read, which then matches nothing.
+# canonical text (INV-3), a name in §5.0's matching form. NA when a raddr
+# call fails, which then matches nothing.
 origin_host_key <- function(host) {
   if (!is_string(host)) {
     return(NA_character_)

@@ -338,7 +338,9 @@ test_that("an empty answer or a resolver error is unresolvable", {
 # r-binding.md §7, INV-11, §6.5, §8 item 32: a raddr call that fails on a
 # resolved answer refuses the set as `malformed-address`, never an R error.
 # dep_raddr_format is not on this path: it serves the parse agreement check,
-# covered in test-dependencies.R.
+# covered in test-dependencies.R. dep_raddr_pton serves both, so it fails here
+# only from the second reading of the answer on, the one gates 1-3 make; the
+# first is the test after next.
 test_that("a failing raddr wrapper refuses an answer as malformed-address", {
   wrappers <- c(
     "dep_raddr_pton",
@@ -353,9 +355,18 @@ test_that("a failing raddr wrapper refuses an answer as malformed-address", {
     null = function(...) NULL,
     wrong_shape = function(...) list(unexpected = 42)
   )
+  pton <- dep_raddr_pton
+  calls <- new.env(parent = emptyenv())
+  second_reading <- function(answer, failure) {
+    calls$n <- 0L
+    function(text) {
+      calls$n <- calls$n + identical(text, answer)
+      if (calls$n >= 2L) failure() else pton(text)
+    }
+  }
   # Each answer admits when raddr answers.
   answers <- c(
-    "93.184.216.34",
+    "1.1.1.1",
     "2606:4700:4700::1111",
     "64:ff9b::5db8:d822"
   )
@@ -367,17 +378,22 @@ test_that("a failing raddr wrapper refuses an answer as malformed-address", {
     for (mode in names(failures)) {
       for (answer in answers) {
         label <- paste(wrapper, mode, answer)
+        failure <- failures[[mode]]
+        if (wrapper == "dep_raddr_pton") {
+          failure <- second_reading(answer, failure)
+        }
         res <- NULL
         expect_no_error(
           res <- inspect_l1_failing(
             wrapper,
-            failures[[mode]],
+            failure,
             paste0("93.184.216.34,", answer),
             "http://a.example/"
           )
         )
         expect_identical(res$code, "malformed-address", label = label)
         expect_identical(res$cause, NA_character_, label = label)
+        expect_identical(res$step, 8L, label = label)
       }
     }
   }

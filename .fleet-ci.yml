@@ -45,12 +45,11 @@ locales:
   - az_AZ.UTF-8
   - lt_LT.UTF-8
 
-# The leg the assertion follows, here and in t2-locale: a second, lighter
-# check under the same locale as the gate's own check, C.UTF-8 (no
-# --as-cran, --ignore-vignettes, no NOTE policy), existing only so the
-# locale assertion has a leg to follow. Under C, 2 tests fail; under
-# Latin-5, 330 fail, because of the test files' UTF-8 literals outside each
-# charset.
+# The leg the assertion follows, here and in t2-locale. The gate's own check
+# runs under this locale, C.UTF-8, so here the leg is that check and none
+# runs again; t2-locale runs one of its own, lighter (no --as-cran,
+# --ignore-vignettes, no NOTE policy). Under C, 2 tests fail; under Latin-5,
+# 330 fail, because of the test files' UTF-8 literals outside each charset.
 locale_legs:
   - C.UTF-8
 

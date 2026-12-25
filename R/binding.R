@@ -463,7 +463,9 @@ state_field <- function(store, field) {
 # valid write never errors: it may run inside a libcurl callback.
 set_state <- function(binding, ...) {
   values <- list(...)
-  store <- parent.env(binding$state)
+  # Read without dispatch: a `$` method could fetch another binding while a
+  # batch is being spent (§2.5).
+  store <- parent.env(.subset2(binding, "state"))
   fields <- default_if_null(names(values), rep("", length(values)))
   if (!all(fields %in% names(store))) {
     internal_error("set_state() names a field a binding's state lacks.")

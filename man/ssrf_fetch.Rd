@@ -84,10 +84,13 @@ exceed it; \code{max_header_bytes} and \code{max_header_fields} bound the header
 including any interim \verb{1xx} responses and the trailer fields of a chunked
 body, as it arrives;
 \code{connect_timeout} bounds each connection attempt and \code{total_timeout} the
-time spent in \code{ssrfr} for the chain, decoding included. Under the policy's
-\code{truncate_body = TRUE}, a \verb{2xx} body over \code{max_response_size} is the one
-exception to a whole body: the transfer still stops at the limit, and
-the response keeps the body's first \code{max_response_size} decoded bytes.
+time spent in \code{ssrfr} for the chain, decoding included. Decoding is not
+interrupted, though: a body compressed several times over can take longer
+than the time left, and the fetch fails only once libcurl is done with what
+it has read. Under the policy's \code{truncate_body = TRUE}, a \verb{2xx} body over
+\code{max_response_size} is the one exception to a whole body: the transfer still
+stops at the limit, and the response keeps the body's first
+\code{max_response_size} decoded bytes.
 
 A redirect is returned, not followed: its status and \code{Location} are in the
 response, and the next hop is prepared with

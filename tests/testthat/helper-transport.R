@@ -269,10 +269,11 @@ local_test_server <- function(
   app = test_app(),
   tls = FALSE,
   keep_alive = FALSE,
+  threads = 2,
   env = parent.frame()
 ) {
   opts <- webfakes::server_opts(
-    num_threads = 2,
+    num_threads = threads,
     enable_keep_alive = keep_alive,
     error_log_file = FALSE,
     ssl_certificate = if (tls) test_path("certs", "alpha.pem")

@@ -268,6 +268,31 @@ test_that("checking the list runs no method of what it holds", {
   expect_identical(ran$calls, 1L)
 })
 
+# The same of a binding, whose class can be changed though it is locked. The
+# engine does read it with `$`, but by then every binding is spent.
+test_that("no method of a binding runs before the whole list is spent", {
+  hops <- batch_hops(c("a", "b"))
+  fake <- local_fake_transfer(ok_script())
+  ran <- new.env(parent = emptyenv())
+  ran$early <- 0L
+  assign(
+    "$.ssrfr_test_odd",
+    function(x, name) {
+      if (hops$b$state$fetchable) {
+        ran$early <- ran$early + 1L
+      }
+      .subset2(x, name)
+    },
+    envir = globalenv()
+  )
+  withr::defer(rm(list = "$.ssrfr_test_odd", envir = globalenv()))
+  class(hops$a) <- c("ssrfr_test_odd", class(hops$a))
+  results <- ssrf_fetch_batch(hops, 2)
+  expect_identical(ran$early, 0L)
+  expect_s3_class(results$a, "ssrfr_response")
+  expect_length(fake$options, 2L)
+})
+
 # §2.3: a message names a position, never a value or a name.
 test_that("no message quotes what the list holds", {
   secret <- "SECRET123"
@@ -448,7 +473,9 @@ fetch_facts <- function(hop, result) {
 
 test_that("each hop of a batch ends as ssrf_fetch() ends it", {
   skip_if_no_webfakes()
-  web <- local_test_server()
+  # "/slow" holds a thread for 30 seconds, also once its client is gone, and is
+  # asked for four times: with fewer threads the other hops would wait for it.
+  web <- local_test_server(threads = 8)
   port <- web$get_port()
   closed <- free_port()
   # Nothing listens on ::1, the first address of a "dead" name.

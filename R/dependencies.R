@@ -573,12 +573,21 @@ read_address <- function(text) {
 # two failures differ: an answer that is not an address is `unresolvable`
 # (§6.6), a raddr call that fails is `malformed-address` (§8 item 32).
 read_is_address <- function(text) {
-  a <- dep_call(dep_raddr_pton, text, valid = function(a) {
+  a <- read_pton(text)
+  if (is.null(a)) NULL else pton_is_address(a)
+}
+
+# raddr's reading of one text, NA when it is not an address, or NULL when the
+# call fails.
+read_pton <- function(text) {
+  dep_call(dep_raddr_pton, text, valid = function(a) {
     inherits(a, "raddr_address") && length(a) == 1L
   })
-  if (is.null(a)) {
-    return(NULL)
-  }
+}
+
+# Whether `a`, a read_pton() value, is an address: TRUE, FALSE when it is NA,
+# or NULL when raddr can't say.
+pton_is_address <- function(a) {
   missing <- tryCatch(is.na(a), error = function(e) NULL)
   if (!is.logical(missing) || length(missing) != 1L || is.na(missing)) {
     return(NULL)
@@ -591,14 +600,19 @@ read_format <- function(x) {
 }
 
 # The canonical text of the address `text` spells (r-binding.md §2.6): NULL
-# when raddr does not read it as an address, NA when raddr reads it and then
-# fails to format it (§6.5: `malformed-address`).
+# when raddr answers that it is not an address, NA when a raddr call fails,
+# the reading or the formatting (§6.5: `malformed-address`). A failure is
+# never NULL, so no caller can take it for a name (INV-11).
 canonical_address <- function(text) {
-  addr <- read_address(text)
+  addr <- read_pton(text)
   if (is.null(addr)) {
+    return(NA_character_)
+  }
+  is_address <- pton_is_address(addr)
+  if (isFALSE(is_address)) {
     return(NULL)
   }
-  canonical <- read_format(addr)
+  canonical <- if (isTRUE(is_address)) read_format(addr)
   if (is.null(canonical)) NA_character_ else canonical
 }
 

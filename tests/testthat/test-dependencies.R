@@ -84,8 +84,55 @@ test_that("canonical_address() tells a name from a raddr failure", {
   expect_null(canonical("pinned.example.invalid"))
   local_mocked_bindings(dep_raddr_format = function(x) stop("raddr"))
   expect_identical(canonical("::1"), NA_character_)
-  local_mocked_bindings(dep_raddr_pton = function(x) stop("raddr"))
-  expect_null(canonical("::1"))
+  # A reading that fails is not raddr's answer that the text is a name (#35).
+  for (mode in names(failure_modes)) {
+    local_mocked_bindings(dep_raddr_pton = failure_modes[[mode]])
+    for (text in c("::1", "pinned.example.invalid")) {
+      expect_identical(canonical(text), NA_character_, label = mode)
+    }
+  }
+})
+
+# §6.5, INV-11 (#35): the host agreement check asks raddr about each parser's
+# host. A call that fails leaves open what that host is, so the hop refuses,
+# whichever call it was and whatever the host; nothing is resolved.
+test_that("a raddr failure in the host agreement check refuses", {
+  urls <- c(
+    "http://a.example/",
+    "http://93.184.216.34/",
+    "http://10.0.0.1/",
+    "http://[2606:4700:4700::1111]/"
+  )
+  pton <- dep_raddr_pton
+  calls <- new.env(parent = emptyenv())
+  looked_up <- function(query) {
+    calls$lookups <- calls$lookups + 1L
+    "93.184.216.34"
+  }
+  for (mode in names(failure_modes)) {
+    for (failing in list(1L, 2L, 1:2)) {
+      local_mocked_bindings(
+        dep_nslookup = looked_up,
+        dep_raddr_pton = function(text) {
+          calls$n <- calls$n + 1L
+          if (calls$n %in% failing) failure_modes[[mode]]() else pton(text)
+        }
+      )
+      for (url in urls) {
+        label <- paste(mode, toString(failing), url)
+        calls$n <- calls$lookups <- 0L
+        hop <- ssrf_prepare_hop(url, ssrf_policy(), list())
+        expect_s3_class(hop, "ssrfr_refusal")
+        expect_identical(hop$code, "malformed-address", label = label)
+        expect_identical(hop$detail, list(step = 2L, check = "agreement"))
+        expect_identical(calls$lookups, 0L, label = label)
+        calls$n <- 0L
+        seen <- ssrf_inspect_url(url, layer = "L1")
+        expect_identical(seen$code, "malformed-address", label = label)
+        expect_identical(calls$lookups, 0L, label = label)
+      }
+    }
+  }
 })
 
 test_that("a dependency's warning is muffled and never refuses", {

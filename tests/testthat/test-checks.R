@@ -12,6 +12,7 @@ decided <- function(x) {
 }
 
 test_that("inspection at L1 and the guard decide a first hop alike", {
+  skip_on_cran()
   answers <- list(
     public = c("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"),
     second = c("93.184.216.34", "::1"),

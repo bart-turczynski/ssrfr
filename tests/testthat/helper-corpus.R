@@ -12,6 +12,21 @@ read_corpus <- function(file) {
   )
 }
 
+# Whether this is CRAN's run, by the rule skip_on_cran() uses.
+on_cran <- function() {
+  !interactive() && !identical(tolower(Sys.getenv("NOT_CRAN")), "true")
+}
+
+# The verdict vectors a run decides: all of `rows`, or on CRAN the first of
+# each group, verdict and code, which keeps every kind of address and URL the
+# table refuses or admits (r-binding.md §7, "CRAN's core").
+cran_rows <- function(rows) {
+  if (!on_cran()) {
+    return(rows)
+  }
+  rows[!duplicated(rows[c("layer", "group", "verdict", "code")]), ]
+}
+
 # The escapes of fixtures/README.md: \\ \t \n \r \0 and \u{XXXX}. An R string
 # cannot hold NUL, so a field using \0 is an error here, not a silent skip.
 unescape_field <- function(s) {

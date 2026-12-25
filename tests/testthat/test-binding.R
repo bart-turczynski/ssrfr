@@ -473,6 +473,7 @@ test_that("binding state is read-only fields over a store set_state() writes", {
 # the listener must see nothing across the whole window. A failing parser,
 # resolver or raddr wrapper refuses the same way, and opens nothing.
 test_that("a refusal opens no connection, whatever refused it", {
+  skip_on_cran()
   listener <- local_listener()
   url <- pinned_url(listener$port, host = "honeypot.invalid")
   policy <- ssrf_policy(allow_ports = c(80, 443, listener$port))

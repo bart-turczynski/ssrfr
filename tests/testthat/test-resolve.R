@@ -342,6 +342,7 @@ test_that("an empty answer or a resolver error is unresolvable", {
 # only from the second reading of the answer on, the one gates 1-3 make; the
 # first is the test after next.
 test_that("a failing raddr wrapper refuses an answer as malformed-address", {
+  skip_on_cran()
   wrappers <- c(
     "dep_raddr_pton",
     "dep_raddr_reachability",

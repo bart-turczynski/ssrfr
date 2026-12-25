@@ -715,6 +715,31 @@ working in a throwaway package: 9/9 expectations pass.
 | **L3** | `base::serverSocket()` + `socketAccept()` — read exact wire bytes, zero dependencies | always |
 | **L4** | env-gated `SSRFR_INTEGRATION_TESTS` — real DNS, TLS chains, IPv6 pinning, live rebinding, against public hosts; every test in `test-integration.R` ("Running L4", below) | never |
 
+### CRAN's core
+
+CRAN asks for a check of a few minutes at most, on machines slower than the
+fleet's, and it runs the suite on more than ten of them. So CRAN's run, which
+leaves `NOT_CRAN` unset, is a small part of the suite. The gate, the weekly run
+and the release checks set `NOT_CRAN=true` and run all of it. *Added 2026-12-26*
+(#47).
+
+- **What stays.** Every part of the address check, on fewer cases: of the verdict
+  vectors, the first row of each layer, group, verdict and code (`cran_rows()`,
+  `helper-corpus.R`), every parse vector, every L2 vector and, for text that is
+  not text, five strings of sixteen (`odd_strings()`, `helper-text.R`). One test
+  or more of each behavior of the guarded fetch stays too.
+- **What `skip_on_cran()` leaves out.** Tests that wait on a clock or a slow
+  server, that repeat a rule over many cases, that start another R process, or
+  that check a helper of the suite.
+- **The column "On CRAN" below** says what a test needs in order to run there,
+  not that every case of its row does.
+
+A new test that takes more than about a second belongs in the second group. Time
+the run with `NOT_CRAN` unset before a release
+([`release-deltas.md`](../release-deltas.md), step 5). Whoever runs `ssrfr`'s
+tests to check another package against them has to set `NOT_CRAN=true`: the core
+alone shows little of what a change in a dependency does.
+
 ### Behavior to test layer
 
 Test layers, as in the table above; the spec's corpus names guard layers.

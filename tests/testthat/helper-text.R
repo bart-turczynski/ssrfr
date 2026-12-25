@@ -1,6 +1,7 @@
 # Strings whose bytes are not text, and some that are, for the tests of what
 # ssrfr does with either. `text` says whether R can read the string in a UTF-8
-# session; an unmarked one that is not ASCII is no text in a C session.
+# session; an unmarked one that is not ASCII is no text in a C session. On CRAN
+# five stand for the rest (r-binding.md §7, "CRAN's core").
 marked <- function(bytes, encoding) {
   x <- rawToChar(as.raw(bytes))
   Encoding(x) <- encoding
@@ -16,7 +17,7 @@ odd_strings <- function() {
       c_session = c_session
     )
   }
-  list(
+  rows <- list(
     row("ASCII", 0x61, "unknown", TRUE),
     row("UTF-8", c(0xc3, 0xa9), "UTF-8", TRUE),
     row("UTF-8, unmarked", c(0xc3, 0xa9), "unknown", TRUE, FALSE),
@@ -34,6 +35,15 @@ odd_strings <- function() {
     row("bytes that are UTF-8", c(0xc3, 0xa9), "bytes", FALSE),
     row("bytes that are not", 0xff, "bytes", FALSE)
   )
+  core <- c(
+    "ASCII",
+    "UTF-8",
+    "UTF-8, unmarked",
+    "Latin-1, unmarked",
+    "bytes that are not"
+  )
+  keep <- !on_cran() | vapply(rows, `[[`, "", "name") %in% core
+  rows[keep]
 }
 
 # `x` between two ASCII strings, with the mark it has.

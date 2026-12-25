@@ -124,6 +124,7 @@ test_that("a missing trace or another peer is pin-mismatch", {
 # tried. The pause stands for a process that got no turn. It sits at the line
 # that says the pin was taken, when libcurl's clock runs and nothing was dialed.
 test_that("an attempt that ran out of time before connecting is a timeout", {
+  skip_on_cran()
   # ssrfr's own clock stands still, so a busy machine can't spend the budget on
   # the way; libcurl's runs.
   run <- new.env(parent = emptyenv())
@@ -212,6 +213,7 @@ request_head <- function(server) {
 # Expect: 100-continue to a large body; none was in the plan, so none may
 # reach the wire.
 test_that("the transport sends no field the plan did not carry", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   ok <- wire(
     "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -449,6 +451,7 @@ test_that("a status line with a tab for its space is a protocol error", {
 # Location is counted: ssrfr read one line, and libcurl refused the second.
 # Anything less, and the transport error ends the fetch as before.
 test_that("libcurl's refusal of a second Location is the location check", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   redirect <- wire("HTTP/1.1 302 Found\r\nLocation: /a\r\n")
   fetch_with <- function(...) {
@@ -757,6 +760,7 @@ test_that("the private evidence says whether a peer was seen", {
 # Each condition of the exception broken alone: missing evidence on anything
 # that may have dialed a peer is a mismatch, and no other address is tried.
 test_that("any other attempt without peer evidence is pin-mismatch", {
+  skip_on_cran()
   head <- wire("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n")
   taken <- stalled_script()$trace
   cases <- list(
@@ -847,6 +851,7 @@ test_that("an attempt that never began needs all of its evidence", {
 # ssrfr doesn't know. The listener takes the connection and never answers, so
 # over TLS the time to connect runs out in the handshake.
 test_that("a peer the trace names in other words is still a peer", {
+  skip_on_cran()
   seen <- new.env(parent = emptyenv())
   transfer <- dep_curl_transfer
   local_mocked_bindings(
@@ -1038,6 +1043,7 @@ test_that("a spent total_timeout makes no attempt", {
 # transfer still ends, with no R error raised inside the callback, and the
 # failure says a callback failed rather than passing for a limit stop.
 test_that("an error in ssrfr's own callback fails closed and says so", {
+  skip_on_cran()
   skip_if_not_installed("withr")
   mock_answers("127.0.0.1")
   hook <- new.env(parent = emptyenv())
@@ -1195,6 +1201,7 @@ test_that("a progress callback that fails on its first call is named", {
 # `trace-error` when the trace matches but the trace callback failed. Which
 # callback cut the trace short is never inferred from the check.
 test_that("a pin-mismatch names every failed callback, in order", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   cases <- list(
     `other-address, none` = list(
@@ -1410,6 +1417,7 @@ test_that("an auth challenge never makes the request a second time", {
 # so a request sent again, on either, is counted. (A 401 challenge is the
 # test above.)
 test_that("a request reaches the server once, whatever the response", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- as.raw(rep(0x61, 1.5 * 2^20))
   cases <- list(
@@ -1504,6 +1512,7 @@ test_that("a failing transport wrapper fails closed, never an R error", {
 # the chunk is out, a second process interrupts this one. The server then
 # reports whether the client closed the connection.
 test_that("an interrupt leaves the binding spent and no handle open", {
+  skip_on_cran()
   skip_if_not_installed("callr")
   skip_on_os("windows")
   port <- free_port()
@@ -1593,6 +1602,7 @@ test_that("an interrupt leaves the binding spent and no handle open", {
 # libcurl runs in C does: R acts on it only at curl's next interrupt check,
 # after ssrfr has decided to stop.
 test_that("a user interrupt pending when ssrfr stops at a limit propagates", {
+  skip_on_cran()
   skip_on_os("windows")
   mock_answers("127.0.0.1")
   server <- local_raw_server(stream_forever(
@@ -1631,6 +1641,7 @@ test_that("a user interrupt pending when ssrfr stops at a limit propagates", {
 # §2.5, §6.6: ssrfr never makes an interrupt of its own, so a limit stop is
 # always a failure object, never an R interrupt, however often it happens.
 test_that("a limit stop never surfaces as an interrupt", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   # A header that never ends: 100 fields and no empty line.
   server <- local_counting_server(wire(

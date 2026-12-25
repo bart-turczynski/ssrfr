@@ -1,4 +1,5 @@
 test_that("preserve rejected sets without a second lookup", {
+  skip_on_cran()
   for (last in c("::1", "not-an-ip", "::ffff:127.0.0.1")) {
     local({
       answers <- c(rep("8.8.8.8", 64), last)
@@ -60,6 +61,7 @@ test_that("resolver exceptions stay private", {
 })
 
 test_that("fetch preserves requests, callback returns and outcomes", {
+  skip_on_cran()
   for (mode in c("failover", "timeout", "tls", "redirect", "cut", "limit")) {
     plain <- run_private_case(mode, FALSE)
     got <- run_private_case(mode, TRUE)
@@ -98,6 +100,7 @@ test_that("fetch preserves requests, callback returns and outcomes", {
 })
 
 test_that("counter faults cannot stop or rescue a callback", {
+  skip_on_cran()
   withr::local_options(list(warn = 2))
   for (fault in list(stop, warning)) {
     local({
@@ -361,6 +364,7 @@ test_that("a binding never serializes the private collector", {
 })
 
 test_that("no redirect or failover path lets the raw collector out", {
+  skip_on_cran()
   fetches <- list(
     diagnostic = ssrf_fetch_diagnostic,
     private = function(b) ssrf_fetch_private(b, 100, 100, TRUE)$diagnostic

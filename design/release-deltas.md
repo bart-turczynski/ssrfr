@@ -68,6 +68,11 @@ both.
    appear. Read the URL paragraph with extra care: a URL whose host did not
    resolve or timed out looks exactly like a dead domain. It needs HTML Tidy
    5.0.0 or later, or it skips the HTML validation CRAN runs.
+   Leave `NOT_CRAN` unset, as CRAN does, and read the time of the tests in the
+   log. It may not be longer than the last release's on the same machine: CRAN
+   warns from ten minutes for the whole check, and its Windows and Intel Macs
+   take two to three times a Linux server's time. Shorten CRAN's core
+   (`design/specs/r-binding.md` §7), never the suite.
 6. **Check every URL**: `urlchecker::url_check()`, online. It reports dead and
    moved links in `DESCRIPTION`, `man/`, the vignette, README and NEWS,
    including any `scripts/check-urls.R` let through as unreachable.

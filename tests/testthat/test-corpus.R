@@ -203,7 +203,7 @@ local({
 
 test_that("every active L0 verdict vector is decided at L0 with its code", {
   v <- read_corpus("verdict-vectors.tsv")
-  rows <- v[v$layer == "L0" & v$status == "active", ]
+  rows <- cran_rows(v[v$layer == "L0" & v$status == "active", ])
   expect_gt(nrow(rows), 0L)
   for (i in seq_len(nrow(rows))) {
     expect_identical(
@@ -256,6 +256,7 @@ test_that("pending L0 verdict vectors follow what the installed rurl reads", {
 # §7: a row must be decided at its layer or earlier. L0 decides no later
 # row, and it must not report a different code for one either.
 test_that("L0 reports no code that contradicts a later layer's row", {
+  skip_on_cran()
   v <- read_corpus("verdict-vectors.tsv")
   rows <- v[v$layer != "L0" & v$status == "active", ]
   expect_gt(nrow(rows), 0L)
@@ -274,7 +275,7 @@ test_that("L0 reports no code that contradicts a later layer's row", {
 # is resolved exactly once (INV-5).
 test_that("every active L1 verdict vector is decided at L1 with its code", {
   v <- read_corpus("verdict-vectors.tsv")
-  rows <- v[v$layer == "L1" & v$status == "active", ]
+  rows <- cran_rows(v[v$layer == "L1" & v$status == "active", ])
   expect_gt(nrow(rows), 0L)
   for (i in seq_len(nrow(rows))) {
     label <- paste(rows$id[i], rows$group[i], rows$input[i], rows$answers[i])
@@ -287,6 +288,7 @@ test_that("every active L1 verdict vector is decided at L1 with its code", {
 })
 
 test_that("rows L0 decides are decided the same at L1, with no resolution", {
+  skip_on_cran()
   v <- read_corpus("verdict-vectors.tsv")
   rows <- v[v$layer == "L0" & v$status == "active", ]
   expect_gt(nrow(rows), 0L)
@@ -316,6 +318,7 @@ test_that("L1 reports no code that contradicts an L2 row", {
 # The redirect rows L1 decides, each inspected with its `hop` column's URL as
 # the base: the one query is for the new hop's host, never the base's.
 test_that("L1 redirect rows resolve the new hop once, against their base", {
+  skip_on_cran()
   v <- read_corpus("verdict-vectors.tsv")
   rows <- v[v$group == "redirect" & v$layer == "L1" & v$status == "active", ]
   expect_gt(nrow(rows), 0L)
@@ -348,6 +351,7 @@ test_that("every active first-hop verdict vector is decided by the guard", {
   v <- v[v$status == "active", ]
   rows <- v[v$hop == "first" & v$layer %in% c("L0", "L1"), ]
   expect_setequal(c(rows$id, v$id[v$group == "redirect"]), v$id)
+  rows <- cran_rows(rows)
   for (i in seq_len(nrow(rows))) {
     label <- paste(rows$id[i], rows$group[i], rows$input[i], rows$answers[i])
     got <- decide_row_l2(rows[i, ])
@@ -415,6 +419,7 @@ test_that("every active L2 verdict vector is decided at L2 with its code", {
 })
 
 test_that("every redirect verdict vector is decided through the guarded hop", {
+  skip_on_cran()
   skip_if_no_webfakes()
   ports <- local_corpus_servers()
   v <- read_corpus("verdict-vectors.tsv")

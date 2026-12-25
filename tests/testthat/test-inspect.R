@@ -205,6 +205,7 @@ test_that("a wire string or parsed host that is not UTF-8 refuses as parse", {
 # corpus's ipv6-spelling rows are the inherited tables; these add each
 # address's spellings side by side.
 test_that("every spelling of an address gives one verdict", {
+  skip_on_cran()
   spellings <- list(
     loopback = c(
       "::1",
@@ -515,6 +516,7 @@ test_that("unreadable diagnostics for the received string refuse at step 6", {
 # §5.0, §12 step 6: the URL parsed, its serialization and the string received
 # are each read, and one string is read once however many of the three it is.
 test_that("each string's diagnostics are read once in a hop", {
+  skip_on_cran()
   # Whether rurl can report a host in doubt is asked once a session, not here.
   host_doubt_cache$value <- FALSE
   withr::defer(host_doubt_cache$value <- NULL)
@@ -679,6 +681,7 @@ test_that("a redirect reference resolves against the previous hop", {
 # its own, so its spelling is read with the base's scheme in front. The answer
 # is the same whether or not rurl reports on a bare `//host`.
 test_that("a scheme-relative reference keeps the numeric-literal check", {
+  skip_on_cran()
   numeric <- c(
     "//0x7f.1/",
     "//134744072/",
@@ -858,6 +861,7 @@ local_host_doubt <- function(says, env = parent.frame()) {
 depends <- function(url, ...) ssrf_inspect_url(url, ...)$host_depends_on_parser
 
 test_that("an inspection says that another program can read another host", {
+  skip_on_cran()
   shapes <- c(
     "http://good.example\\@evil.example/" = NA,
     "https://good.example\\x@evil.example/" = NA,
@@ -994,6 +998,7 @@ test_that("a malformed argument is an invalid-argument error", {
 # r-binding.md §7: L0 makes no network call. Every network entry point of
 # curl and raddr is made to fail, then the whole L0 golden table runs.
 test_that("L0 makes no network call", {
+  skip_on_cran()
   local_no_network()
   # Positive control: the tripwires are live.
   expect_error(curl::nslookup("example.com"), "network entry point")

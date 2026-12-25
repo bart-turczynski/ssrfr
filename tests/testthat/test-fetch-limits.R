@@ -24,6 +24,7 @@ test_that("total_timeout ends a slow response as timeout", {
 })
 
 test_that("total_timeout is re-checked after the transfer", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
@@ -100,6 +101,7 @@ test_that("a compression bomb is response-too-large from ssrfr's own counter", {
 # exceed the decoded body, never refuse a response whose decoded body is
 # within the cap: libcurl's maxfilesize would refuse both.
 test_that("only decoded bytes count against max_response_size", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   policy <- function(port) loopback_policy(port, max_response_size = 1000)
   # A HEAD response declares the size of a body it does not carry.
@@ -134,6 +136,7 @@ test_that("only decoded bytes count against max_response_size", {
 })
 
 test_that("header bytes and header fields have limits of their own", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
@@ -168,6 +171,7 @@ test_that("header bytes and header fields have limits of their own", {
 # or an endless header on a response to HEAD ends at its limit, well before
 # total_timeout.
 test_that("a header that never ends stops at its limit, not at the deadline", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   field <- wire("X-Field: ", strrep("v", 50), "\r\n")
   cases <- list(
@@ -231,6 +235,7 @@ test_that("a header that never ends stops at its limit, not at the deadline", {
 # `protocol-error`, whether libcurl reports the close (check `transport`)
 # or ssrfr finds the header never ended (check `header`).
 test_that("a truncated header at the field limit ends as the transfer did", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   head <- wire("HTTP/1.1 200 OK\r\n", strrep("X-F: 1\r\n", 20))
   stall <- function(con) {
@@ -375,6 +380,7 @@ test_that("a header buffer is decided once per growth", {
 # no header count unless ssrfr counts them itself. Trailers that never end
 # stop at the limit, not at total_timeout.
 test_that("trailer fields count against the header limits", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   head <- wire(
     "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n",
@@ -440,6 +446,7 @@ test_that("trailer fields count against the header limits", {
 # Here every trace line but the text the pin check reads is withheld, and
 # a header or a trailer section that never ends still stops at its limit.
 test_that("the header limits hold without the trace's header or data lines", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   local_mocked_bindings(
@@ -530,6 +537,7 @@ test_that("a redirect is returned with Location; two are a protocol error", {
 # pinned https:// fetch. A variable libcurl honored would send the fetch to
 # the dead port.
 test_that("proxy variables have no effect", {
+  skip_on_cran()
   skip_if_no_webfakes()
   skip_if_not_installed("withr")
   web <- local_test_server()
@@ -582,6 +590,7 @@ test_that("proxy variables have no effect", {
 # address, so the test asserts that nothing at all reaches a listener
 # standing in for the proxy (r-binding.md §7, Rules).
 test_that("nothing reaches a listener standing in for the proxy", {
+  skip_on_cran()
   skip_if_no_webfakes()
   skip_if_not_installed("withr")
   web <- local_test_server()
@@ -615,6 +624,7 @@ test_that("nothing reaches a listener standing in for the proxy", {
 })
 
 test_that("Alt-Svc has no effect on a later fetch", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
@@ -632,6 +642,7 @@ test_that("Alt-Svc has no effect on a later fetch", {
 })
 
 test_that("a connection is never reused, within a pin or across pins", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server(keep_alive = TRUE)
   port <- web$get_port()
@@ -666,6 +677,7 @@ test_that("a connection is never reused, within a pin or across pins", {
 # every connection open and answers each request on it, so two fetches
 # that shared a connection would arrive on one.
 test_that("every fetch opens a fresh connection", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   server <- local_counting_server(
     wire("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
@@ -683,6 +695,7 @@ test_that("every fetch opens a fresh connection", {
 # transport too, for every scheme this libcurl was built with, and the guard
 # refuses each of them first.
 test_that("the transport refuses every scheme but http and https", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   b <- ssrf_prepare_hop(
     "http://proto.invalid:1/",
@@ -731,6 +744,7 @@ test_that("the transport refuses every scheme but http and https", {
 # delivery or mid-body, or in the progress callback, is recorded and the
 # transfer canceled, and the fetch returns a failure.
 test_that("a stop at a limit never runs the error hook", {
+  skip_on_cran()
   skip_if_not_installed("withr")
   mock_answers("127.0.0.1")
   hook <- new.env(parent = emptyenv())
@@ -807,6 +821,7 @@ test_that("a stop at a limit never runs the error hook", {
 # more than one buffer after the stop, where recording the stop alone let it
 # read ten (design/evidence/2026-09-29-abort-post-stop-reads.txt).
 test_that("a stop in the write callback aborts, without the error hook", {
+  skip_on_cran()
   skip_if_not_installed("callr")
   large <- raw(5e6)
   server <- local_raw_server(c(

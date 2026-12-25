@@ -143,6 +143,7 @@ test_that("the header buffer is segmented in linear time", {
 # the lines classified, where segmenting each growth whole costs sixty-four.
 # The work is counted, not timed, so the ratio holds on any runner.
 test_that("a header trickled a line at a time is segmented in linear work", {
+  skip_on_cran()
   work <- new.env(parent = emptyenv())
   read_lines <- header_lines
   classify <- classify_lines
@@ -351,6 +352,7 @@ test_that("an empty line after the final block is no field", {
 # mid-block, each growth measures, segments and parses as one reading of the
 # same bytes; and so does a buffer that does not extend the one before.
 test_that("a header measured as it grows reads as the whole measured once", {
+  skip_on_cran()
   reading <- function(header) {
     list(
       size = header_size(header),

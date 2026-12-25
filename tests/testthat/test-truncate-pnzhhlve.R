@@ -196,6 +196,7 @@ test_that("truncate_body must be TRUE or FALSE", {
 # libcurl reports as another status, or as none, keeps no body: the hop
 # fails whole, carrying no status, as any disagreement does (§6.6).
 test_that("truncate_body keeps no body when libcurl's status disagrees", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   for (reported in c(404, 0)) {

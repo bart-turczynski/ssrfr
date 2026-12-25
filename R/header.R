@@ -165,15 +165,18 @@ header_codings <- function(fields, name) {
   ascii_lower(codings)
 }
 
-# Whether `header`, whose fields don't parse, may name a coding of its body:
-# it says content-encoding anywhere, or a transfer-encoding other than chunked.
+# Whether `header`, whose fields don't parse, may name a coding of its body: it
+# says content-encoding anywhere, or transfer-encoding other than in a line
+# `chunked` that is not continued. Its letters are folded as bytes, for it may
+# hold any, and the locale has no say in it.
 header_hints_coding <- function(header) {
-  times <- function(pattern) {
-    length(grepRaw(pattern, header$bytes, ignore.case = TRUE, all = TRUE))
-  }
+  bytes <- header$bytes
+  upper <- bytes >= as.raw(0x41) & bytes <= as.raw(0x5a)
+  bytes[upper] <- xor(bytes[upper], as.raw(0x20))
+  times <- function(pattern) length(grepRaw(pattern, bytes, all = TRUE))
   times("content-encoding") > 0L ||
     times("transfer-encoding") >
-      times("transfer-encoding:[ \t]*chunked[ \t]*\r?\n")
+      times("transfer-encoding:[ \t]*chunked[ \t]*\r?\n[^ \t]")
 }
 
 # Whether `reported`, the status libcurl reports, is `status`, a final status

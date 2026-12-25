@@ -89,14 +89,28 @@ read_all <- function(wire) {
     }
   }
   sprintf(
-    "%6d bytes, reader %s, size and members %s",
+    "%6d bytes, %s",
     as.integer(unpacker$bytes),
-    if (step$damaged) "says damaged" else "says nothing",
-    if (unpacker_whole(unpacker)) "right" else "wrong"
+    if (step$whole) {
+      "whole"
+    } else if (step$damaged) {
+      "damaged"
+    } else {
+      "the data does not end where it should"
+    }
   )
 }
 
-cat("\n2. What gzcon() says about a body, read through R/unpack.R\n")
+cat("\n2. What gzcon() prints about a body, and what R/unpack.R makes of it\n")
+# What R prints while it reads `wire` with nothing changed.
+prints <- function(wire) {
+  con <- gzcon(rawConnection(wire))
+  on.exit(close(con))
+  said <- utils::capture.output(type = "message", {
+    invisible(suppressWarnings(readBin(con, "raw", 1e6)))
+  })
+  if (length(said)) said else "nothing"
+}
 set.seed(36)
 plain <- as.raw(sample(0:255, 100000, replace = TRUE))
 packed <- gzip_bytes(plain)
@@ -117,24 +131,26 @@ cases <- list(
   `another member` = c(packed, gzip_bytes(raw(10))),
   `an empty member before it` = c(gzip_bytes(raw()), packed),
   `an empty one, zeros after it` = c(gzip_bytes(raw()), raw(512)),
-  # A stored block of five bytes, a block of no known kind, and the size.
-  `broken off, the size forged` = c(
+  # The text "0f54646dd2ab", in hex, with one bit of its data flipped. It makes
+  # no sense after six bytes, and those are other ones.
+  `another flipped bit` = c(
     gzip_plain_header,
-    as.raw(c(0, 5, 0, 0xfa, 0xff)),
-    charToRaw("hello"),
-    as.raw(c(7, 1, 2, 3, 4, 5, 0, 0, 0))
+    as.raw(c(0xe3, 0x0f, 0x49, 0xc9, 0xb5, 0xb4, 0x1a, 0x00)),
+    as.raw(c(0xa7, 0x9f, 0x46, 0x8b, 0x06, 0x00, 0x00, 0x00))
   ),
   `the zlib format` = memCompress(plain, "gzip")
 )
 for (case in names(cases)) {
-  cat(sprintf("  %-28s %s\n", case, read_all(cases[[case]])))
+  wire <- cases[[case]]
+  cat(sprintf("  %-28s %s\n", case, read_all(wire)))
+  cat(sprintf("  %-28s   as it is, R prints %s\n", "", prints(wire)))
 }
-cat("  What R prints for another sum, by LANGUAGE:\n")
+cat("  What R prints for a body without its last eight bytes, by LANGUAGE:\n")
 file <- tempfile(fileext = ".R")
-small <- gzip_bytes(raw(10))
+small <- gzip_bytes(charToRaw("hello world"))
 writeLines(
   c(
-    as_code(flip(small, length(small) - 4L)),
+    as_code(utils::head(small, -8L)),
     "invisible(readBin(gzcon(rawConnection(x)), 'raw', 100))"
   ),
   file
@@ -150,6 +166,31 @@ for (language in c("en", "de", "fr", "ja", "ru", "zh_CN")) {
   cat(sprintf("    %-6s %s\n", language, said))
 }
 unlink(file)
+
+cat("  Every flip of one bit, in 200 random bodies of up to 40 bytes:\n")
+count <- c(refused = 0, right = 0, WRONG = 0)
+for (i in 1:200) {
+  sent <- as.raw(sample(0:255, sample(40L, 1L), replace = TRUE))
+  wire <- gzip_bytes(sent)
+  for (at in 11:length(wire)) {
+    for (bit in 0:7) {
+      bad <- wire
+      bad[[at]] <- xor(bad[[at]], as.raw(bitwShiftL(1L, bit)))
+      unpacker <- new_unpacker(bad)
+      step <- unpacker_read(unpacker, unpack_step_size)
+      close_unpacker(unpacker)
+      what <- if (!step$whole) {
+        "refused"
+      } else if (identical(step$bytes, sent)) {
+        "right"
+      } else {
+        "WRONG"
+      }
+      count[[what]] <- count[[what]] + 1
+    }
+  }
+}
+cat(sprintf("    %-8s %6d\n", names(count), as.integer(count)), sep = "")
 
 cat("\n3. The cost of a step, for bodies of 10 MiB on the wire or decoded\n")
 # Blocks that decode to nothing, written by hand: a stored one, eight of ten
@@ -195,14 +236,13 @@ for (name in names(wires)) {
       break
     }
   }
-  whole <- unpacker_whole(unpacker) && !step$damaged
   cat(sprintf(
     "  %-8s %8d on the wire, %8d decoded, %3d steps, %s, CPU %.3f s, longest step %.3f s\n",
     name,
     length(wire),
     as.integer(unpacker$bytes),
     length(took),
-    if (whole) "whole" else "NOT WHOLE",
+    if (step$whole) "whole" else "NOT WHOLE",
     sum(took),
     max(took)
   ))

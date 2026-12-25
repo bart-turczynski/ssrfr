@@ -32,10 +32,10 @@ What base R offers instead was tested on R 4.1.3 and 4.6.2
   off (4.1.3), and on one that states too small a size (4.6.2).
 - `gzcon()` compares the CRC-32 at the end of the data. When it is wrong, the
   only sign is a line such as `crc error 77badf5c 77bade5c` on R's message
-  stream, in the session's language. It does not compare the size, and it gives
-  no sign when the data breaks off or makes no sense. Before R 4.6 it ignores
-  what follows the first member; from 4.6 on it goes on to further members, and
-  warns about anything else.
+  stream, in the session's language: the CRC it read, then the one it computed.
+  It does not compare the size, and it gives no sign when the data breaks off or
+  makes no sense. Before R 4.6 it ignores what follows the first member; from 4.6
+  on it goes on to further members, and warns about anything else.
 
 The maintainer chose this on 2026-12-25 over taking no compressed body, which
 costs 4 to 6 times the bandwidth on real pages and breaks `.xml.gz` sitemaps that
@@ -81,43 +81,40 @@ Apache labels `x-gzip`, and over leaving it.
    `observed_bytes` is then `max_response_size` plus one. What follows the step
    that passed the limit is not read, so damage there goes unseen, as in a body
    with no coding.
-7. **A body must be whole.** R must report no wrong CRC, and the decoded bytes
-   must be as many as the body states in its last four. A body that breaks off,
-   has other bytes after it, or has several members is `content-coding`.
-   R before 4.6 cannot read a second member, so every version refuses one. That
-   finds damage. It does not stop a server that wants a wrong body accepted,
-   because R's reader gives no sign of these:
-   - data that stops making sense, or breaks off, before its CRC, when the last
-     four bytes still state the size of what came before. A damaged last-block
-     mark is the only way one flipped bit does that;
-   - before R 4.6, anything after the member that ends in the member's own size,
-     such as zeros after an empty one;
-   - from R 4.6 on, further members when the last states the size of all, such as
-     one with empty members before it;
-   - an empty body that lost its last byte, a zero, when a zero came before its
-     CRC too.
-
-   Such a server could send the same bytes in a body that is whole.
+7. **A body must be shown to be whole.** The reader must have ended the data
+   right before the body's last eight bytes, with the CRC and the size those
+   state. A body that is damaged, breaks off, has other bytes after it, or has
+   several members is `content-coding`. R before 4.6 cannot read a second member,
+   so every version refuses one. One case differs. From R 4.6 on, a body whose
+   last member states the size of all is accepted, such as one with empty members
+   before it. Its bytes are what the members hold.
 8. **`ssrfr` reads the gzip header itself** and gives `gzcon()` a plain one, so
    the first member's never reaches R's reader. From R 4.6 on the reader meets
    those of later members, and there it stops at the end of the body. A flag that
-   RFC 1952 reserves is
-   refused. The header's optional CRC is skipped, because nothing in the header
-   is used.
-9. **The CRC is R's to check, and `ssrfr` listens.** R's message stream goes to a
-   connection of `ssrfr`'s own while a step runs, with interrupts held back, and
-   then back to where it was, a caller's `sink()` included. R's line about the
-   CRC makes the body `content-coding` and is not printed. Any other text is
-   passed on unchanged. R translates the line, in German without the letters
-   "crc", so it is known by its words in the languages R ships, or in any other
-   by the CRC the body states. No body needs the line to be accepted, so a change
-   of its wording could only let damage through, and a test fails then.
+   RFC 1952 reserves is refused. The header's optional CRC is skipped, because
+   nothing in the header is used.
+9. **R computes the CRC, and `ssrfr` makes it say which.** The reader gets a body
+   without its last eight bytes. Where the data ends it then finds no CRC, and
+   its complaint names the one it computed. `ssrfr` compares that with the one the
+   body states. No complaint means that the reader never got to that end.
+   Reading the whole body and refusing the ones R complains about is not enough:
+   one that stops making sense after the right number of bytes gets no complaint,
+   and a single flipped bit can do that (`another flipped bit` in the evidence).
+   - R's message stream goes to a connection of `ssrfr`'s own while a step runs,
+     with interrupts held back, and then back to where it was, a caller's `sink()`
+     included. R's line is not printed. Any other text is passed on unchanged.
+   - R words the line in the session's language, in German without the letters
+     "crc", and prints the missing CRC differently by version and platform. So
+     each body is preceded by an empty one that has no CRC, which shows how the
+     line looks. That takes about 0.4 ms.
+   - Should R ever stop writing the line, every gzip body fails, as
+     `unpack-error`, and so do the tests.
 10. **In a batch, a fetch unpacks up to four steps a turn,** then the others are
     serviced. One body is unpacked at a time. The rest wait, on their own clocks.
-11. **When R has no connection left to unpack with,** the fetch fails as
-    `protocol-error` with a check of its own, `unpack-error`, because the body
-    is not at fault. Any other R error while unpacking ends the call, as it does
-    anywhere else in `ssrfr`.
+11. **When R can't unpack,** for want of a connection or of the line in item 9,
+    the fetch fails as `protocol-error` with a check of its own, `unpack-error`,
+    because the body is not at fault. Any other R error while unpacking ends the
+    call, as it does anywhere else in `ssrfr`.
 
 Declined:
 
@@ -147,9 +144,7 @@ Declined:
   it opens, and its decoded bytes. Finished bodies are held as before.
 - Unpacking takes two of the 128 connections R has.
 - Damage that `libcurl` let through is now found: a body that breaks off came back
-  as if whole. In turn, one kind is no longer noticed: if the mark of the last
-  block is damaged, the reader never gets to the CRC, and only the size is
-  compared (item 7).
+  as if whole.
 - A server that sends the zlib format and calls it `gzip` was tolerated. It is
   refused now.
 - The accepted residual of `r-binding.md` §7, that libcurl went on decoding after

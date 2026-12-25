@@ -1402,11 +1402,10 @@ response with no body byte is not judged by its coding.
   what arrived is unpacked. If that does not pass `max_response_size`, the hop
   fails as `response-too-large`, check `compressed-bytes`, whatever else is wrong
   with the part that arrived.
-- A body must be whole: one gzip member, whose CRC and size agree with what was
-  unpacked, and nothing after it. Any other is `content-coding`. This finds
-  accidental damage. It is no defense against a server that forges the end of a
-  body, which R's reader gives no sign of (ADR 0010, item 7) and which gains that
-  server nothing it could not send in a body that is whole.
+- A body MUST be shown to be whole: one gzip member, whose CRC and size agree
+  with what was unpacked, and nothing after it. Any other is `content-coding`.
+  From R 4.6 on, a body of several members whose last states the size of all is
+  accepted too, such as one with empty members before it.
 - The time a step takes is bounded by the bytes on the wire: a step that decodes
   nothing takes in all that is left. The slowest found took 0.15 to 0.18 s for
   each MiB, on one machine **[verified]**
@@ -1679,7 +1678,8 @@ for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`).
 Two checks of `protocol-error` belong to a body with a content coding (§5.3), and
 neither carries a status. `content-coding` is a coding `ssrfr` does not take, or a
 gzip body that is damaged, breaks off or has more after it. `unpack-error` is a
-fault on `ssrfr`'s own side: R could not open a connection to unpack with. *Amended
+fault on `ssrfr`'s own side: R had no connection left to unpack with, or its
+gzip reader does not say which CRC it computed (ADR 0010, item 9). *Amended
 2026-12-25* (#36).
 
 When failover (§2.5) exhausts the validated addresses, the cause is `timeout`

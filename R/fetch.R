@@ -439,14 +439,16 @@ body_measured <- function(chunks) {
 
 # What the callbacks of one attempt record, before any has run. `body` is the
 # decoded body, and `packed`, NULL for a body with no coding, the bytes of one
-# that has any, as the server sent them. `unpacked` says that all of those were
-# unpacked and found whole.
+# that has any, as the server sent them. `plain` says that the header was read
+# and names none, and `unpacked` that all of `packed` was unpacked and found
+# whole.
 attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
   seen$header <- new_header()
   seen$body <- new_body()
   seen$packed <- NULL
+  seen$plain <- FALSE
   seen$unpacked <- FALSE
   seen$body_started <- FALSE
   seen$body_since_progress <- FALSE
@@ -521,7 +523,7 @@ attempt_address_on_body <- function(
     if (!length(x)) {
       return(TRUE)
     }
-    on.exit(if (is.null(seen$packed)) count_delivery(counter, x))
+    on.exit(if (seen$plain) count_delivery(counter, x))
     seen$body_since_progress <- TRUE
     if (!attempt_address_body_start(seen, header_check, received)) {
       return(FALSE)
@@ -547,6 +549,7 @@ attempt_address_body_start <- function(seen, header_check, received) {
   seen$body_started <- TRUE
   passed <- header_check(received())
   wrong <- attempt_address_coding(seen)
+  seen$plain <- is.null(seen$packed)
   if (passed && !is.null(wrong)) {
     return(attempt_address_abort(seen, "protocol-error", wrong))
   }

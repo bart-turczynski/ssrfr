@@ -20,13 +20,15 @@ noise <- function(n) {
   withr::with_seed(36L, as.raw(sample(0:255, n, replace = TRUE)))
 }
 
+usual_policy <- ssrf_policy()
+
 # The body `wire` decodes to, or the check that ended its unpacking.
 unpack <- function(wire, ...) {
   attempt <- list(
     seen = attempt_address_seen(),
     counter = new_delivery_counter()
   )
-  policy <- ssrf_policy(...)
+  policy <- if (...length()) ssrf_policy(...) else usual_policy
   unpacker <- new_unpacker(wire)
   if (!is.null(unpacker)) {
     withr::defer(close_unpacker(unpacker))
@@ -173,7 +175,8 @@ test_that("a damaged body is refused, and so is one with more after it", {
 })
 
 # An empty body has a sum of zero and a size of zero, so what is left of the two
-# still looks like the size once a few bytes are gone.
+# still looks like the size once a few bytes are gone, and more zeros look like
+# them too.
 test_that("an empty body needs the sum of one", {
   end <- raw(8)
   plain <- c(gzip_magic, raw(6), as.raw(3L))
@@ -182,6 +185,8 @@ test_that("an empty body needs the sum of one", {
   for (gone in 1:3) {
     cut <- stored[seq_len(length(stored) - gone)]
     expect_identical(unpack(cut), "content-coding", label = gone)
+    more <- c(stored, raw(gone^2))
+    expect_identical(unpack(more), "content-coding", label = -gone)
   }
   expect_identical(unpack(gzip_bytes(raw())), raw())
 })
@@ -215,72 +220,114 @@ test_that("a gzip file inside is not taken for another member", {
 # Whatever single bit of a body is damaged, the result is a refusal or the right
 # bytes: the ones that say nothing about them, such as the time, are ignored.
 test_that("no flipped bit gives another body", {
-  body <- charToRaw(strrep("flip any bit of this. ", 8L))
-  packed <- gzip_bytes(body)
-  ignored <- integer()
-  for (at in seq_along(packed)) {
-    for (bit in 0:7) {
-      got <- unpack(flip(packed, at, bitwShiftL(1L, bit)))
-      if (is.raw(got)) {
-        expect_identical(got, body)
-        ignored <- c(ignored, at)
-      } else {
-        expect_identical(got, "content-coding")
+  short <- lapply(1:8, function(i) noise(100L)[(i * 10) + seq_len(i)])
+  bodies <- c(list(charToRaw(strrep("flip any bit of this. ", 8L))), short)
+  for (body in bodies) {
+    packed <- gzip_bytes(body)
+    ignored <- integer()
+    for (at in seq_along(packed)) {
+      for (bit in 0:7) {
+        got <- unpack(flip(packed, at, bitwShiftL(1L, bit)))
+        if (is.raw(got)) {
+          expect_identical(got, body)
+          ignored <- c(ignored, at)
+        } else {
+          expect_identical(got, "content-coding")
+        }
       }
     }
+    # The flags (one says "text", one announces a sum), the time, two notes, and
+    # the bits that fill up the last byte of the data.
+    allowed <- c(4:10, length(packed) - 8L)
+    expect_identical(setdiff(ignored, allowed), integer())
   }
-  # The flags (one says "text", one announces a sum), the time, two notes, the
-  # mark of the last block, without which the reader never gets to the sum, and
-  # the bits that fill up the last byte of the data.
-  allowed <- c(4:11, length(packed) - 8L)
-  expect_identical(setdiff(ignored, allowed), integer())
 })
 
-# R reports a wrong sum with a line on its message stream and in no other way
-# (r-binding.md §5). Should R stop writing that line, or word it so that
-# crc_line() misses it, the damage would go unnoticed: this fails then.
-test_that("a wrong sum is noticed, and R's line about it is not printed", {
+# With one bit flipped, this one stops making sense right after its sixth byte,
+# before R's reader gets to the sum. Those six are not the ones it was made of.
+test_that("a body that makes no sense after enough bytes is refused", {
+  data <- as.raw(c(0xe3, 0x0f, 0x49, 0xc9, 0xbd, 0xb4, 0x1a, 0x00))
+  packed <- c(
+    gzip_plain_header,
+    data,
+    as.raw(c(0xa7, 0x9f, 0x46, 0x8b, 0x06, 0x00, 0x00, 0x00))
+  )
+  body <- as.raw(c(0x0f, 0x54, 0x64, 0x6d, 0xd2, 0xab))
+  expect_identical(unpack(packed), body)
+  expect_identical(unpack(flip(packed, 15L, 8L)), "content-coding")
+})
+
+# R says which sum it computed with a line on its message stream and in no
+# other way (r-binding.md §5).
+test_that("R's line about the sum is read, and never printed", {
   packed <- gzip_bytes(noise(1000L))
   bad <- flip(packed, length(packed) - 4L)
-  printed <- capture.output(got <- unpack(bad), type = "message")
+  printed <- capture.output(type = "message", {
+    good <- unpack(packed)
+    got <- unpack(bad)
+  })
+  expect_identical(good, noise(1000L))
   expect_identical(got, "content-coding")
   expect_identical(printed, character())
   expect_identical(sink.number(type = "message"), 2L)
-  # The line in English and in R's translations of it, and in one it doesn't
-  # have, where only the sum the body states gives it away.
-  without <- function(text, sum = "9") {
-    gsub(crc_line(sum), "", text, perl = TRUE, useBytes = TRUE)
-  }
-  lines <- c(
-    "crc error 77badf5c 77bade5c\n",
-    "erreur CRC 0 77bade5c\n",
-    "crc-fejl 1 2\n",
-    "Checksummenfehler 77badf5c 1\n",
-    "crc\u9519\u8bef77badf5c77bade5c\n",
-    "crc \u30a8\u30e9\u30fc 77badf5c 77bade5c \n"
-  )
-  for (line in lines) {
-    expect_identical(without(line), "", label = line)
-  }
-  other <- "suma kontrolna 77badf5c 77bade5c\n"
-  expect_identical(without(other, "77badf5c"), "")
-  expect_identical(without(other), other)
-  # What another package may say about a sum of its own.
-  for (text in c("CRC check passed\n", "crc32 added\n", "crc: ok\nface 1\n")) {
-    expect_identical(without(text), text)
-  }
 })
 
-test_that("a wrong sum is noticed in every language R speaks", {
+test_that("R's line about the sum is known in every language R speaks", {
   skip_if_not_installed("withr", "3.0.0")
+  # Under LC_ALL=C.UTF-8 R may speak only English, and withr would warn of it.
+  withr::local_envvar(LC_ALL = "")
   packed <- gzip_bytes(noise(1000L))
   bad <- flip(packed, length(packed) - 4L)
   for (language in c("de", "fr", "ja", "pl", "ru", "zh_CN", "en")) {
     withr::with_language(language, {
-      printed <- capture.output(got <- unpack(bad), type = "message")
+      printed <- capture.output(type = "message", {
+        good <- unpack(packed)
+        got <- unpack(bad)
+      })
     })
+    expect_identical(good, noise(1000L), label = language)
     expect_identical(got, "content-coding", label = language)
     expect_identical(printed, character(), label = language)
+  }
+})
+
+# The line as R words it, for a body of no bytes and for others: a machine has
+# few of R's languages installed, and there may be more.
+test_that("the wording of R's line does not matter", {
+  words <- list(
+    c("crc error ", "fefefeff "),
+    c("Checksummenfehler ", "ffffffff "),
+    c("crc\u9519\u8bef", "fefefeff"),
+    c("crc \u30a8\u30e9\u30fc ", "fffefefeff "),
+    c("suma kontrolna ", "fefefeff ")
+  )
+  for (word in words) {
+    held <- rawConnection(raw(), "wb")
+    unpacker <- list2env(list(held = held, heard = 0))
+    say <- function(...) writeBin(charToRaw(paste0(...)), held)
+    local_mocked_bindings(read_quietly = function(unpacker, n) {
+      say("it closed\n", word[[1L]], word[[2L]], "0\n")
+    })
+    printed <- capture.output(type = "message", {
+      learned <- unpacker_learn_line(unpacker, "d4a1185")
+    })
+    expect_identical(printed, "it closed")
+    expect_identical(unpacker_line(unpacker), NA)
+    say(word[[1L]], word[[2L]], "d4a1185\n")
+    expect_true(unpacker_line(unpacker), label = word[[1L]])
+    # Another sum was computed, or data that ended early had another one read.
+    say(word[[1L]], word[[2L]], "d4a1186\n")
+    expect_false(unpacker_line(unpacker), label = word[[1L]])
+    say(word[[1L]], sub("^[ef]+", "1c", word[[2L]]), "d4a1185\n")
+    expect_false(unpacker_line(unpacker), label = word[[1L]])
+    # What another package may say about a sum of its own.
+    printed <- capture.output(type = "message", {
+      say("CRC check passed\n")
+      other <- unpacker_line(unpacker)
+    })
+    expect_identical(other, NA)
+    expect_identical(printed, "CRC check passed")
+    close(held)
   }
 })
 
@@ -302,7 +349,7 @@ test_that("a user's message stream gets everything else, and is put back", {
   sink(type = "message")
   expect_identical(got, "content-coding")
   expect_identical(step$bytes, raw(10))
-  expect_false(step$damaged)
+  expect_true(step$whole)
   expect_identical(after, before)
   expect_identical(rawConnectionValue(mine), said)
 })
@@ -586,8 +633,8 @@ test_that("total_timeout is checked before every step", {
   mock_answers("127.0.0.1")
   before <- open_connections()
   clock <- local_step_clock()
-  # Ten steps of a second each, and one that finds the end.
-  local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
+  # Ten full steps of a second each, and one for the byte that is left.
+  local_fake_transfer(coded_script(gzip_bytes(raw(655361))))
   hop <- coded_hop(coded_policy(total_timeout = 5))
   r <- ssrf_fetch(hop)
   expect_identical(r$cause, "timeout")
@@ -614,7 +661,7 @@ test_that("total_timeout is checked before every step", {
       if (moved) "Location: /b\r\n"
     )
     status <- if (moved) 302L else 200L
-    coded_script(gzip_bytes(raw(655360)), fields, status)
+    coded_script(gzip_bytes(raw(655361)), fields, status)
   })
   policy <- coded_policy(total_timeout = 15, max_redirects = 1)
   r <- ssrf_fetch_chain("http://a.example.invalid/", policy, request = list())
@@ -649,7 +696,7 @@ test_that("one body is unpacked at a time, and the other hops go on", {
     if (startsWith(opts$url, "http://plain")) {
       return(coded_script(charToRaw("x"), "", waits = 2L))
     }
-    coded_script(gzip_bytes(raw(655360)))
+    coded_script(gzip_bytes(raw(655361)))
   })
   hosts <- c("one", "two", "plain", "three")
   hops <- lapply(stats::setNames(nm = hosts), function(host) {
@@ -657,7 +704,7 @@ test_that("one body is unpacked at a time, and the other hops go on", {
   })
   results <- ssrf_fetch_batch(hops, 4)
   for (host in setdiff(hosts, "plain")) {
-    expect_identical(results[[host]]$body, raw(655360))
+    expect_identical(results[[host]]$body, raw(655361))
   }
   expect_identical(results$plain$body, charToRaw("x"))
   expect_identical(open$most, 1L)
@@ -671,7 +718,7 @@ test_that("one body is unpacked at a time, and the other hops go on", {
 test_that("a hop that waits to be unpacked still times out", {
   mock_answers("127.0.0.1")
   clock <- local_step_clock()
-  local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
+  local_fake_transfer(coded_script(gzip_bytes(raw(655361))))
   hops <- list(
     long = coded_hop(coded_policy(total_timeout = 100)),
     short = coded_hop(coded_policy(total_timeout = 6)),
@@ -883,6 +930,8 @@ test_that("no connection left to unpack with is not the body's fault", {
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(10))))
   hops <- lapply(rep("a", 4L), coded_hop, policy = coded_policy())
+  tiny <- coded_hop(coded_policy(max_response_size = 1))
+  long <- coded_script(gzip_bytes(noise(70000)))
   taken <- list()
   withr::defer(lapply(taken, close))
   repeat {
@@ -901,6 +950,10 @@ test_that("no connection left to unpack with is not the body's fault", {
   close(taken[[1L]])
   taken[[1L]] <- NULL
   two <- ssrf_fetch(hops[[4L]])
+  # One that the limit on the wire ended keeps that as its outcome.
+  taken <- c(taken, list(rawConnection(raw()), rawConnection(raw())))
+  local_fake_transfer(long)
+  expect_identical(ssrf_fetch(tiny)$detail$check, "compressed-bytes")
   for (r in list(none, one, again)) {
     expect_identical(r$cause, "protocol-error")
     expect_identical(r$detail$check, "unpack-error")
@@ -908,7 +961,20 @@ test_that("no connection left to unpack with is not the body's fault", {
   expect_identical(two$body, raw(10))
 })
 
-# The one failure of ssrfr's own that is an outcome is having no connection. A
+# Without R's line no body could be shown to be whole.
+test_that("nor is a reader that doesn't say which sum it computed", {
+  mock_answers("127.0.0.1")
+  local_fake_transfer(coded_script(gzip_bytes(raw(10))))
+  hop <- coded_hop()
+  before <- open_connections()
+  local_mocked_bindings(unpacker_said = function(unpacker) "")
+  r <- ssrf_fetch(hop)
+  expect_identical(r$cause, "protocol-error")
+  expect_identical(r$detail$check, "unpack-error")
+  expect_identical(open_connections(), before)
+})
+
+# The failures above are the only ones of ssrfr's own that are an outcome. A
 # defect ends the call, a batch's too, as it does without a coding (§2.7).
 test_that("any other error of R's is not taken for a lack of connections", {
   mock_answers("127.0.0.1")
@@ -926,7 +992,7 @@ test_that("any other error of R's is not taken for a lack of connections", {
 
 test_that("an interrupt during a step waits until the stream is back", {
   mock_answers("127.0.0.1")
-  local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
+  local_fake_transfer(coded_script(gzip_bytes(raw(655361))))
   hop <- coded_hop()
   before <- open_connections()
   restore <- restore_message_stream
@@ -942,7 +1008,7 @@ test_that("an interrupt during a step waits until the stream is back", {
 
 test_that("an interrupt while unpacking leaves nothing open", {
   mock_answers("127.0.0.1")
-  local_fake_transfer(coded_script(gzip_bytes(raw(655360))))
+  local_fake_transfer(coded_script(gzip_bytes(raw(655361))))
   read <- unpacker_read
   steps <- new.env(parent = emptyenv())
   steps$n <- 0L
@@ -1018,6 +1084,13 @@ test_that("observations count unpacked bytes, never packed ones", {
     expect_identical(unread$observed, 0)
     expect_identical(unread$retained, 0)
   }
+  # Nor when reading the header failed, so that nobody knows.
+  local({
+    local_mocked_bindings(attempt_address_coding = function(seen) stop("no"))
+    unread <- row(coded_script(packed))
+    expect_identical(unread$check, "callback-error")
+    expect_identical(unread$observed, 0)
+  })
   # As ever, a body with no coding counts.
   read <- row(coded_script(body, "Location: /a\r\n", 302L), policies$redirect)
   expect_identical(read$observed, 1e5)
@@ -1064,7 +1137,9 @@ test_that("a private capture keeps unpacked bytes, and says what was whole", {
     paste0(field, "no colon\r\n"),
     paste0("Bad Field: 1\r\n", field),
     "content-encoding : gzip\r\n",
-    "no colon\r\nTransfer-Encoding: gzip, chunked\r\n"
+    "no colon\r\nCONTENT-ENCODING: GZIP\r\n",
+    "no colon\r\nTransfer-Encoding: gzip, chunked\r\n",
+    "no colon\r\nTransfer-Encoding: chunked\r\n , gzip\r\n"
   )
   for (fields in broken) {
     unread <- capture(coded_script(packed, fields))

@@ -175,17 +175,18 @@ parse_boundary <- function(url) {
   # The target URI carries no fragment (§2.3). In a WHATWG serialization every
   # other `#` is percent-encoded; a host rurl left holding one (RURL-crsrkcoh)
   # is cut short here and then fails the agreement check below.
-  parse_boundary_wire(sub("#.*$", "", wire, useBytes = TRUE), ours, readings)
+  wire <- sub("#.*$", "", wire, useBytes = TRUE)
+  parse_boundary_wire(url, wire, ours, readings)
 }
 
 # parse_boundary() from the string libcurl is handed: `wire`, rurl's
-# serialization of the URL, and `ours`, rurl's parse of that URL. `readings`
-# are those made so far.
-parse_boundary_wire <- function(wire, ours, readings) {
+# serialization of `url`, and `ours`, rurl's parse of `url`. `readings` are
+# those made so far.
+parse_boundary_wire <- function(url, wire, ours, readings) {
   # §5.0: UTS #46 mapping deletes ignored code points, so a label holding only
   # those is empty in the serialization alone (`evil.example.­.` becomes
   # `evil.example..`). The wire's diagnostics are read as well as the input's.
-  diagnostics <- read_diagnostics(wire)
+  diagnostics <- diagnostics_of(wire, url, readings$input)
   readings["wire"] <- list(diagnostics)
   check <- parse_boundary_wire_check(wire, diagnostics)
   if (!is.null(check)) {
@@ -377,7 +378,7 @@ hosts_agree_values <- function(ours, theirs) {
 # name. Returns a list: `finding` or NULL, and `received`, rurl's diagnostics
 # of the string the hop received, NULL when they could not be read.
 host_policy <- function(hop, policy) {
-  received <- read_received_diagnostics(hop$received, hop$scheme)
+  received <- read_received_diagnostics(hop)
   finding <- if (is.null(received)) {
     new_finding("parse", 6L, host = hop$host, check = "diagnostics")
   } else if (any(received %in% numeric_literal_shapes)) {
@@ -388,18 +389,19 @@ host_policy <- function(hop, policy) {
   list(finding = finding, received = received)
 }
 
-# read_diagnostics() of the string the hop received, or NULL. A reference that
+# rurl's diagnostics of the string the hop received, or NULL. A reference that
 # starts with two slashes names its own host and takes the base's scheme, so
-# it is read with that scheme, `scheme`, written in front. On its own it is no
-# URL under WHATWG: rurl 4.0.0 reports nothing about its host, and rurl 3.1.0
-# reports on `//host` but not on `\\host`, `/\host` or `///host` (ssrfr#25).
-# Only such a reference is changed, and a hop with no base never gets here with
-# one, since step 2 refuses it. `scheme` is the hop's, which is the base's
-# here. The two slashes are found as WHATWG reads them: past leading controls
-# and spaces, `\` as `/`, tabs and newlines between them ignored.
+# it is read with that scheme written in front. On its own it is no URL under
+# WHATWG: rurl 4.0.0 reports nothing about its host, and rurl 3.1.0 reports on
+# `//host` but not on `\\host`, `/\host` or `///host` (ssrfr#25). Only such a
+# reference is changed, and a hop with no base never gets here with one, since
+# step 2 refuses it. The scheme is the hop's, which is the base's here. The two
+# slashes are found as WHATWG reads them: past leading controls and spaces, `\`
+# as `/`, tabs and newlines between them ignored.
 # The scheme goes in after those controls and spaces, as bytes, so the rest of
 # the string reaches rurl as it was received, in any encoding.
-read_received_diagnostics <- function(received, scheme) {
+read_received_diagnostics <- function(hop) {
+  received <- hop$received
   slashes <- "^[\\x01-\\x20]*(?=[/\\\\][\\t\\n\\r]*[/\\\\])"
   found <- regexpr(slashes, received, perl = TRUE, useBytes = TRUE)
   if (found == 1L) {
@@ -407,9 +409,27 @@ read_received_diagnostics <- function(received, scheme) {
     before <- seq_along(bytes) <= attr(found, "match.length")
     encoding <- Encoding(received)
     received <- rawToChar(
-      c(bytes[before], charToRaw(paste0(scheme, ":")), bytes[!before])
+      c(bytes[before], charToRaw(paste0(hop$scheme, ":")), bytes[!before])
     )
     Encoding(received) <- encoding
   }
-  read_diagnostics(received)
+  diagnostics_of(received, hop$url, hop$readings$input)
+}
+
+# rurl's diagnostics of `text`. A hop asks for those of three strings: the URL
+# it parsed, that URL's serialization and the string it received (§5.0, §12
+# step 6). When `text` is `url`, whose diagnostics `known` this hop has already
+# read, they are the answer; every other string is read on its own, and so is
+# one whose reading failed.
+diagnostics_of <- function(text, url, known) {
+  if (!is.null(known) && same_string(text, url)) {
+    return(known)
+  }
+  read_diagnostics(text)
+}
+
+# Whether two strings are the same bytes in the same encoding: identical() may
+# call two strings in different encodings equal.
+same_string <- function(a, b) {
+  identical(charToRaw(a), charToRaw(b)) && identical(Encoding(a), Encoding(b))
 }

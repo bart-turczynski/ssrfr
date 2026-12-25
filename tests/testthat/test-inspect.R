@@ -511,6 +511,56 @@ test_that("unreadable diagnostics for the received string refuse at step 6", {
   expect_identical(resolver$seen$calls, 0L)
 })
 
+# §5.0, §12 step 6: the URL parsed, its serialization and the string received
+# are each read, and one string is read once however many of the three it is.
+test_that("each string's diagnostics are read once in a hop", {
+  read <- dep_rurl_diagnostics
+  seen <- new.env(parent = emptyenv())
+  local_mocked_bindings(dep_rurl_diagnostics = function(url) {
+    seen$urls <- c(seen$urls, url)
+    read(url)
+  })
+  asked <- function(url, base = NULL) {
+    seen$urls <- NULL
+    expect_identical(ssrf_inspect_url(url, base = base)$code, NA_character_)
+    seen$urls
+  }
+  same <- "http://example.com/x"
+  expect_identical(asked(same), same)
+  upper <- "http://EXAMPLE.com/x"
+  expect_identical(asked(upper), c(upper, same))
+  fragment <- "http://example.com/x#f"
+  expect_identical(asked(fragment), c(fragment, same))
+  # A base is a URL of its own, read apart.
+  base <- "http://prev.example/"
+  expect_identical(asked("//example.com/x", base), c(base, same))
+  expect_identical(asked(same, same), c(same, same))
+  expect_identical(
+    asked("/x", "http://example.com/"),
+    c(
+      "http://example.com/",
+      same,
+      "/x"
+    )
+  )
+})
+
+# A reading is reused only for the very same string: two strings R calls equal
+# can differ in their bytes, and rurl reads the bytes.
+test_that("a reading is not reused for another spelling of the string", {
+  utf8 <- "http://\u00e9.example/"
+  latin1 <- iconv(utf8, "UTF-8", "latin1")
+  expect_identical(utf8, latin1)
+  local_mocked_bindings(dep_rurl_diagnostics = function(url) "read")
+  expect_identical(diagnostics_of(utf8, utf8, "known"), "known")
+  expect_identical(diagnostics_of(latin1, utf8, "known"), "read")
+  bytes <- utf8
+  Encoding(bytes) <- "bytes"
+  expect_identical(diagnostics_of(bytes, utf8, "known"), "read")
+  # A reading that failed is no answer to reuse.
+  expect_identical(diagnostics_of(utf8, utf8, NULL), "read")
+})
+
 # §5.0: only an `xn--` label that is not a genuine A-label refuses as `parse`.
 # A genuine A-label, and the strict domain-to-ASCII failures WHATWG accepts (an
 # underscore, an edge hyphen, a label over 63 octets), reach the address gates

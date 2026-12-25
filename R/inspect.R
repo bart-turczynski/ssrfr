@@ -68,6 +68,9 @@ inspect_hop <- function(url, policy, base = NULL, resolve = FALSE) {
 #' the operational cause `"unresolvable"`. An address host, or a URL an
 #' earlier check refuses, is never resolved.
 #'
+#' `rurl` remembers the URLs it parsed. To inspect many in one session, see
+#' "Memory in a long session" in [ssrf_prepare_hop()].
+#'
 #' @param url The URL, a single string.
 #' @param policy The policy to inspect it under, from [ssrf_policy()].
 #' @param base The URL of the previous hop, a single string, when `url` came

@@ -44,14 +44,16 @@ connected_cause <- function(error) {
 #' (`accept_encoding`), each address tried and the seconds its chain has used
 #' (`elapsed`): in lookups and fetches, `budget$elapsed` of them before this
 #' fetch. A recorded status alone does not mean the fetch succeeded: a
-#' size-limit failure and a `"redirect-limit"` refusal record one too.
+#' `"redirect-limit"` refusal and a body that `ssrfr` gave up on record one
+#' too.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be
 #' established; a request is never sent twice. After connecting, `ssrfr`
 #' confirms from libcurl's trace that the connection went to the pinned
 #' address; if it cannot, the fetch fails as `"pin-mismatch"` without trying
-#' another address.
+#' another address. An attempt that ran out of time before libcurl began to
+#' connect has nothing to confirm, and counts as a connection that timed out.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a
@@ -135,17 +137,20 @@ connected_cause <- function(error) {
 #'   `detail$status`, the final response's status, which
 #'   `binding$state$status` records too, and `detail$observed_bytes`, the
 #'   decoded body bytes read when it passed the limit. So a `404` with a large
-#'   body stays distinguishable from a large `200`. The status is left out
-#'   when libcurl's and the status line's disagree. A header limit
-#'   (`"header"`) records none, nor does a compressed body stopped for its
-#'   size on the wire (`"compressed-bytes"`). Such a binding records no
-#'   response and no `Location`, so it is never a `from`.
+#'   body stays distinguishable from a large `200`. A compressed body stopped
+#'   for its size on the wire (`"compressed-bytes"`) carries the status alone.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
 #'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
 #'   the body is not at fault: R could not open the connections `ssrfr`
 #'   unpacks with, because all it has were in use, or this version of R does
-#'   not report the checksum `ssrfr` compares.
+#'   not report the checksum `ssrfr` compares. Both carry the status too: a
+#'   `404` stays a `404` when its body can't be read.
+#'
+#'   The status is left out when libcurl's and the status line's disagree. A
+#'   header limit (`"header"`) records none. A binding whose fetch failed
+#'   records no response and, at these checks, no `Location`, so it is never a
+#'   `from`.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
@@ -211,7 +216,9 @@ fetch_entry <- function(binding, obs, private = NULL) {
 #   status, location_count, location  what the binding records (§2.3)
 #   response  the response, which a connected attempt has when it has no
 #             `cause` and did not end in step 13
-#   observed_bytes  at the decoded-body check, the decoded bytes reached
+#   observed_bytes  at the decoded-bytes check, the decoded bytes reached
+#   pin       what the pin check found: "match", why it is a mismatch, or
+#             "absent" when no connection was begun
 #   accepted  the decoded bytes accepted, a body_accepted()
 #   cut_short whether libcurl, a callback or a limit ended the transfer, or
 #             the unpacking, before its end
@@ -230,7 +237,8 @@ new_account <- function(
   location_count = NULL,
   location = NULL,
   response = NULL,
-  observed_bytes = NULL
+  observed_bytes = NULL,
+  pin = if (ending == "pin-mismatch") check else "match"
 ) {
   list(
     ending = ending,
@@ -244,6 +252,7 @@ new_account <- function(
     location = location,
     response = response,
     observed_bytes = observed_bytes,
+    pin = pin,
     accepted = NULL,
     cut_short = NULL,
     unread = FALSE,
@@ -446,6 +455,7 @@ body_measured <- function(chunks) {
 attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
+  seen$taken <- character()
   seen$header <- new_header()
   seen$body <- new_body()
   seen$packed <- NULL
@@ -487,7 +497,9 @@ attempt_address_header_check <- function(seen, policy, binding) {
 }
 
 # The debug callback, which keeps the trace's `Trying` and `Connected to`
-# lines. Every text match here is byte by byte: a trace line may carry
+# lines, and those that say what libcurl took in place of the host
+# (pin_taken()). Only type 0 is libcurl's own text; headers and data have
+# others. Every text match here is byte by byte: a trace line may carry
 # obs-text, and a failed translation would warn with the line's bytes
 # (INV-12).
 attempt_address_debug <- function(seen) {
@@ -500,6 +512,11 @@ attempt_address_debug <- function(seen) {
         seen$trace,
         grep("^(Trying|Connected to) ", lines, value = TRUE, useBytes = TRUE)
       )
+      # Kept whole: one of several lines may quote something, and pin_taken()
+      # takes none from it.
+      if (any(grepl("^Connecting to ", lines, useBytes = TRUE))) {
+        seen$taken <- c(seen$taken, paste(lines, collapse = "\n"))
+      }
     }
     NULL
   }
@@ -679,7 +696,8 @@ attempt_address_progress <- function(seen, header_check) {
 # --- how an attempt ended -----------------------------------------------------
 
 # The account of a transfer's pin mismatch, or NULL when the trace confirms the
-# pin. INV-5: the detector runs on every attempt, whatever its outcome.
+# pin or there was no peer to confirm (attempt_address_never_began()). INV-5:
+# the detector runs on every attempt, whatever its outcome.
 # Absent or unreadable evidence is a mismatch (§6.6), and so is a trace
 # whose callback failed: evidence it may have missed cannot confirm the pin.
 # The mismatch names every callback that failed (`transfer$failed`, which
@@ -694,10 +712,40 @@ attempt_address_pin <- function(seen, transfer, address, binding) {
   if (pin == "match" && !traced) {
     pin <- "trace-error"
   }
+  if (pin == "absent" && attempt_address_never_began(seen, transfer, address)) {
+    return(NULL)
+  }
   if (pin != "match") {
     return(new_account("pin-mismatch", 11L, check = pin, callback = failed))
   }
   NULL
+}
+
+# Whether an attempt ran out of time before libcurl began to connect, so that no
+# peer was ever dialed (INV-5, §6.6). The process may stand still between the
+# start of a transfer and libcurl's first turn at it, or start one with a few
+# milliseconds left. libcurl then gives up without a `Trying` line. All of this
+# has to hold: libcurl's timeout, its timers unset, its word that it took the
+# pinned `address` in place of the host, no line that names a peer, no byte of a
+# response, and no callback of ssrfr's that failed or stopped the transfer. Any
+# other attempt without evidence is a mismatch. Without that word libcurl may
+# have looked the host up itself, and the time may have run out on that: a pin
+# that did not hold. The timers don't depend on the wording of the trace.
+# libcurl sets `namelookup` before it dials, `connect` when a connection is
+# made, though not always before the TLS handshake, and `pretransfer` before it
+# sends a request, over a connection it found open too.
+attempt_address_never_began <- function(seen, transfer, address) {
+  timers <- attempt_times(transfer)[c("namelookup", "connect", "pretransfer")]
+  all(
+    identical(transfer$error, "curl_error_operation_timedout"),
+    identical(unname(timers), c(0, 0, 0)),
+    pin_taken(seen$taken, address),
+    !length(seen$trace),
+    !length(transfer$headers),
+    isFALSE(seen$body_started),
+    isFALSE(transfer$aborted),
+    !length(transfer$failed)
+  )
 }
 
 # The account of a transfer that libcurl ended before a connection was
@@ -712,7 +760,8 @@ attempt_address_unconnected <- function(seen, transfer) {
     timed_out <- transfer$error == "curl_error_operation_timedout"
     return(new_account(
       if (timed_out) "connect-timeout" else "connect-failed",
-      10L
+      10L,
+      pin = if (length(seen$trace)) "match" else "absent"
     ))
   }
   NULL
@@ -773,25 +822,45 @@ attempt_address_recorded <- function(seen, transfer, binding) {
     return(NULL)
   }
   # A limit a callback reached ends the transfer, which the wrapper
-  # cancels, as that record says. At the decoded-body check the header was
-  # whole and passed its limits, so the failure carries the final status,
-  # which the binding records too, and the decoded bytes reached (§6.6).
-  # The binding still records no response (§2.3), unless truncate_body kept
-  # a 2xx body's first max_response_size bytes and the status libcurl
-  # reports is that 2xx: then the cut body is the response (§5.3).
-  if (identical(record$check, "decoded-bytes")) {
-    status <- observed_status(seen$header, transfer$status)
-    if (seen$body$cut && is_success(status)) {
-      return(attempt_address_response(seen, transfer, binding))
-    }
-    return(attempt_address_ended_at_limit(
-      record,
-      status = status,
-      observed_bytes = seen$body$reached
-    ))
+  # cancels, as that record says.
+  if (record$check %in% body_checks) {
+    attempt_address_body_ended(record, seen, transfer, binding)
+  } else {
+    attempt_address_ended_at_limit(record)
   }
-  attempt_address_ended_at_limit(record)
 }
+
+# The account of an attempt whose `record` is of a check of its body. The
+# header was whole then and passed its limits, so the failure carries the final
+# status, which the binding records too (§6.6). The binding still records no
+# response (§2.3), unless truncate_body kept a 2xx body's first
+# max_response_size bytes and the status libcurl reports is that 2xx: then the
+# cut body is the response (§5.3).
+attempt_address_body_ended <- function(record, seen, transfer, binding) {
+  status <- observed_status(seen$header, transfer$status)
+  if (!identical(record$check, "decoded-bytes")) {
+    return(attempt_address_ended_at_limit(record, status = status))
+  }
+  if (seen$body$cut && is_success(status)) {
+    return(attempt_address_response(seen, transfer, binding))
+  }
+  attempt_address_ended_at_limit(
+    record,
+    status = status,
+    observed_bytes = seen$body$reached
+  )
+}
+
+# The checks that end a body: too many decoded bytes, too many on the wire, a
+# coding ssrfr doesn't take or a gzip body that isn't one whole layer, and no
+# reader to unpack with (§5.3, §6.6). None is reached before the final header
+# block has arrived whole and within its limits.
+body_checks <- c(
+  "decoded-bytes",
+  "compressed-bytes",
+  "content-coding",
+  "unpack-error"
+)
 
 # The account of a transfer no callback's record decided, read once it has
 # completed: a header limit or a 3xx past the redirect budget, a transport
@@ -978,11 +1047,11 @@ header_stop_redirect <- function(header, policy, status, reported) {
   }
 }
 
-# The final status of a transfer a body limit ended (§6.6), or NULL: the
-# status libcurl reports, when it is the status line of `header`'s ended final
-# block, which had arrived whole once a body byte did. The status is
-# transport-observed (§2.3): when the two disagree, or libcurl reports none,
-# none is recorded.
+# The final status of a transfer that a check of its body ended (§6.6), or
+# NULL: the status libcurl reports, when it is the status line of `header`'s
+# ended final block, which had arrived whole once a body byte did. The status
+# is transport-observed (§2.3): when the two disagree, or libcurl reports
+# none, none is recorded.
 observed_status <- function(header, reported) {
   status <- header_ended_status(header)
   if (!is.null(status) && isTRUE(status_agrees(status, reported))) {

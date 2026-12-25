@@ -141,6 +141,16 @@ without userinfo, header values or the body, the query of its URL shown as
 \verb{?<query withheld>} (\verb{$url} keeps it). It holds the policy by value, so a
 later change to the policy object does not reach it.
 }
+\section{Memory in a long session}{
+
+\code{rurl}, which parses the URLs, remembers up to 100,000 of them until the
+session ends, at a few KB each. An application that checks many different
+URLs in one session can lower the limit, as with
+\code{rurl::rurl_cache_config(max_full_parse = 1000)}. That is a setting of the
+whole session, so \code{ssrfr} never changes it. No outcome depends on it.
+\code{\link[=ssrf_inspect_url]{ssrf_inspect_url()}} fills the same memory.
+}
+
 \examples{
 policy <- ssrf_policy()
 

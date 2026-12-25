@@ -10,11 +10,13 @@
 # every parse vector through the parse boundary. The readers and the L2
 # harness live in helper-corpus.R.
 #
-# A pending row is never skipped (§7.2): its marker is asserted, and so is the
-# fact that its expectation still does not hold, so the day the upstream fix
-# lands the test fails and the row is promoted to active. That second check
-# skips on CRAN, where an upstream release would fail it rather than any
-# change here.
+# A pending row is never skipped (§7.2). Its marker is asserted, and so is its
+# outcome. For a verdict vector the installed dependencies are asked first:
+# with the upstream fix the row must have its final code, without it the refusal
+# it has today, so the test holds with either release (#4). A parse vector has
+# no such question yet: its expectation must still not hold, so that the day the
+# fix lands the test fails and the row becomes active. That check skips on
+# CRAN, where an upstream release would fail it rather than any change here.
 
 # A field may carry only the escapes defined in fixtures/README.md.
 has_bad_escape <- function(x) {
@@ -212,27 +214,26 @@ test_that("every active L0 verdict vector is decided at L0 with its code", {
   }
 })
 
-test_that("pending L0 verdict vectors keep their marker and still differ", {
+test_that("pending L0 verdict vectors follow what the installed rurl reads", {
   v <- read_corpus("verdict-vectors.tsv")
   rows <- v[v$layer == "L0" & startsWith(v$status, "pending:"), ]
   # V0350 became active with rurl 3.1.0 (SSRF-imtdxdym). V0541 and V0542, and
-  # their bare-`metadata` counterparts V0551 and V0552, wait on rurl or
-  # punycoder reading a percent-encoded trailing full stop (SSRF-shdndpga);
-  # until then they refuse as `parse`. test-binding.R asserts, on CRAN too,
-  # that these four URLs refuse whichever code they reach; this loop does
-  # not. A row marked pending later is named here, and its refusal asserted
-  # there.
+  # their bare-`metadata` counterparts V0551 and V0552, end in a
+  # percent-encoded full stop, which rurl reads only since a version later than
+  # the oldest ssrfr accepts (#4). Where it does, the rows have their final
+  # code; where it does not, the host is unreadable and the refusal is `parse`.
+  # test-binding.R asserts the same of ssrf_prepare_hop(). A row marked pending
+  # later is named here, with what decides it.
   expect_identical(rows$id, c("V0541", "V0542", "V0551", "V0552"))
-  # The tripwire below fails the day the upstream fix lands, so on CRAN it
-  # would fail on that release rather than on any change here.
-  skip_on_cran()
+  # A later oldest version reads them: mark the rows active when this fails.
+  imports <- read.dcf(system.file("DESCRIPTION", package = "ssrfr"), "Imports")
+  expect_match(imports[1, 1], "rurl \\(>=\\s+3\\.1\\.0\\)")
   for (i in seq_len(nrow(rows))) {
-    expect_false(
-      identical(inspect_row(rows[i, ]), rows$code[i]),
-      label = paste(
-        rows$id[i],
-        "now meets its expectation: the upstream fix has landed, mark it active"
-      )
+    fixed <- reads_encoded_stop(rows$input[i])
+    expect_identical(
+      inspect_row(rows[i, ]),
+      if (fixed) rows$code[i] else "parse",
+      label = paste(rows$id[i], if (fixed) "read by rurl" else "unreadable")
     )
   }
 })
@@ -462,7 +463,7 @@ test_that("pending parse vectors keep their marker and still differ", {
   # None is pending since P0060-P0062 became active (rurl 3.1.0,
   # SSRF-imtdxdym); a row marked pending later is named here.
   expect_identical(rows$id, character())
-  # As for the L0 rows: the tripwire would fail on an upstream release.
+  # The tripwire would fail on an upstream release.
   skip_on_cran()
   for (i in seq_len(nrow(rows))) {
     expect_false(

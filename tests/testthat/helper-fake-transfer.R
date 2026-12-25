@@ -11,7 +11,7 @@
 #            is called after it. The wrapper may trace until its round ends;
 #            the fake does not;
 #   result   every field the wrapper returns, with its type;
-#   shape    an open transfer: round(), result() and close().
+#   shape    an open transfer: round(), result(), close() and message().
 #
 # test-helper-fake-transfer.R runs the fake and the wrapper on the same
 # loopback exchanges and compares the result, the stop rule and the order of
@@ -32,10 +32,13 @@
 #             After a stop in a progress call, `headers`, `status` and
 #             `error` are what the rest of libcurl's round brought, so script
 #             only what had arrived unless the test is about that rest
+#   message   libcurl's text about `error`, which message() gives when there
+#             is one
 #   connect   seconds until the connection was open, 0 when it never was
 #   address   the address the trace names; by default the one `opts` pins,
 #             as libcurl dials it
-#   trace     the trace text in full, in place of the `Trying` line
+#   trace     libcurl's texts in the trace, a call each, in place of the
+#             `Trying` line
 #   progress  the header buffer at each progress call; by default one call,
 #             made while nothing has arrived
 #   failed    labels of callbacks to report as failed, though none did
@@ -46,12 +49,15 @@
 #             above, so that transfers can overlap
 #   on_delivery, on_end  functions called before each body delivery and once
 #             the callbacks are done, for a test that moves its clock there
+#   times     libcurl's timers to report in place of the usual: `connect` for
+#             every phase from the connection on, and 0 before it
 #   extra     fields the wrapper does not return, added to the result
 transfer_script <- function(
   headers = raw(),
   body = list(),
   status = 200L,
   error = NULL,
+  message = "libcurl's text",
   connect = 0.01,
   address = NULL,
   trace = NULL,
@@ -62,6 +68,7 @@ transfer_script <- function(
   waits = 0L,
   on_delivery = function() NULL,
   on_end = function() NULL,
+  times = NULL,
   extra = list()
 ) {
   as.list(environment())
@@ -148,7 +155,10 @@ fake_transfer <- function(script, opts, log, callbacks, attempt) {
       NA_real_
     },
     result = function() state$result,
-    close = function() log$open <- setdiff(log$open, attempt)
+    close = function() log$open <- setdiff(log$open, attempt),
+    message = function() {
+      if (!is.null(state$result$error)) charToRaw(script$message)
+    }
   )
 }
 
@@ -218,7 +228,9 @@ play_script_trace <- function(script, opts, callbacks, call_back) {
     text <- trying_line(opts, address)
   }
   call_back("debug", function() {
-    callbacks$debug(0L, charToRaw(text))
+    for (one in text) {
+      callbacks$debug(0L, charToRaw(one))
+    }
     TRUE
   })
 }
@@ -252,6 +264,7 @@ script_result <- function(script, run) {
     starttransfer = script$connect,
     total = script$connect
   )
+  times[names(script$times)] <- script$times
   failed <- union(run$failed, script$failed)
   c(
     list(

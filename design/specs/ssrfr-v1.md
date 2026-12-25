@@ -398,10 +398,10 @@ whose response is not a followed redirect is an operational error.
 
 A recorded status does not by itself mean a successful response. A binding
 also records the status of a fetch that ended without one: a 3xx refused as
-`redirect-limit` (§12 step 13), and a body that exceeded `max_response_size`
-(§6.6). Success is recorded separately, and only a binding that records it is
-accepted as `from`, so neither of these is, whatever its status. *Amended
-2026-10-21* (`SSRF-hotiouqk`). A 2xx body that §5.3's `truncate_body` returns
+`redirect-limit` (§12 step 13), and a body that passed a size limit or could not
+be unpacked (§6.6). Success is recorded separately, and only a binding that
+records it is accepted as `from`, so neither of these is, whatever its status.
+*Amended 2026-10-21* (`SSRF-hotiouqk`) *and 2026-12-25* (#40). A 2xx body that §5.3's `truncate_body` returns
 cut at the limit is a response, and its binding records success; a 2xx is
 never a followed redirect, so it is not accepted as `from` either. *Amended
 2026-11-05* (`SSRF-pnzhhlve`).
@@ -1645,12 +1645,25 @@ A separate closed enum, `kebab-case`:
 | Cause | Meaning |
 |---|---|
 | `unresolvable` | resolution failed, returned no address, or returned an answer `raddr` cannot parse as an address (INV-11: the hop does not proceed) |
-| `pin-mismatch` | the observed peer is not the pinned address, **or peer evidence is absent or malformed** (INV-5; `r-binding.md` §6). Absence of evidence is never a match. |
+| `pin-mismatch` | the observed peer is not the pinned address, **or peer evidence is absent or malformed** (INV-5; `r-binding.md` §6). Absence of evidence is never a match; the one attempt that ends as a timeout instead is described below the table. |
 | `connect-failed` | no validated address accepted a connection |
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
 | `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3) |
+
+An attempt without peer evidence ends as a connect timeout only when all of this
+holds: libcurl reports a timeout; its timers `namelookup`, `connect` and
+`pretransfer` are all 0, so it had no address ready to dial, no connection and
+no request ready to send; its trace shows that it took the pinned address in
+place of the host and names no peer; no header or body byte arrived; and no
+callback of `ssrfr` failed or stopped the transfer. No request was sent then, so
+nothing is withheld. The attempt fails over as any connect timeout does (§2.5).
+Every other attempt without evidence is `pin-mismatch`. One that lacks only
+libcurl's word about the pinned address may have spent its time on a lookup of
+libcurl's own, under a pin that did not hold (INV-5). One that lacks only an
+unset timer may have dialed a peer that its trace names in words `ssrfr` does
+not know. *Amended 2026-12-25* (#33).
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -1673,18 +1686,24 @@ tell a `404` with a large body from a large `200`. The status is transport-obser
 recorded only when it is the final status line's, so when the two disagree, or
 libcurl reports none, the failure carries `observed_bytes` alone. A `header`
 failure carries neither: `ssrfr` reads no status out of a header that failed
-its limits. Nor does a `compressed-bytes` failure, whose decoded size is not
-known. `Location` is not recorded (`location` and `location_count`
+its limits. A `compressed-bytes` failure carries the `status` by the same rule,
+and no `observed_bytes`, since its decoded size is not known. `Location` is not
+recorded (`location` and `location_count`
 stay unset): no size-limit failure is followed, a 3xx whose body passed the
 limit included, so a recorded target would serve only to mistake the failure
-for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`).
+for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`) *and 2026-12-25*
+(#40).
 
-Two checks of `protocol-error` belong to a body with a content coding (§5.3), and
-neither carries a status. `content-coding` is a coding `ssrfr` does not take, or a
+Two checks of `protocol-error` belong to a body with a content coding (§5.3).
+`content-coding` is a coding `ssrfr` does not take, or a
 gzip body that is damaged, breaks off or has more after it. `unpack-error` is a
 fault on `ssrfr`'s own side: R had no connection left to unpack with, or its
 gzip reader does not say which CRC it computed (ADR 0010, item 9). *Amended
-2026-12-25* (#36).
+2026-12-25* (#36). Both are reached only once the final header block is whole
+and within its limits, so the failure carries the `status`, and the binding
+records it, as at the `decoded-bytes` check: a `404` whose body cannot be read
+is still told apart from a server that does not answer. `Location` is not
+recorded here either. *Amended 2026-12-25* (#40).
 
 When failover (§2.5) exhausts the validated addresses, the cause is `timeout`
 only if every attempt ended because `connect_timeout` elapsed, and
@@ -1773,7 +1792,7 @@ of a field in a record built without a binding.
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
 | `attempts` | character | each connection attempt as the address and how it ended (`state$attempts`); `character(0)` when none was made | `character(0)` |
-| `status` | integer | the transport-observed status the binding records (§2.3), including that of a `redirect-limit` refusal or a `decoded-bytes` failure (§6.6); `NA_integer_` when none | `NA_integer_` |
+| `status` | integer | the transport-observed status the binding records (§2.3), including that of a `redirect-limit` refusal or of a failure at a check of the body (`decoded-bytes`, `compressed-bytes`, `content-coding` or `unpack-error`; §6.6); `NA_integer_` when none | `NA_integer_` |
 | `redirect` | list or `NULL` | the binding's redirect record (§2.5): `from_hop`, `status`, `cross_origin`, `method` (named `from`, `to`), `body_dropped`, `dropped` (lowercase field names only); `NULL` on a first hop | `NULL` |
 | `downgrade` | logical | the binding's `downgrade` (§2.5): `TRUE` when the hop was an `https` to `http` redirect that `allow_downgrade` admitted (§5.3), `FALSE` otherwise | `NA` |
 | `result` | string | `"response"`, `"refusal"` or `"failure"`, the outcome's class, so a log branches without string matching on a code (§6.2) | the same |
@@ -1910,9 +1929,10 @@ classifying or resolving again. No TTL or CNAME inference.
 **Fetch.** Index rows by actual attempt ordinal in R/engine.R, including
 unsuccessful attempts and callback stops. Never split the state strings to
 recover facts. Record the validated index, applied connect and total
-timeouts in milliseconds, protocol restriction mode, pin check result,
-stop stage, callback, check, limit and normalized failure category where
-known. Keep attempt endings distinct from the final hop outcome, including
+timeouts in milliseconds, protocol restriction mode, pin check result (`absent`
+also for the one attempt without evidence that §6.6 ends as a connect timeout;
+*amended 2026-12-25*, #33), stop stage, callback, check, limit and normalized
+failure category where known. Keep attempt endings distinct from the final hop outcome, including
 a later budget failure. No row for an address skipped on deadline.
 Count decoded bytes retained separately from bytes observed through the
 last delivery (including the chunk crossing the cap). Mark the latter
@@ -2014,13 +2034,13 @@ what the operator selects for this hop, from the original guarded attempt.
 #### One owner and one attempt
 
 - A separate `ssrf_fetch_private(binding, header_bytes = 0,
-  failure_bytes = 0, reports = FALSE)` spends the binding once through
-  the same fetch core as §6.9. Only a trusted operator selects these
+  failure_bytes = 0, reports = FALSE, errors = FALSE)` spends the binding once
+  through the same fetch core as §6.9. Only a trusted operator selects these
   options. Each byte budget enables only its own sensitive component.
-  Zero disables it. Reports alone never enable content capture.
+  Zero disables it. Neither reports nor errors ever enable content capture.
 - Require one finite whole number per budget, from zero through 65536 bytes for headers
-  and 1048576 bytes for the decoded prefix, and a single nonmissing logical for
-  reports. Reject invalid options before starting the fetch with
+  and 1048576 bytes for the decoded prefix, and a single nonmissing logical each
+  for reports and errors. Reject invalid options before starting the fetch with
   `ssrfr_error_invalid_argument`, without quoting values. These ceilings
   bound the extra copy independently of raisable policy limits.
 - Return the unchanged §6.9 pair and a separate private capture in one
@@ -2031,8 +2051,9 @@ what the operator selects for this hop, from the original guarded attempt.
   collector, caller callback, file, live handle or automatic logging.
 - Select only the attempt that passed the existing pin check and did not end as
   `connect-failed` or `connect-timeout`: the one that ends failover. Associate it by original one-based attempt
-  ordinal, even beyond §6.9's row limit. Discard provisional data between
-  attempts. Never substitute an earlier attempt or carry options to a
+  ordinal, even beyond §6.9's row limit. Transport errors are the exception:
+  each row belongs to its own attempt, by ordinal. Discard provisional data
+  between attempts. Never substitute an earlier attempt or carry options to a
   redirect. No attempt, exhausted failover or a deadline before connection
   yields no selected attempt. On `pin-mismatch`, including missing transfer,
   missing or malformed evidence and trace failure, discard **all** capture
@@ -2106,13 +2127,14 @@ qualification applies to the observed count. The retained count can include
 a provisional slice that private extraction must exclude. Neither count
 measures transfer bytes or private storage.
 
-**Allocation and failure.** At most 1114112 bytes of extra payload per call,
+**Allocation and failure.** At most 1179648 bytes of extra payload per call,
 plus fixed metadata. Check lengths before copying. Fill bounded storage
 directly from the existing buffer and accepted chunks. Never concatenate
 the whole body for capture, retain a larger backing object, accumulate
-per-chunk metadata or hold a copy per address. Keep temporary allocations
-bounded by the selected caps as well. This bound excludes the ordinary
-transfer, §6.9 pair and any history the operator separately keeps.
+per-chunk metadata or, the rows of transport errors apart, hold a copy per
+address. Keep temporary allocations bounded by the selected caps as well. This
+bound excludes the ordinary transfer, §6.9 pair and any history the operator
+separately keeps.
 
 Isolate capture operations from guard operations. On a recoverable capture
 fault, including a warning promoted to an error, discard the affected
@@ -2121,6 +2143,30 @@ swallow guard errors. Those still propagate without a result. Preserve
 callback returns, cancellation, limit precedence, elapsed accounting and
 all deadline checks. Extra work costs time and can affect a wall-clock
 race. No extra reads, lookups, requests, retries or budget extensions.
+
+#### Transport errors (#29)
+
+With `errors = TRUE`, keep one row for each attempt of this hop that libcurl
+ended with an error, those that failed over included: the attempt's original
+one-based ordinal, `class` and `message`. `class` is the name of curl's error
+class: `curl_error_` and at most 64 lowercase letters, digits and underscores,
+else unavailable. `message` is the text curl reported with it, as an
+attribute-free raw vector of at most 1024 bytes, with `source_bytes`,
+`kept_bytes` and `capped`. Never decode it. An attempt a callback of `ssrfr`
+stopped has no row, since curl's error then describes the stop. Keep at most 64
+rows, chosen as in §6.9, and report how many were left out. In a row, `NA` marks
+what is unavailable; an unavailable message is `NULL`, an empty one `raw(0)`. No
+such attempt at all gives `not-applicable`.
+
+The message is libcurl's text for people. It can hold the requested host, the
+pinned address and port, and text the server chose, such as a name from its
+certificate or a header value. It differs between versions and TLS backends
+([measured](../evidence/2026-12-25-transport-errors.txt)). No decision of the
+guard reads it, and no cause, check or reason follows from it.
+
+The transport wrapper hands the message over only when the operator asked for
+it. In every other fetch as little as before leaves the wrapper: the class, and
+one flag read from the text (`r-binding.md` §5). *Amended 2026-12-25* (#29).
 
 #### Reported method and HTTP version (SSRF-jnfjvntj)
 
@@ -2162,12 +2208,13 @@ counts. Never report an unknown transfer count as zero or a lower bound.
 Only a deliberate operator action through
 `ssrf_extract_sensitive(result, component)` returns one selected component
 invisibly, with its metadata. Require an exact component name from
-`headers`, `failure_prefix`, `reported_method` and `reported_http_version`.
-No bulk export. Package print, format and structure methods for the wrapper,
-capture and extracted component show fixed labels only. No raw bytes, URL, query, header value or
-reported token in those renderings, warnings, errors, messages or logs.
-Never collect request headers, compressed debug bytes, trace buffers,
-condition text, proxy settings or TLS secrets.
+`headers`, `failure_prefix`, `reported_method`, `reported_http_version` and
+`errors`. No bulk export. Package print, format and structure methods for the
+wrapper, capture and extracted component show fixed labels only. No raw bytes,
+URL, query, header value or reported token in those renderings, warnings,
+errors, messages or logs.
+Never collect request headers, compressed debug bytes, trace buffers, proxy
+settings or TLS secrets, nor any condition text but the transport errors above.
 
 Response bytes can contain cookies, query secrets, echoed credentials,
 control sequences and arbitrary binary data. Extraction provides no access
@@ -2578,6 +2625,28 @@ From 2026-09-30 they are also logged here:
   and keep decoded bytes as they are unpacked. §14 has the guard decode. The
   `accept_encoding` a hop record holds (§6.8) is now `gzip`. No reason code,
   cause or misuse class changes.
+- **2026-12-25** (#40). The maintainer ratified the status at three more checks
+  in §6.6: `compressed-bytes`, `content-coding` and `unpack-error` carry the
+  transport-observed `status`, and the binding records it, as `decoded-bytes`
+  does. §2.3 and the `status` row of §6.8 follow. No reason code, cause, check or
+  misuse class changes.
+- **2026-12-25** (#33). The maintainer ratified one exception to "absent evidence
+  is a mismatch", in INV-5 and §6.6: an attempt that ran out of time before
+  libcurl began to connect ends as a connect timeout. It happened to six origins
+  in a long crawl whose process stood still for seconds. A peer that is not the
+  pinned address, a trace that cannot be read and missing evidence on anything
+  that connected are still `pin-mismatch`. The reviews narrowed the ratified
+  text by two conditions. libcurl's trace has to show that the pin was taken: a
+  slow lookup under a pin that did not hold would have met all the others. And
+  three of its timers have to be unset, not the connect time alone, which can stay 0
+  in a TLS handshake and over a connection that was open already. No reason code,
+  cause, check or misuse class changes.
+- **2026-12-25** (#29). The maintainer ratified one more component of §6.10's
+  private capture, `errors`: the class and the text of curl's error for each
+  attempt libcurl ended with one. It is off unless the operator asks. In a crawl
+  of a million sites, 3,373 TLS failures could not be told apart afterwards. No
+  reason code, cause, check or misuse class changes, and nothing decides
+  anything from the text.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -2810,7 +2879,9 @@ window between check and connect.
 **Verification requirement.** Where the platform permits observing the connected
 peer, the implementation MUST compare it against the validated set and fail if it
 does not match; absent or malformed evidence counts as a mismatch
-(§6.6). This is
+(§6.6). An attempt that ran out of time before the transport began to connect has
+no peer to compare: it ends as a connect timeout, not as a mismatch (§6.6;
+*amended 2026-12-25*, #33). This is
 a **detector, not the control** — it observes after `connect()` and cannot veto.
 It MUST NOT be presented as the gate.
 

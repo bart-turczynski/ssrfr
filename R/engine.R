@@ -211,6 +211,12 @@ service_fetch <- function(fetch, run) {
   # A round that failed leaves no result to read, and a transfer that can't be
   # closed is not read either.
   transfer <- if (!is.null(wait)) read_transfer(fetch$transfer)
+  private_error(
+    fetch$private,
+    length(fetch$endings) + 1L,
+    fetch$transfer,
+    transfer
+  )
   closed <- close_transfer(fetch$transfer)
   fetch$transfer <- NULL
   finish_attempt(fetch, if (closed) transfer)
@@ -438,9 +444,9 @@ attempt_failure <- function(fetch, cause, account) {
     check = account$check,
     limit = account$limit,
     callback = account$callback,
-    # At the decoded-body check alone the failure carries the status, beside
-    # the bytes reached (§6.6).
-    status = if (!is.null(account$observed_bytes)) account$status,
+    # Only at a check of the body does the failure carry the status, and only
+    # at the decoded-bytes check the bytes reached (§6.6).
+    status = if (isTRUE(account$check %in% body_checks)) account$status,
     observed_bytes = account$observed_bytes
   )
 }

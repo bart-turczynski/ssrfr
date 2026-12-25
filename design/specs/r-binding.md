@@ -591,10 +591,10 @@ becomes 7.85. What the matrix found is in spec §8 item 6.
   `ssrfr` never sees that line, and spec §2.3's count of `Location` lines
   cannot be read. Older libcurl (8.5.0, 8.14.1) delivers both lines, and
   `ssrfr`'s own check refuses them. To keep one refusal on every libcurl,
-  `dep_curl_transfer()` reduces curl's message to a flag, never keeping the
-  text (INV-12), and `ssrfr` reads that flag, the curl class and a header
-  buffer whose final block, not yet ended, has a `3xx` status line and
-  already a `Location` as its own `protocol-error` with check `location`; it
+  `dep_curl_transfer()` reduces curl's message to a flag; only a private fetch
+  that asks for the message itself can read it (INV-12, spec §6.10). `ssrfr`
+  reads that flag, the curl class and a header buffer whose final block, not
+  yet ended, has a `3xx` status line and already a `Location` as its own `protocol-error` with check `location`; it
   records the status only when libcurl reports the status line's, and no
   `Location` or count (`R/fetch.R`, `attempt_address_location_refused()`;
   `SSRF-xhobpkza`). The mocked-transfer cases run on every libcurl
@@ -674,8 +674,23 @@ refused` (probes 1 and 4; its `Trying` line is macOS's).
 Matching MUST fail safe:
 absence of an expected line, or a line that cannot be read, is the operational
 cause `pin-mismatch` (`ssrfr-v1.md` §6.6), never evidence of a correct
-connection. Prefer confirming the address we pinned appears over extracting an
-arbitrary address from prose.
+connection. One absence is a connect timeout instead: when the time to connect
+is over before libcurl gets to run, it fails the transfer as timed out with no
+`Trying` line and a connect time of 0. Its first line of text is then still
+`Connecting to hostname: 127.0.0.1`, which it writes when the pin's entry matches
+and only then: when the entry does not match, and the time runs out on a lookup of
+libcurl's own, everything else is the same and that line is missing. So it has to
+be there, on its own and with the pinned address. The timers `namelookup` and
+`pretransfer` have to be 0 as well: they don't depend on the trace's wording, and
+in a TLS handshake that gets no answer, or on a connection that was open already,
+the connect time can be 0 although a peer was reached **[verified]**
+([`2026-12-25-stall-before-connect.R`](../evidence/2026-12-25-stall-before-connect.R),
+whose output names the systems and the versions of libcurl;
+`ssrfr-v1.md` §6.6, *amended 2026-12-25*, #33). A libcurl that words it
+differently gives `pin-mismatch`. Running out of open files also leaves no
+`Trying` line, but another error, so it is still `pin-mismatch`. Prefer
+confirming the address we pinned appears over extracting an arbitrary address
+from prose.
 
 **Not settable** (fail with "unknown or unsupported type") **[verified]**:
 `prereqfunction`, `opensocketfunction`, `sockoptfunction`. `opensocketfunction`
@@ -706,7 +721,7 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 
 | Behavior | Spec | Layer | Technique | On CRAN |
 |---|---|---|---|---|
-| Verdicts and reason codes | §5, §6.5 | L0 | golden table | runs; the check that a pending row still differs `skip_on_cran()` |
+| Verdicts and reason codes | §5, §6.5 | L0 | golden table | runs; a pending row is held to what the installed `rurl` reads |
 | Guard host equals transport host, by value | INV-1, INV-2 | L0 | parse-vector corpus | runs; the check that a pending row still differs `skip_on_cran()` |
 | Parser disagreement refuses as `parse` (a MUST-test): the four fullwidth separators in a host (`design/evidence/2026-09-25-fullwidth-separators.R`), with the refusal asserted whatever `rurl`'s verdict | §4.1 | L0 | named test, beside the corpus rows | runs |
 | A wire string or parsed host that is not printable ASCII refuses as `parse` (a MUST-test): a U-label serialization refuses even when a mocked `curl_parse_url()` returns the A-label, before any resolver call; a mocked serialization `http://b%C3%BCcher.invalid/` refuses through the real `curl_parse_url()` (`design/evidence/2026-09-29-wire-ascii.R`) | §4.1, INV-6 | L0 | named test, beside the disagreement test | runs |
@@ -714,7 +729,7 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 | A host with an empty label refuses as `parse` at the parse boundary, check `empty-label`, before any resolver call: two trailing dots, an inner or a leading empty label, and two ideographic or fullwidth full stops, under a matching `deny_hosts` rule, on the guarded hop and through `base`, read from `rurl`'s `domain-empty-label` diagnostic (`rurl` 3.1.0); a single trailing root dot still meets the deny rule | §5.0 | L1 | named test with a recording resolver mock, beside corpus rows P0121–P0126 and V0553–V0558 | runs |
 | A failing dependency refuses: `get_parse_verdicts`, `safe_parse_url`, `curl_parse_url` and each `raddr` call, through their internal wrappers, made to `stop()` or return `NULL` or a wrong shape | INV-11, §5.3 | L1 + L3 | mocked wrappers; honeypot listener sees no connection | runs |
 | Minimized projection and redaction | INV-12, §2.2, §2.3, §6.4 | L0 | one projected value for every code and cause; `print`, `format` and conditions searched for planted userinfo, header value, body and proxy value; a URL query holding a secret is in no `print` or `format` of a binding, refusal, failure or inspection, which show `?<query withheld>` while the `url` field keeps it, and in no message, print or call of any exported condition class raised by a call given that URL (`test-binding.R`, `test-outcome.R`, `test-inspect.R`, `test-conditions.R`) | runs; the condition test if `webfakes` |
-| Trace matcher fails safe | INV-5, §6.6 | L0 | synthetic `debugfunction` traces (this file §6): none, garbled, another address → `pin-mismatch`; the pinned address → match, an IPv6 compared as a `raddr` value (INV-3) | runs |
+| Trace matcher fails safe | INV-5, §6.6 | L0 | synthetic `debugfunction` traces (this file §6): none, garbled, another address → `pin-mismatch`, but none in an attempt that ran out of time after libcurl took the pin and before it began to connect → a connect timeout, and only then: each condition broken alone, a pin that was not taken and a lookup that outlasts the time included, is `pin-mismatch` and ends the fetch, also with a real pause before `Trying` (L3); the pinned address → match, an IPv6 compared as a `raddr` value (INV-3) | runs |
 | Every spelling, same verdict | INV-3 | L0 | inherited spelling tables | runs |
 | L0 makes no network call | §1 | L0 | both seams mocked to `stop()` | runs |
 | Every handle carries the pin; TLS never weakened; §5 "never set" options absent | INV-6, INV-9, §14 | L0 | option-list builder | runs |
@@ -743,9 +758,10 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 | `Alt-Svc` has no effect | INV-10 | L2 | served header | if `webfakes` |
 | Timeouts; byte cap on a chunked body | §5.3, §14 | L2 | `res$delay()`, `res$send_chunk()` | if `webfakes`; wide margins |
 | Compression bomb: a `gzip` body under `max_response_size` on the wire and over it decoded → `response-too-large`, from `ssrfr`'s own counter, never `maxfilesize`; `total_timeout` re-checked once the body is whole | §5.3, §14 | L2 | served pre-compressed body | if `webfakes` |
-| Content codings (`test-unpack.R`): `gzip` and `x-gzip`, in any case, once, beside `identity` or empty list elements, are unpacked; `deflate`, `br`, `zstd`, two layers in one field or two, a name that is no token, and a `Transfer-Encoding` other than `chunked` end the transfer at the first body byte as `protocol-error`, check `content-coding`; a response with no body is not judged | §5.3, §6.6 | L2 | the scripted fake transfer | runs |
+| Content codings (`test-unpack.R`): `gzip` and `x-gzip`, in any case, once, beside `identity` or empty list elements, are unpacked; `deflate`, `br`, `zstd`, two layers in one field or two, a name that is no token, and a `Transfer-Encoding` other than `chunked` end the transfer at the first body byte as `protocol-error`, check `content-coding`, and keep the response's status; a response with no body is not judged | §5.3, §6.6 | L2 | the scripted fake transfer | runs |
 | A `gzip` body must be whole: every optional header part is read, a header part that never ends returns at once, and a wrong CRC or size, a missing end, data that makes no sense, bytes before the CRC, bytes or a member after the end are `content-coding`; no single flipped bit of five bodies gives another body; a body may have any CRC and hold any bytes, the marks included; the mark is never part of a body, a cut or a count; no two other sums are taken for the mark and the stated CRC, with or without a space between them; R's line about the CRC is known in every language and is not printed, whatever else reached the message stream is and changes nothing, and a caller's `sink()` is back in place | §5.3, §6.9, §6.10 | L1, L2 | the reader alone; the scripted fake transfer | runs |
-| Unpacking stops: `total_timeout` before each 64 KiB step of both readings, `max_response_size` one byte past it whatever size the body states, the wire limit during the download (`compressed-bytes`); an interrupt leaves no connection open; no connection to be had, or no line from R about the CRC, is `unpack-error`, and any other R error ends the call; in a batch one body is unpacked at a time, four steps a turn, and the other hops go on | §5.3, §2.7 | L2 | the scripted fake transfer, a clock that each step moves | runs |
+| libcurl's text about a failed transfer leaves the wrapper only for a private fetch that asked for it: a marker in it is in no outcome, binding, hop record, observation, condition or print, `pin-mismatch` withholds it for the earlier attempts too, and a fault while it is kept loses that component alone | §6.10 (#29), INV-12 | L0, L2 | the scripted fake transfer; certificates and broken answers on loopback (`test-private.R`) | runs; the second if `webfakes` |
+| Unpacking stops: `total_timeout` before each 64 KiB step of both readings, `max_response_size` one byte past it whatever size the body states, the wire limit during the download (`compressed-bytes`); each keeps the status but `total_timeout`; an interrupt leaves no connection open; no connection to be had, or no line from R about the CRC, is `unpack-error`, and any other R error ends the call; in a batch one body is unpacked at a time, four steps a turn, and the other hops go on | §5.3, §2.7 | L2 | the scripted fake transfer, a clock that each step moves | runs |
 | The two bodies of #36, 1,998 and 7,890 bytes compressed three times over, end as `content-coding`, in under a second of CPU alone and under two in a batch of nine whose other hops succeed; named in `Transfer-Encoding` they end as `protocol-error` too | §5.3, §14 | L2 | served from a fixture | if `webfakes` |
 | Truncation under `truncate_body`: a `2xx` body over `max_response_size`, identity or `gzip`, stops at the limit as by default and comes back cut at exactly the limit in decoded bytes, marked `truncated` with `observed_bytes`; within the limit, `truncated` false; under the default, the whole refusal and no extra response fields; a `404` or a `301` with budget left over the limit still fails whole; a status line of `200` that libcurl reports as `404` or as none keeps no body; a `200` after a `100 Continue` is cut; a cut inside a UTF-8 character is left as is (`test-truncate-pnzhhlve.R`) | §5.3, §6.6 | L3 | raw server per case, with a mocked transfer that rewrites libcurl's reported status | runs |
 | Accepted residual, reading after a stop in the progress callback; since 2026-12-25 libcurl decodes nothing (#36, ADR 0010), so what is left of it is the reading, and the figures below are from before. A stop in the write callback ends the transfer in that callback (row below), and libcurl then reads and decodes nothing more: against a 404,282-byte `gzip` bomb stopped at 100,000 decoded bytes, 0 bytes on libcurl 8.14.1 (macOS), 8.5.0, 7.81.0 and 7.76.1, where recording the stop alone left 178 MB decoded and dropped on 8.14.1, macOS and Windows alike (10 reads of 16 KiB), about 400 MB on 8.5.0 (the whole body) and 16 MB on 7.81.0 and 7.76.1 (the rest of the read in hand) **[verified]** ([`2026-09-29-abort-post-stop-reads.txt`](../evidence/2026-09-29-abort-post-stop-reads.txt); the record-only figures first in [`2026-09-26-post-stop-reads.txt`](../evidence/2026-09-26-post-stop-reads.txt), Windows in [`2026-09-29-windows-transport-results.txt`](../evidence/2026-09-29-windows-transport-results.txt)); the abort is not yet run on Windows. A stop in the progress callback, which may not abort (row below), takes effect at the next delivery, which aborts, or when the libcurl round it came in ends; until then libcurl may go on reading and decoding what arrives, and `ssrfr` drops it, never keeps or counts it, so the response and its limits hold, but the work is done. The probe's progress stop, at 20,000 wire bytes, saw no delivery after it on any build, so that abort is **[assumption]**: the loop canceled first, or, on 8.5.0, the whole body had arrived before the progress call that stopped it ([`2026-09-29-abort-post-stop-reads.txt`](../evidence/2026-09-29-abort-post-stop-reads.txt)). Declined: refusing compressed responses, which costs every caller the bandwidth compression saves (maintainer, 2026-09-26). A supported way for a `curl` callback to end a transfer stays requested upstream (`SSRF-qqfvoxch`) | §5.3, §14 | — | none: a measured residual | — |
@@ -1104,6 +1120,9 @@ Each script records its environment and expected output; run it with
 | [`2026-09-29-revocation-probe.R`](../evidence/2026-09-29-revocation-probe.R) | which `ssl_options` bits a new handle carries on Windows, read off by behavior against a valid and a revoked Let's Encrypt test host; needs outbound HTTPS (§5) |
 | [`2026-12-25-gzip-reader.R`](../evidence/2026-12-25-gzip-reader.R) | what `gzcon()` and `memDecompress()` do with a body a server chose: the calls that never return, what each says about damage, the cost and the memory of a step of unpacking, a CRC in R code; base R only (§5) |
 | [`2026-12-25-nested-gzip.R`](../evidence/2026-12-25-nested-gzip.R) | the two bodies of #36 on a bare handle, their layers named in `Content-Encoding` or in `Transfer-Encoding`, with and without decoding; output on libcurl 7.81.0, 7.88.1, 8.14.1 and the Mac in [`2026-12-25-nested-gzip.txt`](../evidence/2026-12-25-nested-gzip.txt) (§5) |
+| [`2026-12-25-rurl-cache-memory.R`](../evidence/2026-12-25-rurl-cache-memory.R) | the memory that checking 10,000 different URLs leaves in a session, by `rurl`'s `max_full_parse`, and the time a check takes; output with `rurl` 3.1.0 and its `main` of 2026-12-25 beside it (#32) |
+| [`2026-12-25-stall-before-connect.R`](../evidence/2026-12-25-stall-before-connect.R) | what libcurl reports of an attempt whose process stood still until the time to connect was over: a timeout, no `Trying` line, no timer set; and which timers are set when a peer was dialed or a connection used again (§6; `ssrfr-v1.md` §6.6); output beside it |
+| [`2026-12-25-transport-errors.R`](../evidence/2026-12-25-transport-errors.R) | the class and the text of curl's error for bad certificates and broken answers, and what of the server's words and the request the text repeats (`ssrfr-v1.md` §6.10); output beside it |
 
 ### Conformance results
 

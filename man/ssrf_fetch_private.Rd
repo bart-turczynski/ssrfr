@@ -9,7 +9,8 @@ ssrf_fetch_private(
   binding,
   header_bytes = 0,
   failure_bytes = 0,
-  reports = FALSE
+  reports = FALSE,
+  errors = FALSE
 )
 
 ssrf_extract_sensitive(result, component)
@@ -33,10 +34,16 @@ pending verification. Planned settings and unused handle defaults are
 insufficient evidence. HTTP/1.1 cannot establish HTTP/2 support.
 Transfer counters are excluded because their semantics are unverified.}
 
+\item{errors}{Single logical. Keep what libcurl said of each attempt it
+ended with an error, those that failed over included. The text is for
+people: it differs between versions of libcurl and its TLS libraries, and
+it can hold the host, the pinned address, and words the server chose, such
+as a name from its certificate. Never decide anything from it.}
+
 \item{result}{A private result from \code{ssrf_fetch_private()}.}
 
 \item{component}{Exactly one of \code{"headers"}, \code{"failure_prefix"},
-\code{"reported_method"} or \code{"reported_http_version"}.}
+\code{"reported_method"}, \code{"reported_http_version"} or \code{"errors"}.}
 }
 \value{
 A private result with \code{diagnostic} (the unchanged pair) and
@@ -48,6 +55,14 @@ has raw \code{bytes}, \code{source_bytes}, \code{kept_bytes}, \code{capped} (cop
 \code{extent} (complete, incomplete or unknown source). Even an incomplete
 source can be capped or empty. See the matching diagnostic row for
 observed and retained decoded counts. Copying costs elapsed time.
+
+Available \code{"errors"} have \code{attempts} instead, one list for each attempt,
+at most 64 (the first 63 and the last), and \code{omitted}, how many were left
+out. Each has the original index of the \code{attempt}, the \code{class} of curl's
+error, and its \code{message} as raw bytes, at most 1024, with \code{source_bytes},
+\code{kept_bytes} and \code{capped}. An attempt \code{ssrfr} itself stopped has none.
+\code{class} is \code{NA} for an error \code{ssrfr} has no name for, and a \code{message} it
+can't read is \code{NULL}, with \code{NA} for the other three.
 }
 \description{
 For trusted operators only. Spends the binding once, like

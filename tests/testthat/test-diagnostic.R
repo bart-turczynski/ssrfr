@@ -182,6 +182,36 @@ test_that("known readings and indeterminate agreement survive", {
   expect_null(pair$observations$hosts)
 })
 
+# #38: a token ssrfr does not know makes the observations incomplete.
+test_that("a token rurl documents leaves the observations complete", {
+  policy <- ssrf_policy(allow_ports = c(80, 443, 8080), allow_userinfo = TRUE)
+  has <- function(url, token) {
+    obs <- ssrf_prepare_hop_diagnostic(url, policy, list())$observations
+    expect_true(token %in% obs$input, label = paste(url, "keeps", token))
+    expect_true(obs$complete, label = paste(url, "is complete"))
+  }
+  has("http://8.8.8.8:8080/", "non-default-port")
+  has("http://8.8.8.8/%zz", "invalid-URL-unit")
+  has("http://8.8.8.8/%2e/x", "encoded-dot-segment")
+  has("http://8.8.8.8/a%2Fb", "encoded-reserved-path-byte")
+  has("http://8.8.8.8\\x", "invalid-reverse-solidus")
+  has(" http://8.8.8.8/", "leading-trailing-stripped")
+  has("http://u@8.8.8.8/", "invalid-credentials")
+  # A refused hop keeps them too.
+  policy <- ssrf_policy(allow_hosts = "other.example")
+  has("http://a_b.example/", "domain-std3-violation")
+})
+
+test_that("ssrfr knows every token of the installed rurl", {
+  # An upstream release may add one.
+  skip_on_cran()
+  tokens <- getFromNamespace(".URL_DIAGNOSTICS", "rurl")
+  expect_type(tokens, "character")
+  expect_gt(length(tokens), 30L)
+  expect_identical(setdiff(tokens, rurl_diagnostics), character())
+  expect_identical(anyDuplicated(rurl_diagnostics), 0L)
+})
+
 test_that("failed literal reads cannot confirm the address", {
   # raddr answers the host agreement check's two calls and fails after them.
   pton <- dep_raddr_pton

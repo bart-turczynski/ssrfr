@@ -98,6 +98,21 @@ inspect_row <- function(row) {
   if (is.na(res$code)) "-" else res$code
 }
 
+# Whether the installed rurl, with the punycoder it calls, reads a host that
+# ends in the same percent-encoded full stop as `url`'s, as WHATWG does. rurl
+# 3.1.0 with punycoder 1.3.0 does not, and later versions of either do. It is
+# rurl's answer about a name no gate knows, so ssrfr's verdict on `url` can be
+# checked against it. A third answer is an error, not a "no".
+reads_encoded_stop <- function(url) {
+  stop <- regmatches(url, regexpr("(%[0-9A-F]{2})+/$", url))
+  parsed <- dep_rurl_parse(paste0("http://name.example", stop))
+  if (is.null(parsed) || is.na(parsed$host)) {
+    return(FALSE)
+  }
+  stopifnot(identical(parsed$host, "name.example."))
+  TRUE
+}
+
 # Steps 1-3 of a parse-vector row under the default policy (§7 component 2):
 # "parse", "scheme" or "agree", and the host the guard acts on.
 parse_row <- function(input) {

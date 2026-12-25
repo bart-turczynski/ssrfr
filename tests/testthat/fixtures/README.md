@@ -39,8 +39,12 @@ Percent-escapes such as `%0d` are URL text, not escapes of this format. So
 `http:\\\\evil.example/` is the URL `http:\\evil.example/`.
 
 `status` is `active`; `pending:<issue>` when the spec's expectation cannot hold
-with today's dependencies (the row names the upstream issue); or
-`superseded:<reason>`.
+with every version of the dependencies the package accepts (the row names the
+upstream issue); or `superseded:<reason>`. For a pending verdict vector the test
+asks the installed dependencies and expects the row's code where they carry the
+fix, and today's refusal where they don't. The row becomes `active` once the
+oldest accepted version has the fix; the test fails when `DESCRIPTION` moves
+that version.
 
 `source` is public provenance: a CVE or GHSA id, an RFC section, an advisory,
 paper or project URL, an upstream file, a committed evidence script, or the

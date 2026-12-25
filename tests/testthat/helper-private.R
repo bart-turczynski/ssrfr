@@ -1,7 +1,7 @@
 # Fixed clock and synthetic loopback only. Return the entire comparable
 # transcript separately from the result so capture can't hide a change.
 capture_case <- function(
-  options = list(65536, 1048576, TRUE),
+  options = list(65536, 1048576, TRUE, TRUE),
   status = 200L,
   reported = status,
   buffer = charToRaw(paste0("HTTP/1.1 ", status, " OK\r\n\r\n")),
@@ -90,7 +90,7 @@ capture_case <- function(
   )
 }
 
-paired_capture <- function(..., options = list(65536, 1048576, TRUE)) {
+paired_capture <- function(..., options = list(65536, 1048576, TRUE, TRUE)) {
   actual <- capture_case(options, ...)
   plain <- capture_case(NULL, ...)
   expect_identical(actual$common, plain$common)

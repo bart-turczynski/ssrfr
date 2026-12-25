@@ -104,8 +104,8 @@ test_that("a literal raddr cannot format once classified refuses", {
 # §4.2, INV-11: a zone-ID literal, and a host WHATWG cannot read, refuse at
 # prepare as `parse`, before any resolution, whatever address or name the
 # rest of the host spells. The percent-encoded trailing stops are V0541,
-# V0542, V0551 and V0552, pending on rurl: whichever code they reach, they
-# refuse.
+# V0542, V0551 and V0552: `parse` with a rurl that can't read them, and
+# `cloud-metadata`, their final code, with one that can (#4).
 test_that("a zone ID or an unreadable host refuses at prepare, unresolved", {
   seen <- mock_answers("93.184.216.34")
   urls <- c(
@@ -132,7 +132,8 @@ test_that("a zone ID or an unreadable host refuses at prepare, unresolved", {
   )) {
     r <- ssrf_prepare_hop(url, ssrf_policy(), request = list())
     expect_s3_class(r, "ssrfr_refusal")
-    expect_true(r$code %in% c("parse", "cloud-metadata"), label = url)
+    code <- if (reads_encoded_stop(url)) "cloud-metadata" else "parse"
+    expect_identical(r$code, code, label = url)
   }
   expect_identical(seen$queries, character())
 

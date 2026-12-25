@@ -223,22 +223,9 @@ diagnostic_tokens <- function(obs, x) {
   if (keep < length(x)) {
     obs$complete <- FALSE
   }
-  allowed <- c(
-    numeric_literal_shapes,
-    ace_label_failure,
-    empty_label_diagnostic,
-    "explicit-default-port",
-    "invalid-credentials",
-    "ipv6-non-canonical",
-    "ipv6-embedded-ipv4",
-    "invalid-url-unit",
-    "reverse-solidus",
-    "special-scheme-missing-following-solidus",
-    "invalid-reverse-solidus"
-  )
   vapply(
     seq_len(keep),
-    function(i) obs_token(obs, .subset2(x, i), allowed),
+    function(i) obs_token(obs, .subset2(x, i), rurl_diagnostics),
     character(1)
   )
 }
@@ -435,7 +422,7 @@ attempt_times <- function(transfer) {
 # `row`, an attempt's measurements, with what its `account` says.
 attempt_row <- function(obs, i, row, account) {
   row$index <- i
-  row$pin <- if (account$ending == "pin-mismatch") account$check else "match"
+  row$pin <- account$pin
   row$ending <- account$ending
   row$step <- account$step
   row$check <- default_if_null(account$check, row$check)

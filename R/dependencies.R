@@ -166,7 +166,7 @@ dep_nslookup <- function(query) {
 # request. handle_reset() is never used.
 #
 # It starts the transfer and returns it open, so that several can overlap, as
-# a list of three functions:
+# a list of four functions:
 #
 #   round()   runs one round of libcurl, which never waits, and returns the
 #             seconds the caller may wait before the next one, or NA once the
@@ -176,6 +176,10 @@ dep_nslookup <- function(query) {
 #             connection. Whoever holds the transfer calls it however the
 #             transfer ends, an interrupt included; a start that fails has
 #             called it already
+#   message() libcurl's text about a transfer that failed, as raw bytes, or
+#             NULL. It may quote the host, the server's certificate or response
+#             bytes, so it is not in the result, and only a private fetch whose
+#             caller asked for it calls this (§6.10)
 #
 # No R error is raised inside a curl callback: curl evaluates each callback
 # as a top-level call, so an error there would run the user's
@@ -208,7 +212,8 @@ dep_nslookup <- function(query) {
 # `multiple_location` (TRUE when that error is libcurl's refusal of a
 # second, differing Location field; dep_curl_multiple_location()),
 # `status`, `headers` (the raw response header bytes), `connect` (seconds
-# until the TCP connection was established; 0 when it never was) and `times`.
+# until libcurl counted the connection as made; 0 when it never did, which it
+# may not have in a TLS handshake, though TCP is open) and `times`.
 dep_curl_transfer <- function(opts, on_body, debug, progress) {
   pool <- curl::new_pool(total_con = 1L, host_con = 1L, multiplex = FALSE)
   count_curl_pool(pool)
@@ -261,7 +266,12 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
     dep_curl_transfer_result(outcome, curl::handle_data(handle))
   }
   started <- TRUE
-  list(round = round, result = result, close = close)
+  list(
+    round = round,
+    result = result,
+    close = close,
+    message = function() dep_curl_transfer_message(outcome$fail)
+  )
 }
 
 # How many pools R has not freed yet. A transfer that has ended has no
@@ -445,20 +455,33 @@ dep_curl_transfer_result <- function(outcome, info) {
 # class curl_error, its generic message and the host, then libcurl's own
 # message on a line of its own (curl's raise_libcurl_error()); that last
 # line, or a message alone, must be the refusal, byte for byte. Only this
-# answer leaves the wrapper, never the text: a curl message may quote
-# response bytes (INV-12). Any other shape, a condition included whose
-# message is not a single string, is no refusal, and nothing here errors.
+# answer is in the wrapper's result, never the text: a curl message may quote
+# response bytes (INV-12).
 dep_curl_multiple_location <- function(fail) {
-  text <- tryCatch(
-    if (inherits(fail, "condition")) conditionMessage(fail) else unclass(fail),
-    error = function(e) NULL
-  )
-  if (!is.character(text) || length(text) != 1L || is.na(text)) {
+  text <- dep_curl_error_text(fail)
+  if (is.null(text)) {
     return(FALSE)
   }
   lines <- strsplit(text, "\n", fixed = TRUE, useBytes = TRUE)[[1L]]
   length(lines) > 0L &&
     identical(lines[[length(lines)]], "Multiple Location headers")
+}
+
+# The bytes of what `fail` says, or NULL (§6.10).
+dep_curl_transfer_message <- function(fail) {
+  text <- dep_curl_error_text(fail)
+  if (!is.null(text)) charToRaw(text)
+}
+
+# The text of `fail`, the error curl's `fail` callback handed over: a single
+# string, or NULL for any other shape, a condition included whose message is
+# not one. Nothing here errors.
+dep_curl_error_text <- function(fail) {
+  text <- tryCatch(
+    if (inherits(fail, "condition")) conditionMessage(fail) else unclass(fail),
+    error = function(e) NULL
+  )
+  if (is.character(text) && length(text) == 1L && !is.na(text)) text
 }
 
 # libcurl's version and capabilities, for the option builder.

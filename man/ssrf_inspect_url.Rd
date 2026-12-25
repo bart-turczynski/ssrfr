@@ -97,6 +97,9 @@ search domain is appended: \verb{http://intranet/} is never looked up as
 resolver error, an empty answer or an answer that is not an address is
 the operational cause \code{"unresolvable"}. An address host, or a URL an
 earlier check refuses, is never resolved.
+
+\code{rurl} remembers the URLs it parsed. To inspect many in one session, see
+"Memory in a long session" in \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}}.
 }
 \examples{
 ssrf_inspect_url("http://127.0.0.1/admin")$code

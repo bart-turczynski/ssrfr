@@ -78,6 +78,75 @@ test_that("a redirect hop parses its own URL, not the previous one again", {
   expect_identical(parsed$urls, pinned_url(port, "/echo"))
 })
 
+# INV-7: a hop reuses its own readings and no other's, the previous hop's
+# included, even when both hops have the same URL.
+test_that("every hop reads its own diagnostics", {
+  read <- dep_rurl_diagnostics
+  seen <- new.env(parent = emptyenv())
+  local_mocked_bindings(dep_rurl_diagnostics = function(url) {
+    seen$urls <- c(seen$urls, url)
+    read(url)
+  })
+  mock_answers("8.8.8.8")
+  first <- "http://example.com/x"
+  hop_to <- function(location) {
+    local_fake_transfer(transfer_script(
+      headers = charToRaw(paste0(
+        "HTTP/1.1 302 Found\r\nLocation: ",
+        location,
+        "\r\n\r\n"
+      )),
+      status = 302L
+    ))
+    binding <- ssrf_prepare_hop(first, ssrf_policy(), request = list())
+    expect_identical(ssrf_fetch(binding)$status, 302L)
+    seen$urls <- NULL
+    out <- ssrf_prepare_hop(location, ssrf_policy(), from = binding)
+    list(code = out$code, read = seen$urls)
+  }
+  expect_identical(hop_to(first), list(code = NULL, read = first))
+  other <- "http://other.example/"
+  expect_identical(hop_to(other), list(code = NULL, read = other))
+  expect_identical(
+    hop_to("/x"),
+    list(code = NULL, read = c("http://example.com/x", "/x"))
+  )
+  # rurl resolves a numeric spelling away, so only the reading of the string
+  # received has it, whatever the URL's own reading said.
+  numeric <- c("http://134744072/", "//0x08.8.8.8/")
+  for (location in numeric) {
+    out <- hop_to(location)
+    expect_identical(out$code, "numeric-literal", label = location)
+    expect_identical(
+      out$read,
+      c("http://8.8.8.8/", sub("^//", "http://", location))
+    )
+  }
+})
+
+# The same with another answer for the same URL: the second hop goes by what
+# rurl says then, not by what it said to the first.
+test_that("a hop goes by its own diagnostics, not the previous hop's", {
+  says <- character()
+  local_mocked_bindings(dep_rurl_diagnostics = function(url) says)
+  mock_answers("8.8.8.8")
+  url <- "http://example.com/x"
+  local_fake_transfer(transfer_script(
+    headers = charToRaw(paste0(
+      "HTTP/1.1 302 Found\r\nLocation: ",
+      url,
+      "\r\n\r\n"
+    )),
+    status = 302L
+  ))
+  binding <- ssrf_prepare_hop(url, ssrf_policy(), request = list())
+  expect_identical(ssrf_fetch(binding)$status, 302L)
+  says <- "domain-empty-label"
+  out <- ssrf_prepare_hop(url, ssrf_policy(), from = binding)
+  expect_s3_class(out, "ssrfr_refusal")
+  expect_identical(out$code, "parse")
+})
+
 # §3.2, §6.4: an outcome on a redirect hop records the URL the hop resolved
 # to, never a relative Location, which could only display as withheld.
 test_that("outcomes on a redirect hop record the resolved URL", {

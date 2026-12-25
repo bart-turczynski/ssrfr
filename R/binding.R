@@ -119,6 +119,14 @@ wait_for <- function(seconds) {
 #' `?<query withheld>` (`$url` keeps it). It holds the policy by value, so a
 #' later change to the policy object does not reach it.
 #'
+#' @section Memory in a long session:
+#' `rurl`, which parses the URLs, remembers up to 100,000 of them until the
+#' session ends, at a few KB each. An application that checks many different
+#' URLs in one session can lower the limit, as with
+#' `rurl::rurl_cache_config(max_full_parse = 1000)`. That is a setting of the
+#' whole session, so `ssrfr` never changes it. No outcome depends on it.
+#' [ssrf_inspect_url()] fills the same memory.
+#'
 #' @param url The URL, a single string: an absolute URL on a first hop; on a
 #'   redirect hop, the `Location` value `from` recorded,
 #'   `from$state$location`, byte for byte, which may be a relative

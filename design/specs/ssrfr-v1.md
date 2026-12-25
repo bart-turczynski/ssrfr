@@ -1832,7 +1832,7 @@ of a field in a record built without a binding.
 | Field | Type | Value | Without a binding |
 |---|---|---|---|
 | `hop` | integer | the hop index, 1 for the first hop | the outcome's `hop` |
-| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the outcome's `url`; `NA_character_` when the outcome withheld it |
+| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the URL the binding would have held, which the outcome keeps beside its own `url` (below); `NA_character_` when that has no scheme and host or is not text |
 | `origin` | list | `scheme` (string), `host` (string), `port` (integer) of the binding's origin (§2.3) | `list(scheme = NA_character_, host = <the outcome's host>, port = NA_integer_)`, the host as the refusal or failure names it (§6.2), itself `NA_character_` when it names none |
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
@@ -1845,6 +1845,17 @@ of a field in a record built without a binding.
 | `cause` | string | the failure's cause (§6.6); `NA_character_` otherwise | the same |
 | `check` | string | the outcome's `detail$check` when it is a string; `NA_character_` otherwise | the same |
 | `accept_encoding` | string | the `Accept-Encoding` value the transport asked libcurl to send for the hop's request (`state$accept_encoding`), kept once its connection opened, below; `NA_character_` exactly when `pin_used` is. *Added 2026-12-01* (`SSRF-odvnbocc`) | `NA_character_` |
+
+A refusal's or failure's own `url` is a display form, with percent-escapes
+decoded and the A-label of an internationalized host added as a hint, so the
+hop's URL cannot be read back from it. Every outcome `ssrf_prepare_hop()`
+returns therefore carries, as its attribute `record_url`, the string a record
+under `"include_sensitive"` shows: no userinfo and no fragment, and the query,
+which `url` holds too. Two calls with one URL give the same record URL,
+whether the hop was bound or not. A hop refused before its URL was resolved, as
+one over `max_url_length` is, has the URL it received, or `NA_character_` when that
+names no host by itself. *Amended 2026-12-26* (was: read from the
+outcome's `url`, which lost the URL of a refused hop with such a host; #48).
 
 There is no `Location` field. A followed redirect's target is the next hop's
 `url`, resolved once, by `ssrf_prepare_hop()` (§3.2), so the record needs no
@@ -2714,6 +2725,11 @@ From 2026-09-30 they are also logged here:
 - **2026-12-25** (#37). §4.2: an inspection reports whether another program can
   read another host in the URL, a new field `host_depends_on_parser`. No verdict,
   reason code, cause, check or misuse class changes.
+- **2026-12-26** (#48). §6.8: the record of a hop that `ssrf_prepare_hop()`
+  refused or failed names the URL a binding would have held. It was read from the
+  outcome's display form before, which is `NA` for an internationalized host.
+  The outcome carries that URL in an attribute, `record_url`; its fields are
+  unchanged. No reason code, cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

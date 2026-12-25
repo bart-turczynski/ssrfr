@@ -614,7 +614,8 @@ test_that("records = FALSE returns the last outcome unchanged", {
     plain
   )
   expect_identical(plain, ssrf_prepare_hop(url, policy, request = list()))
-  expect_setequal(names(attributes(plain)), c("names", "class"))
+  # The refusal's own, for its record (§6.8): the helper adds none.
+  expect_setequal(names(attributes(plain)), c("names", "class", "record_url"))
   for (bad in list(NA, "yes", 1, c(TRUE, TRUE), NULL)) {
     expect_error(
       ssrf_fetch_chain(url, policy, list(), records = bad),

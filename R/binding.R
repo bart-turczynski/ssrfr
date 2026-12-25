@@ -374,22 +374,33 @@ prepare_outcome <- function(prepared) {
   # not a Location that may be relative, which would display as withheld.
   # Only a hop whose Location did not resolve records the Location.
   shown <- default_if_null(hop$url, hop$received)
+  sent <- default_if_null(
+    hop$wire,
+    default_if_null(
+      hop$url,
+      prepared_alone(
+        hop$received,
+        from
+      )
+    )
+  )
   finding <- default_if_null(hop$finding, checks$finding)
   if (!is.null(finding)) {
-    return(outcome_of(finding, hop_index, shown))
+    return(with_record_url(outcome_of(finding, hop_index, shown), sent))
   }
   # §2.5: the time the chain consumed before this call counts against
   # total_timeout. §5.3: elapsed time is re-checked after resolution.
   before <- if (is.null(from)) 0 else from$state$elapsed
   spent <- before + elapsed_since(prepared$started)
   if (spent >= policy$total_timeout) {
-    return(new_ssrf_failure(
+    failure <- new_ssrf_failure(
       "timeout",
       hop_index,
       host = hop$host,
       url = shown,
       detail = list(step = 7L, check = "total", limit = "total_timeout")
-    ))
+    )
+    return(with_record_url(failure, sent))
   }
   # §2.5: whether this hop is an https to http redirect that allow_downgrade
   # admitted; parse_hop() refused any other, so the schemes alone decide it.
@@ -406,6 +417,15 @@ prepare_outcome <- function(prepared) {
     prepared$redirect,
     downgrade
   )
+}
+
+# `received`, the URL of a hop that ended before it was resolved, or NULL when
+# it is no URL by itself: a path that repeats the scheme of `from`
+# (names_no_host()). record_url() reads the others, and knows a relative one.
+prepared_alone <- function(received, from) {
+  if (!names_no_host(received, from$origin$scheme)) {
+    received
+  }
 }
 
 # A finding of steps 1-8 as the outcome ssrf_prepare_hop() returns: a refusal

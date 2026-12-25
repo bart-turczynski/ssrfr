@@ -266,13 +266,25 @@ check_hop_record_binding <- function(binding, outcome, kind, step, bad) {
   invisible()
 }
 
+# `outcome`, which ssrf_prepare_hop() ended a hop with, carrying the URL its
+# record is made from: `url`, the one a binding would have held, as
+# record_url() writes it with its query. The outcome's own `url` is a display
+# form, with percent-escapes decoded and a hint after an internationalized
+# host, so the exact URL cannot be read back from it (§6.8). NA when `url` is
+# NULL or names no host.
+with_record_url <- function(outcome, url) {
+  attr(outcome, "record_url") <- record_url(url, "include_sensitive")
+  outcome
+}
+
 # The record of a hop ssrf_prepare_hop() ended, built from the outcome
 # alone: no connection facts, the binding fields NA (§6.8).
 hop_record_prepared <- function(outcome, kind, record_query) {
   host <- outcome$host
+  url <- default_if_null(attr(outcome, "record_url", TRUE), outcome$url)
   new_hop_record(
     hop = as.integer(outcome$hop),
-    url = record_url(outcome$url, record_query),
+    url = record_url(url, record_query),
     origin = list(
       scheme = NA_character_,
       host = if (is_string(host)) host else NA_character_,
@@ -366,9 +378,10 @@ new_hop_record <- function(
 
 # A hop's URL for its record (§6.8): scheme, host, port and path from rurl's
 # parse, never userinfo or a fragment, and the query only under
-# "include_sensitive". NA when rurl cannot parse it.
+# "include_sensitive". NA when rurl cannot parse it, and for bytes that are no
+# text, which no parser is given.
 record_url <- function(url, record_query) {
-  if (!is_string(url)) {
+  if (!is_string(url) || is_bytes(url)) {
     return(NA_character_)
   }
   parsed <- read_rurl_parse(url)

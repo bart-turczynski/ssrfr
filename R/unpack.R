@@ -385,7 +385,8 @@ pass_on <- function(text) {
 #
 # The bytes of a step are not taken at once when R complained in it or it was
 # the last: a step that shows damage is not accepted (§6.10). They wait until
-# more come, or until the second reading has shown the body to be whole.
+# more come, as from R 4.6 on they may after a wrong CRC, or until the second
+# reading has shown the body to be whole.
 attempt_address_unpack <- function(attempt, unpacker, policy) {
   seen <- attempt$seen
   if (is.null(unpacker)) {

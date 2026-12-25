@@ -91,7 +91,10 @@ Apache labels `x-gzip`, and over leaving it.
    several members is `content-coding`. R before 4.6 cannot read a second member,
    so every version refuses one. The exception is a body whose last member states
    the size of all of them together, such as one with empty members before it:
-   from R 4.6 on it is accepted, and its bytes are what the members hold.
+   from R 4.6 on it is accepted, and its bytes are what the members hold. A body of
+   several members that passes `max_response_size` is `content-coding` before R 4.6
+   when its first member does not pass it. From R 4.6 on it is too large, or cut,
+   as in item 6.
 8. **`ssrfr` reads the gzip header itself** and gives `gzcon()` a plain one, so
    the first member's never reaches R's reader. From R 4.6 on the reader meets
    those of later members, and there it stops at the end of the body. A flag that
@@ -137,7 +140,9 @@ Apache labels `x-gzip`, and over leaving it.
    - R words the line in the session's language, in German without the letters
      "crc". So each body is preceded by two empty ones with a mark, which show how
      the line looks. Two, because something else may be printed right before one.
-     That takes about a millisecond.
+     That takes about a millisecond. The same text, with no newline, before both
+     would be taken for R's words. Then R's line is printed, and from R 4.6 on a
+     wrong CRC before a cut can go unseen. A good body is still accepted.
    - Should R ever stop writing the line, every gzip body fails, as
      `unpack-error`, and so do the tests.
 10. **In a batch, a fetch unpacks up to four steps a turn,** then the others are

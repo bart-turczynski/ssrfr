@@ -1408,7 +1408,8 @@ response with no body byte is not judged by its coding.
   That takes a second reading, in further steps of the same kind, whose bytes are
   thrown away (ADR 0010, item 9).
   From R 4.6 on, a body of several members whose last states the size of all is
-  accepted too, such as one with empty members before it.
+  accepted too, such as one with empty members before it, and one that passes
+  `max_response_size` is too large, or cut.
 - The time a step takes is bounded by the bytes on the wire: a step that decodes
   nothing takes in all that is left. The slowest found took about 0.2 s for
   each MiB, on one machine **[verified]**
@@ -2061,7 +2062,8 @@ It never limits the guard's input.
 of `failure_bytes` and `max_response_size` from the start of the decoded
 chunks the guard's body callback, or its unpacking of a gzip body, had already
 accepted. Never take packed bytes. A step in which the body was found damaged is
-not accepted. Nor is the last step until the body is shown to be whole (§5.3),
+not accepted, unless the damage is a wrong CRC and, from R 4.6 on, another gzip
+member follows. Nor is the last step until the body is shown to be whole (§5.3),
 unless its download stopped at the limit on the wire. A body not unpacked to its
 end leaves an `incomplete` prefix beside a header that may be `complete`
 (*amended 2026-12-25*, #36). Preserve byte order without decoding text. A chunk

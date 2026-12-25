@@ -292,7 +292,12 @@ test_that("unused defaults and plausible reports are never copied", {
     "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n",
     "Transfer-Encoding: chunked\r\n\r\n"
   ))
-  x <- paired_capture(buffer = header, chunks = list(charToRaw("abc")))
+  packed <- gzip_bytes(charToRaw("abc"))
+  x <- paired_capture(
+    buffer = header,
+    chunks = list(packed),
+    policy = loopback_policy()
+  )
   expect_equal(x$capture$reported_method$state, "unavailable")
   expect_equal(x$capture$reported_http_version$state, "unavailable")
   expect_identical(x$diagnostic$value$body, charToRaw("abc"))

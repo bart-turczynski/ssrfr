@@ -58,7 +58,9 @@ the 2026-11-11 amendment to §5.3, the opt-in `allow_downgrade`
 2026-11-19:** the 2026-11-17 hop record (§2.2, §2.5, §6.1, §6.8; §8 item 35,
 `SSRF-lejbcwtz`), with the maintainer's revision of the query rule.
 **Ratified 2026-12-01:** the hop record's `accept_encoding` field (§6.8; §8
-item 36, `SSRF-odvnbocc`).
+item 36, `SSRF-odvnbocc`). **Ratified 2026-12-25:** the 2026-12-25 amendments
+to §5.3, §6.6, §6.9, §6.10 and §14, one layer of gzip that `ssrfr` unpacks in
+steps (§8 item 38, #36, ADR 0010).
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -459,7 +461,7 @@ body is also non-carryable across origins in v1. Transport-controlled routing an
 framing fields MUST NOT be accepted as caller-supplied headers at all, matched
 case-insensitively: `Host`, `Connection`, `Proxy-Connection`, `Keep-Alive`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length`,
-`Accept-Encoding` (the transport sets it, §5.3, and decodes accordingly) and
+`Accept-Encoding` (the transport sets it, to what §5.3 accepts) and
 `Expect` (the transport suppresses it: under `100-continue` a `417` makes libcurl
 send the request a second time, against §2.5), plus any name beginning with `:`
 (HTTP/2 and HTTP/3 pseudo-headers). *Amended 2026-09-26* (`Expect` added;
@@ -636,9 +638,10 @@ any redirect and passes it in a later batch.
   in which hops are fetched is not promised.
 - **Time.** A hop is charged against its chain's `total_timeout` from its own
   start to its own end, address failover included. Waiting for a slot is not
-  charged, nor is waiting for the other hops to finish. The clock is wall time, so it includes the
-  moments R spends on the hops running beside it. No limit bounds the call as a
-  whole.
+  charged, nor is waiting for the other hops to finish once it has ended. The
+  clock is wall time, so it includes the moments R spends on the hops running
+  beside it, and the time a gzip body waits because another is being unpacked
+  (§5.3). No limit bounds the call as a whole.
 - **Independence.** A refusal, failure or limit in one hop does not stop or
   change another. Each connection attempt has its own handle and its own pool
   (INV-5, INV-6), and nothing one hop received is visible to another.
@@ -1363,15 +1366,14 @@ field value (CR, LF and NUL are refused, never stripped).
 may raise any of them without a ceiling; there is no non-overridable hard cap and
 no "unlimited" sentinel. `0` means zero, never unlimited: only `max_redirects`
 accepts it, and it refuses any 3xx. `total_timeout` covers decoding: elapsed time
-is re-checked after resolution and after decoding, because a transport timer does
-not preempt synchronous decompression (§14). `max_response_size` counts decoded
-bytes as they are delivered, and the transport sends an explicit
-`Accept-Encoding` (`r-binding.md` §5). No surveyed library ships a
+is re-checked after resolution, before each step of unpacking, and once the body
+is whole. `max_response_size` counts decoded bytes. No surveyed library ships a
 non-overridable ceiling, and "0 = unlimited" is a foot-gun several of them do
 ship.
 
 `max_response_size` is checked on each delivery from the
-transport, so the transfer ends on the first delivery that passes the limit: at
+transport, so the transfer of a body with no content coding ends on the first
+delivery that passes the limit: at
 most one delivery is held beyond it (libcurl delivers at most
 `CURL_MAX_WRITE_SIZE`, 16 KiB, per write callback **[sourced]**), and the hop
 fails as `response-too-large` (§6.6), so none of it is returned, unless
@@ -1379,15 +1381,55 @@ fails as `response-too-large` (§6.6), so none of it is returned, unless
 limit on the number of resolved addresses: INV-4 forbids truncating the set, and
 failover over it is bounded by `total_timeout`.
 
+**One layer of gzip, which `ssrfr` unpacks.** The transport asks for `gzip` and
+hands every body over as the server sent it (`r-binding.md` §5). The
+`Content-Encoding` fields of the final response, read as one list, MUST name no
+coding, or `gzip` or `x-gzip` once; `identity`, `none` and empty elements do not
+count. Any other coding ends the transfer at the first body byte as
+`protocol-error`, check `content-coding` (§6.6), and so does a
+`Transfer-Encoding` that names anything but `chunked`, or `identity` alone.
+libcurl refuses most of those itself from 8.14.0 on, check `transport`. A
+response with no body byte is not judged by its coding.
+
+- A packed body is unpacked once its transfer has ended and closed, the pin is
+  confirmed, and nothing else fails the response. It is unpacked in steps of at
+  most 64 KiB decoded, with `total_timeout` checked before each and
+  `max_response_size` after it. No step that hands bytes on asks for more than
+  one byte beyond `max_response_size`. A body that passes it is
+  `response-too-large`, or cut, whatever size it states.
+- On the wire a packed body has a limit of its own, `max_response_size` plus nine
+  64ths of it and 64 KiB. A body of `max_response_size` packs to less, unless
+  its server starts a new block every few bytes. The transfer ends there, and
+  what arrived is unpacked. If that does not pass `max_response_size`, the hop
+  fails as `response-too-large`, check `compressed-bytes`, whatever else is wrong
+  with the part that arrived.
+- A body MUST be shown to be whole: one gzip member, whose CRC and size agree
+  with what was unpacked, and nothing after it. Any other is `content-coding`.
+  That takes a second reading, in further steps of the same kind, whose bytes are
+  thrown away (ADR 0010, item 9).
+  From R 4.6 on, a body of several members whose last states the size of all is
+  accepted too, such as one with empty members before it, and one that passes
+  `max_response_size` is too large, or cut.
+- The time a step takes is bounded by the bytes on the wire: a step that decodes
+  nothing takes in all that is left. The slowest found took about 0.2 s for
+  each MiB, on one machine **[verified]**
+  (`design/evidence/2026-12-25-gzip-reader.R`). So a hop can pass `total_timeout`
+  by one such step.
+
+*Amended 2026-12-25* (was: the transport decoded what it was built to decode,
+as it was delivered, and nothing could stop it; §8 item 38, #36, ADR 0010).
+
 **Truncation is opt-in, and only for a 2xx body.** Under `truncate_body =
 true`, a hop whose final status is 2xx and whose decoded body exceeds
-`max_response_size` does not fail. The transfer ends on the same delivery
-as without the option, decoding with it, and the response holds the first
-`max_response_size` decoded bytes. Nothing more than the limit and that
-one delivery is ever held. The response then also carries `truncated`,
+`max_response_size` does not fail. The transfer, or the unpacking, ends on
+the same delivery or step as without the option, and the response holds the
+first `max_response_size` decoded bytes. Of the decoded body, nothing more than
+the limit and that one delivery or step is ever held. The response then also
+carries `truncated`,
 true, and `observed_bytes`, the decoded bytes reached, counting the
-delivery that exceeded the limit, as §6.6 counts them; the full size is
-not known. Under the option, a response within the limit carries
+delivery or step that exceeded the limit, as §6.6 counts them; the full size is
+not known. What a gzip body holds after the step that passed the limit is not
+read, so damage there is not noticed. Under the option, a response within the limit carries
 `truncated` false and `observed_bytes`, its body's size. The cut falls
 at a byte. A multi-byte character or any other unit of the media type
 that straddles the limit is left as cut, for the consumer to handle.
@@ -1607,8 +1649,8 @@ A separate closed enum, `kebab-case`:
 | `connect-failed` | no validated address accepted a connection |
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
-| `response-too-large` | a size or count limit was reached: decoded body bytes, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
-| `protocol-error` | a malformed, truncated or undecodable response |
+| `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
+| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3) |
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -1618,21 +1660,31 @@ response cut at the limit, not a `response-too-large` failure. *Amended
 2026-11-05* (`SSRF-pnzhhlve`).
 
 A `response-too-large` failure's operator detail names the `step`, the
-`check` (`decoded-bytes` for the body, `header` for header bytes or fields, the
-trailer fields of a chunked body included), the `limit` and the `attempts`.
+`check` (`decoded-bytes` for the body, `compressed-bytes` for a packed body that
+reached its limit on the wire without passing `max_response_size` unpacked,
+`header` for header bytes or fields, the trailer fields of a chunked body
+included), the `limit` and the `attempts`.
 At the `decoded-bytes` check the header was whole and within its limits, so
 the failure also carries what the transport observed before the limit ended
 it: `status`, the final response's status, which the binding records as well
 (§2.3), and `observed_bytes`, the decoded body bytes reached, counting the
-delivery that exceeded the limit. A consumer can then tell a `404` with a large
-body from a large `200`. The status is transport-observed: libcurl's report,
+delivery or the step of unpacking that exceeded the limit. A consumer can then
+tell a `404` with a large body from a large `200`. The status is transport-observed: libcurl's report,
 recorded only when it is the final status line's, so when the two disagree, or
 libcurl reports none, the failure carries `observed_bytes` alone. A `header`
 failure carries neither: `ssrfr` reads no status out of a header that failed
-its limits. `Location` is not recorded (`location` and `location_count`
+its limits. Nor does a `compressed-bytes` failure, whose decoded size is not
+known. `Location` is not recorded (`location` and `location_count`
 stay unset): no size-limit failure is followed, a 3xx whose body passed the
 limit included, so a recorded target would serve only to mistake the failure
 for a redirect in hand. *Amended 2026-10-21* (`SSRF-hotiouqk`).
+
+Two checks of `protocol-error` belong to a body with a content coding (§5.3), and
+neither carries a status. `content-coding` is a coding `ssrfr` does not take, or a
+gzip body that is damaged, breaks off or has more after it. `unpack-error` is a
+fault on `ssrfr`'s own side: R had no connection left to unpack with, or its
+gzip reader does not say which CRC it computed (ADR 0010, item 9). *Amended
+2026-12-25* (#36).
 
 When failover (§2.5) exhausts the validated addresses, the cause is `timeout`
 only if every attempt ended because `connect_timeout` elapsed, and
@@ -1866,8 +1918,11 @@ Count decoded bytes retained separately from bytes observed through the
 last delivery (including the chunk crossing the cap). Mark the latter
 exact only on known completion, otherwise a lower bound when measured.
 Missing is distinct from a measured zero. Count each nonempty decoded
-delivery at body callback entry, even when the first header check or a
-deadline rejects it before the guard counts bytes. Use a separate counter.
+delivery in the body callback, even when the first header check or a
+deadline rejects it before the guard counts bytes. For a body with a content
+coding count each step of its first reading instead (§5.3), never a packed byte:
+one that is not unpacked counts zero (*amended 2026-12-25*, #36). Use a separate
+counter.
 Contain observation errors and warnings, including warnings promoted to
 errors, inside the callback around only the observation operation. A failed
 counter makes that measurement unavailable. No diagnostic condition may
@@ -2005,9 +2060,15 @@ It never limits the guard's input.
 
 **Decoded prefix.** On an operational failure only, take up to the smaller
 of `failure_bytes` and `max_response_size` from the start of the decoded
-chunks the guard's body callback had already accepted. Preserve byte order
-without decoding text. A chunk rejected by the header check, deadline,
-callback failure or size check contributes nothing. In particular, exclude
+chunks the guard's body callback, or its unpacking of a gzip body, had already
+accepted. Never take packed bytes. A step in which the body was found damaged is
+not accepted, unless the damage is a wrong CRC and, from R 4.6 on, another gzip
+member follows. Nor is the last step until the body is shown to be whole (§5.3),
+unless its download stopped at the limit on the wire. A body not unpacked to its
+end leaves an `incomplete` prefix beside a header that may be `complete`
+(*amended 2026-12-25*, #36). Preserve byte order without decoding text. A chunk
+rejected by the header check, deadline, callback failure or size check
+contributes nothing. In particular, exclude
 the entire crossing delivery on an oversize failure, even when space remains.
 If a provisional 2xx cut loses status agreement or fails response validation,
 exclude that provisional slice too. When acceptance cannot be established,
@@ -2039,7 +2100,7 @@ source or failed copy gives `unavailable`. Only `available` carries
 
 An incomplete source may also be capped. A zero-length accepted prefix
 after a rejected first delivery says nothing about an empty server body.
-Read decoded bytes observed at callback entry and retained by the guard
+Read decoded bytes observed and retained by the guard
 from the matching §6.9 row. The exact, lower-bound or unavailable
 qualification applies to the observed count. The retained count can include
 a provisional slice that private extraction must exclude. Neither count
@@ -2271,6 +2332,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 35 | A standard hop record, buildable from a caller's own loop, and the chain of them from `ssrf_fetch_chain()` (§2.2, §2.5, §6.1, §6.8) | **closed — ratified** 2026-11-19 by the maintainer, after a second opinion that agreed, with one revision: the chain opt-in, returned beside the unchanged last outcome only under a new `records = TRUE` argument, never attached to it; an exported `ssrf_hop_record(binding, outcome)` the helper is built on beside the two primitives, with the checks §6.8 lists; the fields of §6.8, the connected address included, so records hold network facts; no `Location` field, and a new top-level `downgrade` flag on the binding; a record from the outcome alone for a hop `ssrf_prepare_hop()` refused or failed, its binding fields `NA`; §2.2's print rule; records and chains are operator detail (§6.4, INV-12). Revised: a record's URL never holds userinfo or fragment, and omits the query by default, keeping it only under a new `record_query = "include_sensitive"` on both `ssrf_hop_record()` and `ssrf_fetch_chain()`; fetching always uses the full URL, and the print methods of a record and a chain result never show query text. The owner's wider rule, that no `ssrfr` print method, error or diagnostic shows query text, is completed by `SSRF-cihouhkl` (2026-12-01): a binding, a refusal or failure and an inspection print their URL with its query withheld too (§2.2). Implemented 2026-12-01 — `SSRF-lejbcwtz`, `SSRF-cihouhkl` |
 | 36 | How a caller reads the `Accept-Encoding` a given request sent, which `ssrfr`'s transport sets itself (§5.3), so a caller recording a response's `Content-Encoding` can record the request side beside it (raised by `robotstxtr`, `ROBO-rozvglkd`) (§6.8) | **closed — ratified** 2026-12-01 by the owner, option (c), after a second opinion that agreed: an `accept_encoding` field on the hop record, holding the value the transport handed libcurl for that hop, kept in the binding's `state$accept_encoding` as `pin_used` is kept, and never recomputed from the session's capabilities; `NA_character_` for a hop whose request was never sent. The documentation says it records what `ssrfr` asked libcurl to send, not proof of the wire. Declined: (a) an exported session accessor, which answers what the transport generally sends, not what a given request sent; (b) request headers on the response, a wider contract than needed; (d) a binding field, which describes the prepared request. Implemented 2026-12-01, with "sent" fixed as a connection opened and its pin checked, so the field is `NA` exactly when `pin_used` is (§6.8) — `SSRF-odvnbocc` |
 | 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
+| 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -2508,6 +2570,14 @@ From 2026-09-30 they are also logged here:
   §2.5 and two sentences in §9. §6.10 now names its capture points and its header
   source by what they are, not by internal functions; its meaning is unchanged. No reason code, cause or misuse class
   changes.
+- **2026-12-25** (#36). The maintainer ratified option A of §8 item 38 (ADR
+  0010). §5.3: `ssrfr` accepts one layer of gzip and unpacks it in steps, with
+  both limits checked between them; a packed body has a limit on the wire and
+  must be whole; `truncate_body` cuts while unpacking. §6.6 names the checks
+  `content-coding`, `compressed-bytes` and `unpack-error`. §6.9 and §6.10 count
+  and keep decoded bytes as they are unpacked. §14 has the guard decode. The
+  `accept_encoding` a hop record holds (§6.8) is now `gzip`. No reason code,
+  cause or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -2981,9 +3051,14 @@ when the server omits a length header, and it is measured on wire bytes so a
 compressed bomb passes. Count bytes as they are delivered. **[sourced]** A timer
 alone does not preempt synchronous decoding either: `linklint` races its total
 deadline, an event-loop timer, against a synchronous decompression call, and the
-timer cannot fire until the decode returns **[sourced]**. The total deadline
-therefore covers decoding, and header bytes and field counts have limits of their
-own (§5.3).
+timer cannot fire until the decode returns **[sourced]**. Nor does a decoder that
+runs inside the transport: libcurl unpacked 1,998 bytes, compressed three times
+over, for 2.8 s without handing anything on **[verified]** (#36,
+`design/evidence/2026-12-25-nested-gzip.R`). So the guard MUST do the decoding,
+in steps it can stop between, MUST accept a single layer, and MUST check the
+total deadline and the decoded size at every step. Header bytes and field counts
+have limits of their own (§5.3). *Amended 2026-12-25* (was: the
+total deadline covers decoding; §8 item 38, ADR 0010).
 
 ---
 

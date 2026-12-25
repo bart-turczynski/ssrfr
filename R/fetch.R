@@ -54,19 +54,25 @@ connected_cause <- function(error) {
 #' another address.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
-#' policy's limits: `max_response_size` counts the body's bytes after any
-#' `gzip` or `deflate` decoding, as they arrive, so a compressed body cannot
-#' exceed it; `max_header_bytes` and `max_header_fields` bound the header,
-#' including any interim `1xx` responses and the trailer fields of a chunked
-#' body, as it arrives;
-#' `connect_timeout` bounds each connection attempt and `total_timeout` the
-#' time spent in `ssrfr` for the chain, decoding included. Decoding is not
-#' interrupted, though: a body compressed several times over can take longer
-#' than the time left, and the fetch fails only once libcurl is done with what
-#' it has read. Under the policy's `truncate_body = TRUE`, a `2xx` body over
-#' `max_response_size` is the one exception to a whole body: the transfer still
-#' stops at the limit, and the response keeps the body's first
+#' policy's limits: `max_response_size` counts the body's decoded bytes, so a
+#' compressed body cannot exceed it; `max_header_bytes` and
+#' `max_header_fields` bound the header, including any interim `1xx` responses
+#' and the trailer fields of a chunked body, as it arrives; `connect_timeout`
+#' bounds each connection attempt and `total_timeout` the time spent in
+#' `ssrfr` for the chain, decoding included. Under the policy's
+#' `truncate_body = TRUE`, a `2xx` body over `max_response_size` is the one
+#' exception to a whole body: the response keeps the body's first
 #' `max_response_size` decoded bytes.
+#'
+#' `ssrfr` asks for `gzip` and accepts one layer of it. A body with any other
+#' coding, or one that is damaged or breaks off, fails as `"protocol-error"`. A
+#' compressed body is downloaded first and unpacked afterwards, in steps between
+#' which the limits are checked, so one that unpacks to more than
+#' `max_response_size` is found too large only then. The download itself stops a
+#' little above `max_response_size`. A step can't be interrupted. One takes
+#' milliseconds, but a body made slow to unpack can hold R for about two seconds
+#' past `total_timeout` under the default `max_response_size`, and for longer
+#' under a higher one or on a slow machine.
 #'
 #' A redirect is returned, not followed: its status and `Location` are in the
 #' response, and the next hop is prepared with
@@ -115,11 +121,10 @@ connected_cause <- function(error) {
 #'   `truncated`, `TRUE` when `body` holds only the first
 #'   `max_response_size` decoded bytes of a longer `2xx` body, and
 #'   `observed_bytes`, the decoded body bytes reached: for a truncated body,
-#'   the bytes up to the end of the delivery that exceeded the limit, so
-#'   more than `max_response_size` but not the full size, which is never
-#'   read; otherwise the body's size. The cut falls at a byte, so text may
-#'   end inside a multi-byte character. Under the default policy a response
-#'   has neither field.
+#'   those read when it passed the limit, so more than `max_response_size` but
+#'   not the full size, which is never read; otherwise the body's size. The
+#'   cut falls at a byte, so text may end inside a multi-byte character. Under
+#'   the default policy a response has neither field.
 #'
 #'   A failure carries `cause`, from `ssrf_vocabulary("causes")`:
 #'   `"connect-failed"`, `"timeout"`, `"tls-failed"`, `"pin-mismatch"`,
@@ -129,11 +134,18 @@ connected_cause <- function(error) {
 #'   `"decoded-bytes"` (the body exceeded `max_response_size`) also carries
 #'   `detail$status`, the final response's status, which
 #'   `binding$state$status` records too, and `detail$observed_bytes`, the
-#'   decoded body bytes reached, the delivery that exceeded the limit
-#'   included. So a `404` with a large body stays distinguishable from a
-#'   large `200`. The status is left out when libcurl's and the status
-#'   line's disagree, and a header limit (`"header"`) records none. Such a
-#'   binding records no response and no `Location`, so it is never a `from`.
+#'   decoded body bytes read when it passed the limit. So a `404` with a large
+#'   body stays distinguishable from a large `200`. The status is left out
+#'   when libcurl's and the status line's disagree. A header limit
+#'   (`"header"`) records none, nor does a compressed body stopped for its
+#'   size on the wire (`"compressed-bytes"`). Such a binding records no
+#'   response and no `Location`, so it is never a `from`.
+#'
+#'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
+#'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
+#'   the body is not at fault: R could not open the connections `ssrfr`
+#'   unpacks with, because all it has were in use, or this version of R does
+#'   not report the checksum `ssrfr` compares.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
@@ -201,8 +213,11 @@ fetch_entry <- function(binding, obs, private = NULL) {
 #             `cause` and did not end in step 13
 #   observed_bytes  at the decoded-body check, the decoded bytes reached
 #   accepted  the decoded bytes accepted, a body_accepted()
-#   cut_short whether libcurl, a callback or a limit ended the transfer
-#             before its end
+#   cut_short whether libcurl, a callback or a limit ended the transfer, or
+#             the unpacking, before its end
+#   unread    whether the body was coded and not unpacked to its end
+#   packed    whether nothing is wrong so far but the body still has to be
+#             unpacked, so that this account is not the attempt's last
 #   accept_encoding  the value the attempt's options asked libcurl to send
 new_account <- function(
   ending,
@@ -231,6 +246,8 @@ new_account <- function(
     observed_bytes = observed_bytes,
     accepted = NULL,
     cut_short = NULL,
+    unread = FALSE,
+    packed = FALSE,
     accept_encoding = NULL
   )
 }
@@ -294,7 +311,9 @@ attempt_unconnected <- function(attempt, transfer, binding) {
   }
 }
 
-# The account of an attempt that connected to its pin.
+# The account of an attempt that connected to its pin. An attempt with a packed
+# body gets two: one when the transfer has ended, which decides whether the
+# body is worth unpacking, and this again once it is unpacked.
 attempt_connected <- function(attempt, transfer, binding) {
   seen <- attempt$seen
   account <- attempt_address_recorded(seen, transfer, binding)
@@ -310,19 +329,22 @@ attempt_connected <- function(attempt, transfer, binding) {
     length(transfer$failed) > 0L ||
     !is.null(transfer$error) ||
     !is.null(seen$abort)
+  account$unread <- !is.null(seen$packed) && !seen$unpacked
+  account$packed <- attempt_address_packed(seen, transfer, account)
   account$accept_encoding <- attempt$opts$accept_encoding
   account
 }
 
 # --- the body -----------------------------------------------------------------
 # The decoded body as the guard accepts it, and the one place that says which
-# bytes it accepted. An environment: `chunks` and then `recent`, the deliveries
-# kept, which body_chunks() reads as one list; `bytes`, their sum; and, once a
-# delivery passed max_response_size (§5.3), `before_cut`, the sum before it,
-# `reached`, the sum with it, and `cut`, whether the part of it up to the limit
-# was kept (truncate_body). That part is provisional: only the status libcurl
-# reports, known once the transfer has ended, makes the cut body a response
-# (attempt_address_recorded()).
+# bytes it accepted. A packed body waits in another of these until it is
+# unpacked (attempt_address_take_packed()). An environment: `chunks` and then
+# `recent`, the deliveries kept, which body_chunks() reads as one list;
+# `bytes`, their sum; and, once a delivery passed max_response_size (§5.3),
+# `before_cut`, the sum before it, `reached`, the sum with it, and `cut`,
+# whether the part of it up to the limit was kept (truncate_body). That part is
+# provisional: only the status libcurl reports, known once the transfer has
+# ended, makes the cut body a response (attempt_address_recorded()).
 #
 # A server chooses how many deliveries a body takes, down to one for each byte.
 # R copies a list held in an environment whenever it grows, so with a single
@@ -375,6 +397,14 @@ body_keep_cut <- function(body, x, limit) {
   body$cut <- TRUE
 }
 
+# All of `body`, which is then empty: a packed body is held once, not twice.
+body_take <- function(body) {
+  bytes <- do.call(c, body_chunks(body))
+  body$chunks <- list()
+  body$recent <- list()
+  bytes
+}
+
 # The bytes accepted, once the transfer has ended: a list of `chunks` and
 # `size`, the first `size` bytes of which were accepted. `confirmed` says the
 # attempt is a response, which owns all that was kept; otherwise a cut's
@@ -408,21 +438,30 @@ body_measured <- function(chunks) {
 
 # --- the callbacks ------------------------------------------------------------
 
-# What the callbacks of one attempt record, before any has run.
+# What the callbacks of one attempt record, before any has run. `body` is the
+# decoded body, and `packed`, NULL for a body with no coding, the bytes of one
+# that has any, as the server sent them. `plain` says that the header was read
+# and names none, and `unpacked` that all of `packed` was unpacked and found
+# whole.
 attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
   seen$header <- new_header()
   seen$body <- new_body()
+  seen$packed <- NULL
+  seen$plain <- FALSE
+  seen$unpacked <- FALSE
   seen$body_started <- FALSE
   seen$body_since_progress <- FALSE
   seen$abort <- NULL
   seen
 }
 
-# Records the limit reached and answers FALSE, which ends the transfer:
-# the transport wrapper cancels it within the round (R/dependencies.R).
-attempt_address_abort <- function(seen, cause, check, limit) {
+# Records the limit reached, or what else is wrong, and answers FALSE, which
+# ends the transfer: the transport wrapper cancels it within the round
+# (R/dependencies.R). For a body being unpacked it ends that (unpack_step(),
+# R/engine.R).
+attempt_address_abort <- function(seen, cause, check, limit = NULL) {
   seen$abort <- list(cause = cause, check = check, limit = limit)
   FALSE
 }
@@ -469,9 +508,11 @@ attempt_address_debug <- function(seen) {
 # The write callback, which answers TRUE to go on. The header is complete
 # when the first body byte arrives, so a header over its limits, or a 3xx
 # past the redirect budget, ends the transfer there, before any body byte is
-# counted (§6.6, §12 step 13). `received` is the transport wrapper's header
-# buffer reader. `counter` counts every delivery first, whatever the guard
-# makes of it, and changes nothing here (§6.9).
+# counted (§6.6, §12 step 13), and so does a content coding ssrfr doesn't
+# take. `received` is the transport wrapper's header buffer reader. `counter`
+# counts every delivery of decoded bytes, whatever the guard makes of it, and
+# changes nothing here (§6.9). It does so last, however the call ends, because
+# only the header says whether the bytes are decoded.
 attempt_address_on_body <- function(
   seen,
   policy,
@@ -483,38 +524,128 @@ attempt_address_on_body <- function(
     if (!length(x)) {
       return(TRUE)
     }
-    count_delivery(counter, x)
+    on.exit(if (seen$plain) count_delivery(counter, x))
     seen$body_since_progress <- TRUE
-    if (!seen$body_started) {
-      seen$body_started <- TRUE
-      if (!header_check(received())) {
-        return(FALSE)
-      }
+    if (!attempt_address_body_start(seen, header_check, received)) {
+      return(FALSE)
     }
     if (remaining() <= 0) {
       return(attempt_address_abort(seen, "timeout", "total", "total_timeout"))
     }
-    # §5.3: decoded bytes, counted on each delivery; the delivery that passes
-    # the limit is not kept, but the bytes it reached are (§6.6). The
-    # transfer ends here either way. Under truncate_body, a 2xx body keeps
-    # the part of that delivery up to the limit; attempt_address_recorded()
-    # decides once libcurl's status is known.
-    if (seen$body$bytes + length(x) > policy$max_response_size) {
-      body_pass_limit(seen$body, x)
-      status <- header_ended_status(seen$header)
-      if (isTRUE(policy$truncate_body) && is_success(status)) {
-        body_keep_cut(seen$body, x, policy$max_response_size)
-      }
-      return(attempt_address_abort(
-        seen,
-        "response-too-large",
-        "decoded-bytes",
-        "max_response_size"
-      ))
+    if (is.null(seen$packed)) {
+      attempt_address_take(seen, policy, x)
+    } else {
+      attempt_address_take_packed(seen, policy, x)
     }
-    body_keep(seen$body, x)
-    TRUE
   }
+}
+
+# What the first delivery decides, TRUE to go on: the header check, then the
+# body's coding. The coding is read even when the header check ends the
+# transfer, because only it says whether the delivery is of decoded bytes.
+attempt_address_body_start <- function(seen, header_check, received) {
+  if (seen$body_started) {
+    return(TRUE)
+  }
+  seen$body_started <- TRUE
+  passed <- header_check(received())
+  wrong <- attempt_address_coding(seen)
+  seen$plain <- is.null(seen$packed)
+  if (passed && !is.null(wrong)) {
+    return(attempt_address_abort(seen, "protocol-error", wrong))
+  }
+  passed
+}
+
+# Reads from the header, whole by now, how the body is coded: a coded one is
+# kept in `packed`, never counted or accepted as it is. Answers the check it
+# fails, or NULL. §5.3: ssrfr takes a body with no content coding and one with
+# a single layer of gzip, which RFC 9110 §8.4.1.3 has a recipient accept as
+# `x-gzip` too. `identity` names no coding, nor does `none`, as libcurl reads
+# it. A header whose fields don't parse makes no response, whatever follows
+# (attempt_address_response()), so the transfer can end there when the body may
+# be coded.
+attempt_address_coding <- function(seen) {
+  fields <- header_fields(seen$header)
+  if (is.null(fields)) {
+    if (!header_hints_coding(seen$header)) {
+      return(NULL)
+    }
+    seen$packed <- new_body()
+    return("header")
+  }
+  codings <- header_codings(fields, "content-encoding")
+  codings <- codings[!codings %in% c("identity", "none")]
+  framed <- attempt_address_framed(fields)
+  if (!length(codings) && framed) {
+    return(NULL)
+  }
+  seen$packed <- new_body()
+  gzip <- length(codings) == 1L && codings %in% c("gzip", "x-gzip")
+  if (!gzip || !framed) "content-coding"
+}
+
+# Whether libcurl has taken off all that Transfer-Encoding put on: it names
+# `chunked`, or `identity`, which is nothing, and never both. ssrfr asks for no
+# other. libcurl refuses one itself since 8.14.0, and before that it hands the
+# body over still coded. From 8.1.0 to 8.13.0 it stops at the first name that is
+# not `chunked`, so a body that names `identity` first keeps its chunk sizes.
+attempt_address_framed <- function(fields) {
+  transfer <- header_codings(fields, "transfer-encoding")
+  all(transfer == "chunked") || all(transfer == "identity")
+}
+
+# Takes the decoded bytes `x`, a delivery or a step of unpacking, and answers
+# TRUE to go on. §5.3: decoded bytes are what max_response_size counts; the
+# part that passes the limit is not kept, but the bytes it reached are (§6.6).
+# The body ends here either way. Under truncate_body, a 2xx body keeps `x` up
+# to the limit; attempt_address_recorded() decides once libcurl's status is
+# known.
+attempt_address_take <- function(seen, policy, x) {
+  if (seen$body$bytes + length(x) > policy$max_response_size) {
+    body_pass_limit(seen$body, x)
+    status <- header_ended_status(seen$header)
+    if (isTRUE(policy$truncate_body) && is_success(status)) {
+      body_keep_cut(seen$body, x, policy$max_response_size)
+    }
+    return(attempt_address_abort(
+      seen,
+      "response-too-large",
+      "decoded-bytes",
+      "max_response_size"
+    ))
+  }
+  body_keep(seen$body, x)
+  TRUE
+}
+
+# Takes `x`, a delivery of a packed body, and answers TRUE to go on. Its
+# decoded size is not known before it is unpacked, so what ends the transfer is
+# packed_limit(). The bytes up to it are kept: almost always they unpack to more
+# than max_response_size, and then that is the outcome (§5.3).
+attempt_address_take_packed <- function(seen, policy, x) {
+  packed <- seen$packed
+  limit <- packed_limit(policy$max_response_size)
+  if (packed$bytes + length(x) > limit) {
+    body_keep_cut(packed, x, floor(limit))
+    return(attempt_address_abort(
+      seen,
+      "response-too-large",
+      "compressed-bytes",
+      "max_response_size"
+    ))
+  }
+  body_keep(packed, x)
+  TRUE
+}
+
+# Whether the transfer left a packed body to unpack: it ran to its end and is
+# a response in all else, or it stopped at packed_limit(). Anything else is
+# decided without unpacking a byte.
+attempt_address_packed <- function(seen, transfer, account) {
+  !is.null(seen$packed) &&
+    (!is.null(account$response) ||
+      identical(account$check, "compressed-bytes") && !length(transfer$failed))
 }
 
 # The progress callback. §14: the header limits hold while the header
@@ -600,20 +731,21 @@ attempt_address_ended <- function(cause, step, check, limit = NULL, ...) {
   )
 }
 
-# A limit record, left by header_stop() or a callback, as the attempt's
-# account; `...` are further fields of it.
+# A record left by header_stop(), a callback or a step of unpacking, as the
+# attempt's account; `...` are further fields of it.
 attempt_address_ended_at_limit <- function(record, ...) {
   attempt_address_ended(record$cause, 12L, record$check, record$limit, ...)
 }
 
-# The account a callback's record decides, or NULL. The record a callback
-# left decides, unless it is a 3xx past the redirect budget: one recorded in
-# flight is decided once more by attempt_address_completed(), with a
-# completed transfer's, now that libcurl's status is known (§2.3), so the
-# same bytes end the same way whenever the transfer stopped. The ending is a
-# failure, with one exception: under truncate_body, a decoded-bytes record
-# whose kept body is a 2xx's, on libcurl's status too, ends as the response
-# (§5.3). It is the only transfer a callback stopped that is ever one.
+# The account a callback's record decides, or NULL. The record a callback, or
+# a step of unpacking, left decides, unless it is a 3xx past the redirect
+# budget: one recorded in flight is decided once more by
+# attempt_address_completed(), with a completed transfer's, now that libcurl's
+# status is known (§2.3), so the same bytes end the same way whenever the
+# transfer stopped. The ending is a failure, with one exception: under
+# truncate_body, a decoded-bytes record whose kept body is a 2xx's, on
+# libcurl's status too, ends as the response (§5.3). It is the only transfer a
+# callback stopped that is ever one.
 attempt_address_recorded <- function(seen, transfer, binding) {
   record <- seen$abort
   if (is.null(record)) {

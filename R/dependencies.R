@@ -816,10 +816,10 @@ read_transfer_is_number <- function(x) {
   is.numeric(x) && length(x) == 1L && !is.na(x)
 }
 
-# What the option builder needs to know about libcurl: its version, whether
-# R's curl can set `protocols_str`, and whether libcurl decodes gzip. NULL when
-# either call fails; the builder then falls back to the forms every supported
-# libcurl accepts (R/transport.R).
+# What the option builder needs to know about libcurl: its version, and
+# whether R's curl can set `protocols_str`. NULL when either call fails; the
+# builder then falls back to the forms every supported libcurl accepts
+# (R/transport.R).
 read_curl_capabilities <- function() {
   v <- dep_call(dep_curl_version, valid = function(v) {
     is.list(v) && is_string(v$version)
@@ -837,8 +837,7 @@ read_curl_capabilities <- function() {
   }
   list(
     version = version,
-    protocols_str = "protocols_str" %in% o && "redir_protocols_str" %in% o,
-    zlib = is_string(v$libz_version) && nzchar(v$libz_version)
+    protocols_str = "protocols_str" %in% o && "redir_protocols_str" %in% o
   )
 }
 

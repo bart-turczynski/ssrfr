@@ -1,3 +1,10 @@
+# Fixtures
+
+`nested-gzip.bin` is not part of the corpus: the 1,998-byte body of #36, gzip in
+gzip in gzip around 677 MB of deflate blocks that hold nothing
+(`design/evidence/2026-12-25-nested-gzip.R`). `tests/testthat/test-unpack.R`
+serves it, and a longer one made from it. Do not decompress it.
+
 # Conformance corpus
 
 The three corpus files of `design/specs/ssrfr-v1.md` §7. That section is

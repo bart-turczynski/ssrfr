@@ -39,6 +39,7 @@ Suggests:
     knitr,
     pkgload,
     processx,
+    rlang,
     rmarkdown,
     rosv,
     testthat (>= 3.0.0),

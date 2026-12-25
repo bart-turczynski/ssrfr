@@ -5,13 +5,11 @@
 
 caps_modern <- list(
   version = numeric_version("8.14.1"),
-  protocols_str = TRUE,
-  zlib = TRUE
+  protocols_str = TRUE
 )
 caps_old <- list(
   version = numeric_version("7.81.0"),
-  protocols_str = FALSE,
-  zlib = TRUE
+  protocols_str = FALSE
 )
 
 # A binding for `url`, with the resolver answering `answers`.
@@ -64,9 +62,11 @@ test_that("every handle carries the pin; TLS is never weakened", {
   expect_identical(old[["protocols"]], 3L)
   expect_null(old$protocols_str)
   expect_identical(unknown[["protocols"]], 3L)
-  # Accept-Encoding is always set, never NULL.
-  expect_identical(modern$accept_encoding, "gzip, deflate")
-  expect_identical(unknown$accept_encoding, "identity")
+  # gzip is all that is asked for, and libcurl decodes nothing (§5.3).
+  for (opts in list(modern, old, unknown)) {
+    expect_identical(opts$accept_encoding, "gzip")
+    expect_identical(opts$http_content_decoding, 0L)
+  }
 })
 
 # INV-6, r-binding.md §4.2: the connect_to key is libcurl's host. Should
@@ -145,6 +145,8 @@ test_that("the option checker fires on a planted violation", {
 # and Basic sends it once, with the one request, never after a 401 (§2.5).
 test_that("a hop carries exactly the pinned libcurl options", {
   fixed <- list(
+    accept_encoding = "gzip",
+    http_content_decoding = 0L,
     followlocation = 0L,
     forbid_reuse = 1L,
     dns_cache_timeout = 0L,
@@ -163,6 +165,8 @@ test_that("a hop carries exactly the pinned libcurl options", {
   every_hop <- c(
     "url",
     "connect_to",
+    "accept_encoding",
+    "http_content_decoding",
     "followlocation",
     "forbid_reuse",
     "dns_cache_timeout",
@@ -177,7 +181,6 @@ test_that("a hop carries exactly the pinned libcurl options", {
     "path_as_is",
     "ssl_verifypeer",
     "ssl_verifyhost",
-    "accept_encoding",
     "connecttimeout_ms",
     "timeout_ms",
     "useragent",

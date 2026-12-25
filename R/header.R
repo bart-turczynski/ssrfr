@@ -9,6 +9,8 @@
 #   header_fields()      the final block's fields, ended or not
 #   header_response()    the status and fields of an ended final block
 #   header_locations()   the Location values among parsed fields
+#   header_codings()     the content or transfer codings among parsed fields
+#   header_hints_coding()   whether a header that doesn't parse may name one
 #   header_is_of()       whether the header holds exactly these bytes
 #   status_agrees()      whether libcurl reports the status line's status
 #
@@ -146,6 +148,36 @@ header_response <- function(header) {
 # The values of the Location fields among header_fields()'s `fields`.
 header_locations <- function(fields) {
   unname(fields[names(fields) == "location"])
+}
+
+# The codings header_fields()'s `fields` name in `name`, content-encoding (RFC
+# 9110 §8.4) or transfer-encoding (RFC 9112 §6.1): lowercase and in order, over
+# every such field and every element of its list, without the empty ones, which
+# RFC 9110 §5.6.1 has a recipient ignore. An element that is not a token names
+# no coding ssrfr knows, so it is "?".
+header_codings <- function(fields, name) {
+  values <- fields[names(fields) == name]
+  codings <- trim_ows(as.character(
+    unlist(strsplit(values, ",", fixed = TRUE, useBytes = TRUE))
+  ))
+  codings <- codings[nzchar(codings)]
+  codings[!grepl(http_token, codings, useBytes = TRUE)] <- "?"
+  ascii_lower(codings)
+}
+
+# Whether `header`, whose fields don't parse, may name a coding of its body: it
+# says content-encoding anywhere, or transfer-encoding other than in a line
+# `chunked` that is not continued. Its letters are folded as bytes, for it may
+# hold any, and the locale has no say in it.
+header_hints_coding <- function(header) {
+  bytes <- header$bytes
+  upper <- bytes >= as.raw(0x41) & bytes <= as.raw(0x5a)
+  bytes[upper] <- xor(bytes[upper], as.raw(0x20))
+  times <- function(pattern) length(grepRaw(pattern, bytes, all = TRUE))
+  chunked <- "transfer-encoding:[ \t]*chunked[ \t]*\r?\n"
+  continued <- paste0(chunked, "[ \t]")
+  times("content-encoding") > 0L ||
+    times("transfer-encoding") > times(chunked) - times(continued)
 }
 
 # Whether `reported`, the status libcurl reports, is `status`, a final status

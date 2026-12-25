@@ -346,7 +346,7 @@ observe_dns <- function(obs, out) {
   })
 }
 
-# Counts the decoded bytes of every delivery at the write callback's entry
+# Counts the decoded bytes of every delivery, and of every step of unpacking
 # (§6.9), apart from the bytes the guard accepts. `bytes` turns NA, for good,
 # when a count fails, and `complete` FALSE; the callback goes on either way.
 new_delivery_counter <- function() {

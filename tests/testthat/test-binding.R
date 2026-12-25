@@ -406,7 +406,7 @@ test_that("a caller cannot write the binding's state, but a fetch does", {
   expect_identical(b$state$pin_used, "127.0.0.1")
   expect_identical(
     b$state$accept_encoding,
-    accept_encoding_value(session_curl_capabilities())
+    "gzip"
   )
   expect_identical(b$state$attempts, "127.0.0.1 connected")
   expect_identical(b$state$location_count, 0L)

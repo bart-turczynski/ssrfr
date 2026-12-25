@@ -98,7 +98,7 @@ hop_record_fields <- c(
 #'     \item{`cause`}{The failure's cause; `NA` otherwise.}
 #'     \item{`check`}{The outcome's `detail$check`; `NA` when it has none.}
 #'     \item{`accept_encoding`}{The `Accept-Encoding` value [ssrf_fetch()]
-#'       asked libcurl to send for the hop's request, kept once its
+#'       asked libcurl to send for the hop's request, `"gzip"`, kept once its
 #'       connection opened: what `ssrfr` asked for, not proof of what reached
 #'       the wire. `NA` exactly when `pin_used` is: when no connection
 #'       opened, and without a binding.}

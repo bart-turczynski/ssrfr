@@ -14,9 +14,11 @@
 #
 # An attempt goes through three as well: start_attempt() opens its transfer,
 # service_fetch() runs that transfer one round at a time, which never waits
-# unless the fetch is `alone`, and finish_attempt() reads it. What the attempt
-# came to is an account (new_account(), R/fetch.R): an attempt returns facts,
-# and only this file writes them into the binding's state.
+# unless the fetch is `alone`, and finish_attempt() reads it. One that left a
+# gzip body goes on: unpack_step() unpacks it one step at a time (R/unpack.R).
+# conclude_attempt() ends either. What the attempt came to is an account
+# (new_account(), R/fetch.R): an attempt returns facts, and only this file
+# writes them into the binding's state.
 #
 # Failover (§2.5): the validated addresses are tried in resolver order, and
 # the next is tried only after an attempt that ended before a connection was
@@ -35,6 +37,8 @@
 #   endings       how each attempt ended, an account's `ending`, in order
 #   attempt       the attempt under way, a new_attempt()
 #   transfer      its open transfer, or NULL
+#   ended         the result of its transfer, while its body is unpacked or
+#                 waits to be, or NULL
 #   result        the outcome, NULL until it is known
 new_fetch <- function(binding, obs = NULL, private = NULL) {
   fetch <- new.env(parent = emptyenv())
@@ -47,8 +51,22 @@ new_fetch <- function(binding, obs = NULL, private = NULL) {
   fetch$endings <- character()
   fetch$attempt <- NULL
   fetch$transfer <- NULL
+  fetch$ended <- NULL
   fetch$result <- NULL
   fetch
+}
+
+# What the fetches of one run_fetches() call share: `alone`, and the one body
+# being unpacked. `unpacking` is the fetch it belongs to and `unpacker` its
+# new_unpacker(), both NULL when there is none. One at a time bounds the
+# connections and the memory unpacking takes, whatever the number of fetches,
+# and a second would not end sooner beside it.
+new_run <- function(alone) {
+  run <- new.env(parent = emptyenv())
+  run$alone <- alone
+  run$unpacking <- NULL
+  run$unpacker <- NULL
+  run
 }
 
 # §2.5: a binding is fetched once, so this comes before anything can fail.
@@ -76,20 +94,21 @@ run_fetches <- function(
   slots = length(fetches),
   alone = length(fetches) == 1L
 ) {
-  on.exit(abandon_fetches(fetches), add = TRUE)
+  run <- new_run(alone)
+  on.exit(abandon_fetches(fetches, run), add = TRUE)
   active <- list()
   taken <- 0L
   while (length(active) || taken < length(fetches)) {
     turn <- if (!alone) now()
     wait <- Inf
     for (fetch in active) {
-      wait <- min(wait, service_fetch(fetch, alone))
+      wait <- min(wait, service_fetch(fetch, run))
     }
     free <- min(slots - length(active), length(fetches) - taken)
     started <- fetches[taken + seq_len(free)]
     taken <- taken + free
     for (fetch in started) {
-      wait <- min(wait, start_fetch(fetch, alone))
+      wait <- min(wait, start_fetch(fetch, run))
     }
     active <- c(active, started)
     if (wait == 0) {
@@ -115,8 +134,9 @@ rest_of_wait <- function(wait, turn) {
 # Closes what is still open, then stops the clocks still running, for a call
 # that ended early; after one that ran to its end there is neither. No
 # interrupt cuts it short.
-abandon_fetches <- function(fetches) {
+abandon_fetches <- function(fetches, run) {
   suspendInterrupts({
+    release_unpacker(run)
     for (fetch in fetches) {
       if (!is.null(fetch$transfer)) {
         close_transfer(fetch$transfer)
@@ -133,14 +153,14 @@ abandon_fetches <- function(fetches) {
 
 # Starts the clock of a fetch that has a slot, and services it for the first
 # time. The time before this is not the hop's (§2.7).
-start_fetch <- function(fetch, alone) {
+start_fetch <- function(fetch, run) {
   free_curl_pools()
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
   fetch$remaining <- function() left - elapsed_since(fetch$started)
   fetch$capabilities <- session_curl_capabilities()
-  service_fetch(fetch, alone)
+  service_fetch(fetch, run)
 }
 
 # Starts the attempt at the next validated address. Interrupts wait until
@@ -172,16 +192,19 @@ start_attempt <- function(fetch, alone) {
 
 # One turn of a fetch: starts its next attempt when none is under way, runs one
 # round of its transfer, or all of them when it is `alone`, and finishes the
-# attempt once that has ended. Returns the seconds until the fetch has
-# something to do.
-service_fetch <- function(fetch, alone) {
+# attempt once that has ended. A body it left packed is unpacked in the turns
+# after. Returns the seconds until the fetch has something to do.
+service_fetch <- function(fetch, run) {
+  if (!is.null(fetch$ended)) {
+    return(service_unpacking(fetch, run))
+  }
   if (is.null(fetch$transfer)) {
-    start_attempt(fetch, alone)
+    start_attempt(fetch, run$alone)
     if (!is.null(fetch$result)) {
       return(0)
     }
   }
-  wait <- run_round(fetch$transfer, alone)
+  wait <- run_round(fetch$transfer, run$alone)
   if (!is.null(wait) && !is.na(wait)) {
     return(wait)
   }
@@ -194,8 +217,78 @@ service_fetch <- function(fetch, alone) {
   0
 }
 
-# Reads the ended attempt's `transfer`, NULL when the wrapper failed, and
-# goes on as its account says: to the next address, or to the outcome.
+# The steps of unpacking one turn takes, unless the fetch is `alone`: enough
+# that a large body does not need hundreds of turns, few enough that the fetches
+# beside it are serviced every few milliseconds.
+unpack_steps_a_turn <- 4L
+
+# One turn of a fetch whose transfer left a packed body: unpacks some of it, or
+# all when the fetch is `alone`, and concludes the attempt once there is no
+# more to do. Returns 0, for there always is until then.
+service_unpacking <- function(fetch, run) {
+  left <- if (run$alone) Inf else unpack_steps_a_turn
+  more <- TRUE
+  while (more && left > 0) {
+    more <- unpack_step(fetch, run)
+    left <- left - 1
+  }
+  if (more) {
+    return(0)
+  }
+  if (identical(run$unpacking, fetch)) {
+    release_unpacker(run)
+  }
+  transfer <- fetch$ended
+  fetch$ended <- NULL
+  account <- attempt_connected(fetch$attempt, transfer, fetch$binding)
+  conclude_attempt(fetch, transfer, account)
+  0
+}
+
+# One step of unpacking the fetch's body, and whether there is more to do. What
+# it comes to is in what the attempt has `seen`, as if a callback had left it
+# there. The time is checked before every step, and while another body is being
+# unpacked nothing else is done. That R can't give a reader, for want of a
+# connection, is no reason to blame the body, so it has a check of its own. Any
+# other R error is a defect and ends the call (§2.7).
+unpack_step <- function(fetch, run) {
+  attempt <- fetch$attempt
+  seen <- attempt$seen
+  if (fetch$remaining() <= 0) {
+    return(attempt_address_abort(seen, "timeout", "total", "total_timeout"))
+  }
+  if (is.null(run$unpacking)) {
+    run$unpacking <- fetch
+  } else if (!identical(run$unpacking, fetch)) {
+    return(TRUE)
+  }
+  tryCatch(
+    {
+      if (is.null(run$unpacker)) {
+        suspendInterrupts(run$unpacker <- new_unpacker(body_take(seen$packed)))
+      }
+      attempt_address_unpack(attempt, run$unpacker, fetch$binding$policy)
+    },
+    ssrfr_no_reader = function(cnd) {
+      attempt_address_give_up(seen, "unpack-error")
+    }
+  )
+}
+
+# Lets another body be unpacked.
+release_unpacker <- function(run) {
+  suspendInterrupts({
+    unpacker <- run$unpacker
+    run$unpacker <- NULL
+    run$unpacking <- NULL
+    if (!is.null(unpacker)) {
+      close_unpacker(unpacker)
+    }
+  })
+}
+
+# Reads the ended attempt's `transfer`, NULL when the wrapper failed. One that
+# is a response but for a packed body waits for that; any other is concluded.
 finish_attempt <- function(fetch, transfer) {
   attempt <- fetch$attempt
   binding <- fetch$binding
@@ -205,7 +298,19 @@ finish_attempt <- function(fetch, transfer) {
     private_headers(fetch$private, binding$policy, transfer)
     account <- attempt_connected(attempt, transfer, binding)
     private_extent(fetch$private, transfer, attempt$seen$header, account)
+    if (account$packed) {
+      fetch$ended <- transfer
+      return(invisible(NULL))
+    }
   }
+  conclude_attempt(fetch, transfer, account)
+}
+
+# Records what the attempt came to and goes on as its `account` says: to the
+# next address, or to the outcome.
+conclude_attempt <- function(fetch, transfer, account) {
+  attempt <- fetch$attempt
+  binding <- fetch$binding
   fetch$endings <- c(fetch$endings, account$ending)
   observe_attempt(
     fetch$obs,
@@ -278,8 +383,8 @@ connected_result <- function(fetch, account) {
   } else if (!is.null(account$cause)) {
     attempt_failure(fetch, account$cause, account)
   } else if (fetch$remaining() <= 0) {
-    # §5.3: elapsed time is re-checked after decoding, which the transport's
-    # own timer does not preempt.
+    # §5.3: elapsed time is re-checked once the body is whole, which the
+    # transport's own timer does not cover.
     total_timeout_failure(fetch, address, step = 12L)
   } else {
     # The binding records a successful response only now (§2.3).

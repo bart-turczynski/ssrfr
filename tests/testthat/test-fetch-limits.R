@@ -18,32 +18,32 @@ test_that("total_timeout ends a slow response as timeout", {
   expect_identical(r$detail$limit, "total_timeout")
   # Only the ceiling, well under /slow's 30 s answer, proves the fetch ended
   # near the budget: one that waits for the answer still reads `timeout`,
-  # from the re-check after decoding. It leaves room a loaded runner cannot
+  # from the re-check after the transfer. It leaves room a loaded runner cannot
   # use up.
   expect_lt(elapsed, 15)
 })
 
-test_that("total_timeout is re-checked after decoding", {
+test_that("total_timeout is re-checked after the transfer", {
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   elapsed <- elapsed_since
-  decoded <- new.env(parent = emptyenv())
-  decoded$done <- FALSE
-  # A transfer that returns in time, followed by decoding that does not: once
-  # the transfer returns, the clock reads past the budget. A fake clock, not
-  # a sleep, so a slow machine cannot spend the budget before step 12.
+  returned <- new.env(parent = emptyenv())
+  returned$done <- FALSE
+  # A transfer that ends in time and is heard of too late: once it returns, the
+  # clock reads past the budget. A fake clock, not a sleep, so a slow machine
+  # cannot spend the budget before step 12.
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress) {
       change_result(transfer(opts, on_body, debug, progress), function(out) {
-        decoded$done <- TRUE
+        returned$done <- TRUE
         out
       })
     },
     elapsed_since = function(start) {
-      if (decoded$done) 1e6 else elapsed(start)
+      if (returned$done) 1e6 else elapsed(start)
     }
   )
   r <- guarded_get(pinned_url(port), loopback_policy(port, total_timeout = 30))
@@ -79,7 +79,7 @@ test_that("a compression bomb is response-too-large from ssrfr's own counter", {
   port <- web$get_port()
   mock_answers("127.0.0.1")
   # 2,000,000 zero bytes, about 2 KB on the wire: under the cap as sent, over
-  # it decoded. libcurl's maxfilesize counts the wire and lets it pass.
+  # it unpacked. libcurl's maxfilesize counts the wire and lets it pass.
   r <- guarded_get(
     pinned_url(port, "/bomb"),
     loopback_policy(port, max_response_size = 100000)
@@ -94,8 +94,6 @@ test_that("a compression bomb is response-too-large from ssrfr's own counter", {
   )
   expect_identical(r$status, 200L)
   expect_identical(r$body, raw(2e6))
-  r <- guarded_get(pinned_url(port, "/deflate"), loopback_policy(port))
-  expect_identical(body_text(r), strrep("deflated ", 1000))
 })
 
 # §5.3 counts decoded bytes. A declared Content-Length, or wire bytes that
@@ -117,20 +115,20 @@ test_that("only decoded bytes count against max_response_size", {
   expect_s3_class(r, "ssrfr_response")
   expect_identical(r$status, 200L)
   expect_identical(r$body, raw())
-  # 990 random bytes, deflated: over the cap on the wire, under it decoded.
+  # 990 random bytes, packed: over the cap on the wire, under it unpacked.
   plain <- withr::with_seed(1L, as.raw(sample(0:255, 990L, replace = TRUE)))
-  deflated <- memCompress(plain, "gzip")
-  expect_gt(length(deflated), 1000L)
-  packed <- local_raw_server(c(
+  packed <- gzip_bytes(plain)
+  expect_gt(length(packed), 1000L)
+  server <- local_raw_server(c(
     wire(
-      "HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\n",
+      "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n",
       "Content-Length: ",
-      length(deflated),
+      length(packed),
       "\r\nConnection: close\r\n\r\n"
     ),
-    deflated
+    packed
   ))
-  r <- guarded_get(pinned_url(packed$port), policy(packed$port))
+  r <- guarded_get(pinned_url(server$port), policy(server$port))
   expect_s3_class(r, "ssrfr_response")
   expect_identical(r$body, plain)
 })
@@ -804,20 +802,20 @@ test_that("a stop at a limit never runs the error hook", {
 # a short write, never an R condition. curl does not document that
 # evaluation, so this runs the fetch in a subprocess whose options(error = )
 # hook quits it: a restart that escaped, or a condition raised, would end the
-# process before the marker. Against a gzip bomb stopped at max_response_size,
+# process before the marker. Against a large body stopped at max_response_size,
 # the refusal is today's, libcurl reports its write error, and it reads no
 # more than one buffer after the stop, where recording the stop alone let it
 # read ten (design/evidence/2026-09-29-abort-post-stop-reads.txt).
 test_that("a stop in the write callback aborts, without the error hook", {
   skip_if_not_installed("callr")
-  bomb <- memCompress(raw(5e7), "gzip")
+  large <- raw(5e6)
   server <- local_raw_server(c(
     wire(
-      "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ",
-      length(bomb),
+      "HTTP/1.1 200 OK\r\nContent-Length: ",
+      length(large),
       "\r\nConnection: close\r\n\r\n"
     ),
-    bomb
+    large
   ))
   # The package under test: installed under R CMD check, a source tree under
   # test_local().

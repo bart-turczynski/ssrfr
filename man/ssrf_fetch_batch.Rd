@@ -53,19 +53,23 @@ fetches overlap.
 The next hop can be prepared once the whole batch has returned, and is
 fetched in a later one, as the example shows.
 \item \strong{Every body is held in memory until the call returns}, each up to
-its policy's \code{max_response_size}. Keep batches modest: split a long
-list and deal with each part before the next.
+its policy's \code{max_response_size}, and a compressed one also as it came
+until it is unpacked. Keep batches modest: split a long list and deal
+with each part before the next.
 }
 
 A hop's \code{total_timeout} runs from its own start to its own end. Waiting for
-a slot is not charged, nor is waiting for the other hops to finish. The
-clock is wall time, so it includes the moments R spends on the hops running
-beside it. A server can make those longer: with a body in very many tiny
-pieces, or with one compressed several times over, which libcurl decodes
-without a break. The first takes several such servers at once, and the second
-only one, to make the other hops time out. So fetch URLs from sources that
-must not affect each other in batches of their own. Nothing limits the time
-of the call as a whole.
+a slot is not charged, nor is waiting for the other hops to finish once it
+has ended. The clock is wall time, so it includes the moments R spends on
+the hops running beside it. Compressed bodies are unpacked one at a time, and
+a hop's wait for its turn is charged too. A server can make those moments
+longer: with a body in very many tiny pieces, or with a large compressed one
+made slow to unpack, which can hold R for about two seconds under the default
+\code{max_response_size} and as long again when the body is checked, and for
+longer under a higher one or on a slow machine. Several such servers at once
+can make the other hops time out. So fetch URLs from sources that must not
+affect each other in batches of their own. Nothing limits the time of the
+call as a whole.
 
 \code{max_active} limits the hops fetched at once in this call. It does not pace
 requests to a host: an application that must be gentle with one spaces the

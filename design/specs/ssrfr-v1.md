@@ -1119,9 +1119,10 @@ This section is the only statement of precedence. §5.3 and INV-14 refer to it.
   authorizing the address as well.
 - **`allow_ranges` overrides multicast.** Multicast is a determinate built-in
   classification, and tier 3 overrides determinate built-ins. Carving it out would
-  add a rule with no threat behind it and would push an operator with a genuine
-  multicast target toward the off switch, which is strictly worse. This is a MUST
-  for conforming v1 implementations, not implementation discretion.
+  add a rule with no threat behind it and would leave an operator with a genuine
+  multicast target only a fetch without the guard, which is strictly worse. This is
+  a MUST for conforming v1 implementations, not implementation discretion. *Amended
+  2026-12-25* (was "would push … toward the off switch"; #41).
 - **Neither allow rule overrides gate 1b.** §5.1.
 - **`allow_ranges` does not override a refusal derived from an embedded
   address.** `raddr` grades an embedding by the address it extracts, and §5.2
@@ -2411,7 +2412,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 23 | The local research-note findings brought in on 2026-09-24: the proposed passages in §2.2, §2.3, §2.5, §4.3, §5, §5.0, §5.3, §6.4, §7, §7.2, §9, S5, §13 (INV-10) and §14–§15 | **closed — ratified** 2026-09-25, with four amendments: INV-10's rule and rationale corrected (ADR 0006); INV-12 and §6.4's Shape bullet widened to operational failures; the failover cause fixed in §6.6; revocation placed outside INV-9. The §5.0 A-label rule waited on `rurl` (`RURL-vicyvlvh`) until `rurl` 3.1.0, and applies since 2026-10-02 (`SSRF-imtdxdym`) — `SSRF-nbcgyled` |
 | 24 | The 2026-09-25 alignment audit of the local research notes against this document | **closed — ratified** 2026-09-25: corrections to §4.1, §6.7, INV-11 and INV-13; additions to S5, §2.3, §2.5, §5 (four gate 2 rows), §5.3, §6.1, §6.6, §7, §7.2 and §9, and the §4.1 disagreement check made a named test (`r-binding.md` §7). Contested items, ruled by a three-model vote (unanimous unless noted): gate 2 reads only destination embeddings, with the ISATAP residual documented (§5; split vote, maintainer's ruling); metadata request headers need vendor documentation naming a gate 2 endpoint, and three are added (§2.3); steps 3–5 read libcurl's parse, with corpus columns for drift (§12, §7); no method field (§9); `path_as_is = 1L` (`r-binding.md` §5); `allow_ports` stays scheme-independent (§5.3) — `SSRF-qttneqxp` |
 | 25 | A loop helper that owns the redirect chain on top of `ssrf_prepare_hop()` and `ssrf_fetch()`, or a record that it comes after v1 | **closed — ratified** 2026-09-25 by a unanimous four-model vote: v1 ships `ssrf_fetch_chain()`, built only on the two primitives (§2.2) — `SSRF-cnljaaek` |
-| 26 | Where INV-14's single off switch lives: an argument of §2.2's primitives, or the consumer-side toggle of ADR 0002 as the only one | **closed — ratified** 2026-09-25 by a unanimous four-model vote: the consumer's toggle is the only one; no `ssrfr` function disables the guard (INV-14, ADR 0007) — `SSRF-cnljaaek` |
+| 26 | Where INV-14's single off switch lives: an argument of §2.2's primitives, or the consumer-side toggle of ADR 0002 as the only one | **closed — ratified** 2026-09-25 by a unanimous four-model vote: the consumer's toggle is the only one; no `ssrfr` function disables the guard (INV-14, ADR 0007) — `SSRF-cnljaaek`. *Amended 2026-12-25* (#41): a consumer has none either and offers named ranges instead (INV-14, seor ADR 0016 decision 6) |
 | 27 | The class names of misuse conditions (§6.6); callers `tryCatch` on them, so they are API like the reason codes (§6.1) | **closed — ratified** 2026-09-25 by a unanimous four-model vote: a parent `ssrfr_error` and six `ssrfr_error_<kind>` subclasses, a versioned closed domain (§6.6) — `SSRF-cnljaaek` |
 | 28 | Whether the response's `print` and `format` methods show the body (§2.2) | **closed — ratified** 2026-09-25 by a unanimous four-model vote: no; status, media type and body size only (§2.2) — `SSRF-cnljaaek` |
 | 29 | A test helper for consumers, or only the documented `allow_ranges = "127.0.0.0/8"` recipe | **closed — ratified** 2026-09-25 by a unanimous four-model vote: the recipe only (§9) — `SSRF-cnljaaek` |
@@ -2707,6 +2708,9 @@ From 2026-09-30 they are also logged here:
   goes back, though a wait can still outlast a setback.
   The hop record (§6.8) is unchanged. No reason code, cause, check or misuse
   class changes.
+- **2026-12-25** (#41). INV-14's corollary and §8 item 26: a consumer SHOULD
+  offer named ranges and SHOULD NOT offer a switch that disables the guard. It
+  asked for one such switch before. No behavior of `ssrfr` changes.
 - **2026-12-25** (#37). §4.2: an inspection reports whether another program can
   read another host in the URL, a new field `host_depends_on_parser`. No verdict,
   reason code, cause, check or misuse class changes.
@@ -3150,15 +3154,18 @@ does, where configuring any allowlist silently flips the whole policy to
 default-deny — makes the effective policy hard to predict from the configuration.
 **[sourced]** A conjunctive model is auditable.
 
-**Corollary.** The consumer SHOULD provide one explicit, unmistakably-named way
-to disable the guard entirely. It is a single top-level argument of the
-consumer's own API, never the default, and documented as disabling the guard
-(ADR 0001 §5), like `ssrf_guard = FALSE` in `robotstxtr` and `sitemapr`. `ssrfr`
-itself has none: no `ssrfr` function takes an argument that disables the guard,
-because a binding produced without validation would be a detached guard (§9). A
-deliberately authorized internal target is reached with `allow_ranges` or
-`allow_hosts` (§5.0). *Amended 2026-09-25* (was "An implementation SHOULD
-provide"; §8 item 26, `SSRF-cnljaaek`, ADR 0007).
+**Corollary.** A consumer SHOULD let its users name the address ranges they want
+reopened, and hand them to `allow_ranges` (§5.0). It SHOULD NOT offer a switch
+that disables the guard: one that is on for a single internal target is on for
+every URL. `ssrfr` itself has no such switch: no `ssrfr` function takes an
+argument that disables the guard, because a binding produced without validation
+would be a detached guard (§9). *Amended 2026-12-25* (#41; was "The consumer
+SHOULD provide one explicit, unmistakably-named way to disable the guard
+entirely", with the toggle `robotstxtr` and `sitemapr` had then as its example,
+as amended 2026-09-25, §8 item 26, `SSRF-cnljaaek`, ADR 0007). The maintainer
+decided it for all consumers in
+[seor ADR 0016](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0016-one-fetch-safety-model.md),
+decision 6.
 
 ---
 

@@ -36,6 +36,12 @@ which is frozen, so they are recorded here.
    argument, an unmistakable name, never the default) now bind the consumer.
    ADR 0002's `allow_ranges` and `allow_hosts` remain the way to a deliberately
    authorized internal target.
+
+   *Note, 2026-12-25* (#41): the consumer has no switch either. `sitemapr` removed
+   `ssrf_guard`, `robotstxtr` does in 0.4.0, and INV-14's corollary now asks a
+   consumer to offer named ranges instead (seor ADR 0016, decision 6). That
+   `ssrfr` has no off switch stands. Where the consequences below speak of the
+   consumer's switch or toggle, they are history.
 2. **The consumers migrate to the guarded fetch, not to an L0 adapter.** ADR
    0001 §5 notes that "the matcher moves to `ssrfr` while per-package fetch
    integration ... stay[s] put". `ssrfr` ships no L0 compatibility adapter that

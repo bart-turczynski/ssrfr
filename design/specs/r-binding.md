@@ -1071,13 +1071,15 @@ one submission every five minutes.
 | `sitemapr` | vendored twin in `R/ssrf.R`, `httr2`; owns ADR-003, which it amended on 2026-07-25 to fail closed on malformed literals and to cover the three transition embeddings; `SITE-yeozymry` closed the same way |
 | `mcptools` (Posit) | ships a guard it self-describes as "literal-only block, not a DNS-rebinding defense" — prospective consumer |
 
-Neither existing consumer depends on `raddr` or `ssrfr`. Both call the guard
+On that date neither existing consumer depended on `raddr` or `ssrfr`; on
+2026-12-25 both use `ssrfr` on their `main`. Both call the guard
 **once per redirect hop from their own loop**, and both are `R CMD check`-clean
 offline. That forces the L0/L1/L2 layering and confirms the spec's §1.3: the guard
 must support being called per hop by someone else's loop.
 
-Both also ship a caller-side `ssrf_guard = FALSE` toggle, which is
-INV-14's explicit off switch: `ssrfr` itself has none (ADR 0007).
+Neither has a switch that disables the guard, nor has `ssrfr`: a user names the
+ranges to reopen (INV-14). *Amended 2026-12-25* (#41): both shipped a toggle when
+this section was written, and dropped it for `fetch_allow_ranges`.
 
 Positioning: `firesafety` (Posit) is the inbound web-security half for `fiery`.
 `ssrfr` is the outbound half. Non-competing, and the cleanest available anchor.

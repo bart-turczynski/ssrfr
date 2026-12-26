@@ -689,7 +689,13 @@ any redirect and passes it in a later batch.
   (INV-5, INV-6), and nothing one hop received is visible to another.
 - **Interrupt.** An interrupt, a time limit of the caller's (§2.5) or an
   unexpected R error inside `ssrfr` closes every open connection and returns no
-  outcomes. Every binding stays spent.
+  outcomes. Every binding stays spent. **[proposed]** *2026-12-26* (#64): Two
+  kinds of R error are exceptions. Each ends the hop whose transfer it came
+  from, and the other hops go on. One in a callback that libcurl calls ends its
+  hop as `protocol-error` with the check `callback-error`, or, when it cost the
+  trace that shows the peer, as `pin-mismatch` with the check that §6.6 and
+  INV-5 give (`trace-error`, or `absent`). One elsewhere in the transfer step
+  ends its hop as `pin-mismatch` with the check `no-transfer`.
 - **Memory.** Every body is held until the call returns. The help page says so
   and advises modest batches.
 

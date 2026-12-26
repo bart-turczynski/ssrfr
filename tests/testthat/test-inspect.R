@@ -746,6 +746,64 @@ test_that("a scheme-relative reference keeps the numeric-literal check", {
   expect_identical(ssrf_inspect_url("//134744072/")$code, "parse")
 })
 
+# ssrfr#57: WHATWG reads a reference that repeats the base's scheme with fewer
+# than two slashes as if the scheme were not there, so its first part is no
+# host, and no spelling of one is read in it.
+test_that("a reference that repeats the scheme without a host is relative", {
+  same <- function(tail, scheme) {
+    base <- paste0(scheme, "://93.184.216.34/a/b")
+    inspect <- function(url) ssrf_inspect_url(url, base = base)
+    ref <- paste0(scheme, ":", tail)
+    label <- encodeString(ref)
+    got <- inspect(ref)
+    want <- inspect(tail)
+    expect_identical(got$code, NA_character_, label = label)
+    expect_identical(got$host, "93.184.216.34", label = label)
+    fields <- setdiff(names(want), c("url", "host_depends_on_parser"))
+    expect_identical(got[fields], want[fields], label = label)
+    # The URL shown names the host that `host` does.
+    expect_match(got$url, paste0("^", scheme, "://93[.]184[.]216[.]34/"))
+  }
+  tails <- c(
+    "/2024/05/post",
+    "/134744072/",
+    "2024/05/post",
+    "134744072",
+    "\\2024",
+    "/post/x",
+    "/\t2024",
+    "?p=2024",
+    ""
+  )
+  for (tail in if (on_cran()) tails[1:3] else tails) {
+    same(tail, "https")
+    same(tail, "http")
+  }
+  code <- function(ref, base = "https://93.184.216.34/a/b") {
+    ssrf_inspect_url(ref, base = base)$code
+  }
+  # The scheme is found as WHATWG finds it.
+  for (ref in c("HTTPS:/2024/x", " \thttps:/2024/x", "ht\ntps:/2024/x")) {
+    expect_identical(code(ref), NA_character_, label = encodeString(ref))
+  }
+  # Two slashes of any kind, another scheme or no base: the first part is the
+  # host, and a numeric one refuses.
+  named <- c(
+    "https://134744072/",
+    "https:\\\\134744072/",
+    "https:/\\134744072/",
+    "https:\\/134744072/",
+    "https:/\t/134744072/",
+    "https:///134744072/"
+  )
+  for (ref in named) {
+    expect_identical(code(ref), "numeric-literal", label = encodeString(ref))
+  }
+  other <- "http://93.184.216.34/a/b"
+  expect_identical(code("https:/134744072/", other), "numeric-literal")
+  expect_identical(code("https:134744072/", NULL), "numeric-literal")
+})
+
 # The scheme is put in front as bytes, so a reference in any encoding, one that
 # is not valid text included, is answered as its absolute form is.
 test_that("a scheme-relative reference is read in its own encoding", {
@@ -1037,4 +1095,48 @@ test_that("a file URL with a remote host refuses at L0 on every platform", {
   windows <- .Platform$OS.type == "windows"
   expect_identical(r$code, if (windows) "scheme" else "parse")
   expect_identical(r$step, if (windows) 3L else 2L)
+})
+
+# `$` on a list reads a field that is missing from one whose name begins the same
+# way. R warns of that when asked to.
+test_that("a field that a refused URL doesn't have is NA, not another's", {
+  withr::local_options(warnPartialMatchDollar = TRUE)
+  mock_answers(c("8.8.8.8", "127.0.0.1"))
+  policy <- ssrf_policy(max_url_length = 100)
+  urls <- c(
+    "not a url",
+    "",
+    "http://",
+    paste0("http://name.example/", strrep("a", 100)),
+    "ftp://name.example/",
+    "http://u:p@name.example/",
+    "http://name.example:81/",
+    "http://0177.0.0.1/",
+    "http://metadata.google.internal/",
+    "http://127.0.0.1/",
+    "http://[::1]/",
+    "http://name.example/"
+  )
+  bases <- list(NULL, "https://base.example/a", "nonsense")
+  for (url in urls) {
+    label <- encodeString(substr(url, 1L, 40L), quote = "\"")
+    for (base in bases) {
+      expect_no_warning(
+        r <- ssrf_inspect_url(url, policy, base = base, layer = "L1")
+      )
+      for (field in c("scheme", "host", "host_kind", "code", "cause", "url")) {
+        expect_type(r[[field]], "character")
+        expect_length(r[[field]], 1L)
+      }
+      expect_type(r$port, "integer")
+      expect_type(r$step, "integer")
+      if (r$step %in% 1L) {
+        expect_identical(r$host, NA_character_, label = label)
+      }
+    }
+    expect_no_warning({
+      hop <- ssrf_prepare_hop(url, policy, request = list())
+      if (!inherits(hop, "ssrfr_binding")) ssrf_hop_record(NULL, hop)
+    })
+  }
 })

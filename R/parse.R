@@ -88,6 +88,8 @@ default_ports <- c(http = 80L, https = 443L)
 # `finding` is NULL when steps 1-5 pass, with what the parse established:
 #   received  the string the hop received, as given
 #   url       the absolute URL parsed: `url`, or `url` resolved against `base`
+#   within_base  whether the string received names no host although it has a
+#             scheme (names_no_host())
 #   wire      the string libcurl is handed: rurl's serialization of `url`,
 #             without its fragment
 #   scheme, host, port, userinfo
@@ -97,7 +99,8 @@ default_ports <- c(http = 80L, https = 443L)
 #   name      for a name, its matching form (§5.0)
 #   address   for an address literal, its text without brackets
 #   readings  what parse_boundary() read of `url`, on a refusal too
-# Fields the hop did not reach are NULL.
+# Fields the hop did not reach are NULL. `$` reads a field that is missing from
+# one whose name begins the same way, so none that is there may have such a name.
 parse_hop <- function(url, policy, base = NULL, base_scheme = NULL) {
   hop <- list(received = url, finding = NULL)
 
@@ -108,6 +111,7 @@ parse_hop <- function(url, policy, base = NULL, base_scheme = NULL) {
     return(hop)
   }
   hop$url <- start$url
+  hop$within_base <- names_no_host(url, start$base_scheme)
 
   # Steps 1-2: both parsers, and their agreement.
   parsed <- parse_boundary(start$url)
@@ -153,6 +157,22 @@ parse_hop_start <- function(url, policy, base, base_scheme) {
     }
   }
   list(finding = NULL, url = url, base_scheme = base_scheme)
+}
+
+# Whether `reference` repeats the scheme of its base, `base_scheme`, with fewer
+# than two slashes behind it. WHATWG reads such a one against the base, as if
+# the scheme were not there: `https:/2024/05/a` on an https page is a path on
+# the page's own host. Read on its own it would name the host `2024`. Without
+# a base, or with another scheme, it does. Leading controls and spaces, tabs
+# and newlines are dropped, as WHATWG does, and `\\` is a slash.
+names_no_host <- function(reference, base_scheme) {
+  if (is.null(base_scheme)) {
+    return(FALSE)
+  }
+  text <- sub("^[\\x01-\\x20]+", "", reference, perl = TRUE, useBytes = TRUE)
+  text <- gsub("[\t\n\r]", "", text, useBytes = TRUE)
+  one_slash <- paste0("^(?i)", base_scheme, ":(?![/\\\\]{2})")
+  grepl(one_slash, text, perl = TRUE, useBytes = TRUE)
 }
 
 # Steps 3-5 for parse_hop() on a hop that parsed: the first finding among the
@@ -442,9 +462,10 @@ host_policy <- function(hop, policy) {
 # The scheme goes in after those controls and spaces, as bytes, so the rest of
 # the string reaches rurl as it was received, in any encoding. A hop refused
 # before its scheme was read, which only an inspection asks about, has none to
-# put there, and so no answer.
+# put there, and so no answer. A reference that names no host is not read on
+# its own at all: the URL it resolved to answers for it (names_no_host()).
 read_received_diagnostics <- function(hop) {
-  received <- hop$received
+  received <- if (hop$within_base) hop$url else hop$received
   slashes <- "^[\\x01-\\x20]*(?=[/\\\\][\\t\\n\\r]*[/\\\\])"
   found <- regexpr(slashes, received, perl = TRUE, useBytes = TRUE)
   if (found == 1L) {

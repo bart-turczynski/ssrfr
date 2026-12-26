@@ -242,7 +242,7 @@ ssrf_inspect_url <- function(
       step = if (is.null(finding)) NA_integer_ else finding$detail$step,
       detail = if (is.null(finding)) list() else finding$detail[-1L],
       layer = layer,
-      url = redact_url(url),
+      url = redact_url(if (isTRUE(hop$within_base)) hop$url else url),
       scheme = default_if_null(hop$scheme, NA_character_),
       host = default_if_null(hop$host, NA_character_),
       port = default_if_null(hop$port, NA_integer_),

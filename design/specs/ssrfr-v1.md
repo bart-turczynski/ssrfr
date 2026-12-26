@@ -2757,6 +2757,8 @@ From 2026-09-30 they are also logged here:
 - **2026-12-26** (#53). §5.3: `total_timeout` also bounds the checking of an
   answer with very many addresses, which took 7 ms each. The cause, the check and
   the limit are those of a lookup that took all the time.
+- **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
+  fewer than two slashes names no host, so no numeric spelling is looked for in it.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

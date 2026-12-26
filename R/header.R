@@ -131,7 +131,7 @@ header_fields <- function(header) {
     is.null(header_final(header)) ||
       any(bytes == as.raw(0L)) ||
       # A buffer that ends in a CR has no byte after it yet, which reads as 00.
-      any(!after_cr %in% as.raw(c(0x0a, 0x00)))
+      !all(after_cr %in% as.raw(c(0x0a, 0x00)))
   ) {
     return(NULL)
   }

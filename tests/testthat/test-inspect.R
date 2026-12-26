@@ -1132,7 +1132,7 @@ test_that("a field that a refused URL doesn't have is NA, not another's", {
       }
       expect_type(r$port, "integer")
       expect_type(r$step, "integer")
-      if (r$step %in% 1L) {
+      if (identical(r$step, 1L)) {
         expect_identical(r$host, NA_character_, label = label)
       }
     }

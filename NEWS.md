@@ -9,6 +9,7 @@
 * `ssrf_fetch_private(errors = TRUE)` keeps the class and the text of curl's error for each attempt that failed, so that an expired certificate can be told from a wrong one (#29).
 * A URL with a byte that is not valid text is now refused as `"parse"` on every R version; such a policy entry is an error, such a body is sent unchanged (#42).
 * In a C session, a URL, a policy entry or a header value with a byte outside ASCII is refused unless the string is marked with its encoding (#44).
+* `ssrf_policy(deny_ranges = )` now covers more address forms (#49).
 * A header value that is not valid text raises `ssrfr_error_invalid_request`; one marked `"bytes"` is sent as it is (#45).
 * A time limit set with `setTimeLimit()` now ends any call that inspects, prepares or fetches a URL with R's error, not with a refusal or a failure (#39).
 * A fetched binding's `state$started` says when the fetch started, in seconds from the call that fetched it, so that a caller can space the requests of a batch (#43).

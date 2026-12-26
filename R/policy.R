@@ -38,9 +38,12 @@
 #' @param deny_hosts Hostname rules that refuse a host.
 #' @param allow_hosts Hostname rules that override the built-in metadata
 #'   hostname list for the matched name only.
-#' @param deny_ranges Address ranges that refuse an address.
+#' @param deny_ranges Address ranges that refuse an address, in any of the forms
+#'   `ssrfr` knows.
 #' @param allow_ranges Address ranges that override the determinate built-in
-#'   address refusals for the matched addresses only. A range never reopens a
+#'   address refusals for the matched addresses only. An `IPv4` range does not
+#'   allow an `IPv6` address that carries one of its addresses, and no range
+#'   allows an address that carries a refused one. A range never reopens a
 #'   provider endpoint, so a `/32` or `/128` entry equal to one is an error
 #'   that points to `allow_provider_endpoints`.
 #' @param allow_userinfo Whether a URL may carry embedded credentials

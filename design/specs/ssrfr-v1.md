@@ -978,7 +978,7 @@ differently and MUST be separately testable.
 | 1b. Indeterminate reachability | address | `raddr` fact | reachability is `NA` for a non-multicast outer address or for any embedding | 1 |
 | 1c. Embedded reachability | address | `raddr` fact | any row of `addr_embeddings(addr)` is `FALSE` | 1 |
 | 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table | 4, reopened only by `allow_provider_endpoints` (§5.0) |
-| 3. Range rules | address | caller policy | matches `deny_ranges` | 2 |
+| 3. Range rules | address | caller policy | the address, or an address embedded in it, matches `deny_ranges` | 2 |
 | 4. Hostname rules | hostname | caller policy | matches `deny_hosts` | 2 |
 | 5. Metadata hostnames | hostname | built-in `ssrfr` data | matches the built-in metadata hostname list | 4 |
 
@@ -1039,6 +1039,15 @@ tunnel underlay, not a destination (INV-13, corollary), so
 `2002:a9fe:a9fe::1` refuses as `6to4`, not `cloud-metadata`. *Amended
 2026-09-25* (was "every row"; `SSRF-qttneqxp`).
 
+Gate 3 reads the address and every row of `addr_embeddings(addr)`, of any kind,
+as gate 1c does, and refuses as `range-denied` when any of them lies in a deny
+range (INV-13, INV-14). A tunnel's underlay counts here, unlike in gate 2:
+the packets go to an address the caller denied. 6to4 and Teredo never get this
+far, because tier 1 refuses them. An IPv6 deny range matches the outer address
+only, so it says nothing about the IPv4 address on its own. An operator's own
+NAT64 prefix stays a residual here too: to close it, the operator denies that
+prefix. *Amended 2026-12-26* (#49).
+
 **ISATAP-wrapped provider endpoints are a documented residual.** An ISATAP
 address under a global prefix whose locator is WireServer `168.63.129.16`, such
 as `2600::5efe:a83f:8110`, passes every gate: `raddr` 0.1.2 grades both the outer
@@ -1087,7 +1096,7 @@ dimension.
 | Tier | Address dimension | Hostname dimension |
 |---|---|---|
 | **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2) | — |
-| **2. Caller deny** | `deny_ranges` | `deny_hosts` |
+| **2. Caller deny** | `deny_ranges`, for the address and for any address embedded in it (§5, gate 3) | `deny_hosts` |
 | **3. Caller allow** | `allow_ranges` — overrides tier 4 for the matched addresses only | `allow_hosts` — overrides tier 4 for the matched name only |
 | **4. Built-in** | `addr_global_reachability()` is `FALSE`; multicast | the built-in metadata hostname list |
 
@@ -1133,8 +1142,12 @@ This section is the only statement of precedence. §5.3 and INV-14 refer to it.
   wrapped inside that prefix, including `64:ff9b::a9fe:a9fe` → `169.254.169.254`:
   the `pydantic-ai` NAT64 chain INV-13 cites, reopened by configuration. The
   converse is an accepted v1 limit: `allow_ranges = "10.0.0.0/8"` does not
-  authorize the NAT64 or 6to4 form of `10.0.0.5`; the caller must use the direct
-  address. The rule requires `raddr` to report that a `FALSE` came from an
+  authorize the NAT64 or 6to4 form of `10.0.0.5`, nor any other form in §6.5's
+  list of embedding kinds; the caller must use the direct address. So a deny range
+  is read against the address and all it embeds, and an allow range against the
+  address alone: `allow_ranges = "::ffff:0:0/96"` admits the IPv4-mapped form of
+  an address the built-in rules admit, and of no other, and a deny range on that
+  address still refuses it. *Clarified 2026-12-26* (#49). The rule requires `raddr` to report that a `FALSE` came from an
   embedding. **[verified]** 2026-09-24: `addr_embeddings()` returns each
   embedding's kind and extracted address, and `addr_global_reachability()` grades
   each row (evidence script, block 1). `raddr`'s classify *codes* attribute only
@@ -2732,6 +2745,9 @@ From 2026-09-30 they are also logged here:
   internationalized host, depending on `rurl`.
   The outcome carries that URL in an attribute, `record_url`; its fields are
   unchanged. No reason code, cause, check or misuse class changes.
+- **2026-12-26** (#49). §5 gate 3 and §5.0 say in full which address forms a deny
+  range and an allow range are read against. No reason code, cause, check or
+  misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

@@ -37,10 +37,13 @@ never a denylist.}
 \item{allow_hosts}{Hostname rules that override the built-in metadata
 hostname list for the matched name only.}
 
-\item{deny_ranges}{Address ranges that refuse an address.}
+\item{deny_ranges}{Address ranges that refuse an address, in any of the forms
+\code{ssrfr} knows.}
 
 \item{allow_ranges}{Address ranges that override the determinate built-in
-address refusals for the matched addresses only. A range never reopens a
+address refusals for the matched addresses only. An \code{IPv4} range does not
+allow an \code{IPv6} address that carries one of its addresses, and no range
+allows an address that carries a refused one. A range never reopens a
 provider endpoint, so a \verb{/32} or \verb{/128} entry equal to one is an error
 that points to \code{allow_provider_endpoints}.}
 

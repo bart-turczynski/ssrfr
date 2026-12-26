@@ -266,7 +266,8 @@ test_that("a chain records an internationalized host it refuses", {
   record <- function(url, query) {
     out <- ssrf_fetch_chain(url, ssrf_policy(), list(), TRUE, query)
     expect_identical(out$chain[[1L]]$origin$host, "xn--bcher-kva.example")
-    expect_false(any(grepl("s3cret", c(format(out), format(out$chain[[1L]])))))
+    shown <- c(format(out), format(out$chain[[1L]]))
+    expect_false(any(grepl("s3cret", shown, fixed = TRUE)))
     out$chain[[1L]]$url
   }
   want <- "http://xn--bcher-kva.example/latest"

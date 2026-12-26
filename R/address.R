@@ -9,7 +9,8 @@
 # `malformed-address` (§5.1, §6.5, INV-11), never as an R error.
 
 # The embedding kinds whose extracted address is the destination, which gate 2
-# reads (§5). 6to4, Teredo and ISATAP carry tunnel underlay instead.
+# reads (§5). 6to4, Teredo and ISATAP carry tunnel underlay instead; gates 1
+# and 3 read those too.
 destination_embedding_kinds <- c(
   "ipv4_mapped",
   "ipv4_translated",
@@ -110,21 +111,26 @@ address_gates_malformed <- function(text, facts = NULL) {
 }
 
 # What raddr reports about `addr`, its parsed value of `text`: `family`,
-# `reach`, `category`, `embeddings`, its own provider `endpoint` (NA when
-# none), the `embedded` provider endpoints, all `endpoints` together, and
-# the `facts` address_gates() returns. NULL when any raddr reading fails.
+# `reach`, `category`, `embeddings`, the `carried` addresses in them, parsed,
+# its own provider `endpoint` (NA when none), the `embedded` provider
+# endpoints, all `endpoints` together, and the `facts` address_gates()
+# returns. NULL when any raddr reading fails.
 address_gates_read <- function(text, addr) {
   own <- address_gates_classify(addr)
   if (is.null(own)) {
     return(NULL)
   }
-  embedded <- embedded_endpoints(own$embeddings)
+  carried <- carried_addresses(own$embeddings)
+  is_destination <- own$embeddings$kind %in% destination_embedding_kinds
+  embedded <- if (!is.null(carried)) {
+    embedded_endpoints(carried[is_destination])
+  }
   if (is.null(embedded)) {
     return(NULL)
   }
   endpoint <- own$endpoint
   c(
-    list(text = text, addr = addr),
+    list(text = text, addr = addr, carried = carried),
     own,
     list(
       embedded = embedded,
@@ -220,14 +226,16 @@ address_gates_policy <- function(read, policy) {
 }
 
 # Tier 2: a caller deny range. A refusal, or NULL when no deny range holds
-# the address.
+# the address or one embedded in it.
 address_gates_tier2 <- function(read, policy) {
-  denied <- read_within_any(read$addr, policy$deny_ranges)
-  if (is.null(denied)) {
-    return(address_gates_malformed(read$text, read$facts))
-  }
-  if (denied) {
-    return(address_gates_refuse(read, "range-denied", "3", 2L))
+  for (addr in c(list(read$addr), read$carried)) {
+    denied <- read_within_any(addr, policy$deny_ranges)
+    if (is.null(denied)) {
+      return(address_gates_malformed(read$text, read$facts))
+    }
+    if (denied) {
+      return(address_gates_refuse(read, "range-denied", "3", 2L))
+    }
   }
   NULL
 }
@@ -282,13 +290,19 @@ fact_code <- function(embeddings, category, endpoints) {
   if (is.na(code)) "reserved" else unname(code)
 }
 
-# The provider-endpoint rows among the destination embeddings (§5, gate 2):
-# a character vector, or NULL when raddr fails on one.
-embedded_endpoints <- function(embeddings) {
+# The address of each row of `embeddings`, parsed: a list, or NULL when raddr
+# fails on one.
+carried_addresses <- function(embeddings) {
+  out <- lapply(embeddings$address, read_address)
+  if (any(vapply(out, is.null, logical(1L)))) NULL else out
+}
+
+# The provider-endpoint rows among the `carried` addresses (§5, gate 2): a
+# character vector, or NULL when raddr fails on one.
+embedded_endpoints <- function(carried) {
   out <- character()
-  for (i in which(embeddings$kind %in% destination_embedding_kinds)) {
-    e <- read_address(embeddings$address[[i]])
-    family <- if (is.null(e)) NULL else read_family(e)
+  for (e in carried) {
+    family <- read_family(e)
     hit <- if (is.null(family)) NULL else provider_endpoint_of(e, family)
     if (is.null(hit)) {
       return(NULL)

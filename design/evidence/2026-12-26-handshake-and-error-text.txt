@@ -1,0 +1,202 @@
+# Output of design/evidence/2026-12-26-handshake-and-error-text.R on 2026-12-26: six
+# versions of libcurl, each built from its release with OpenSSL, on one Linux server,
+# then this Mac.
+
+R 4.6.2, curl 8.3.0, libcurl 7.76.1, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, x86_64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT (#0)
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT (#0)
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT (#0)
+
+R 4.6.2, curl 8.3.0, libcurl 7.81.0, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, x86_64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT (#0)
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT (#0)
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT (#0)
+
+R 4.6.2, curl 8.3.0, libcurl 8.5.0, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, x86_64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_recv_error
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: curl_error_recv_error
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT
+
+R 4.6.2, curl 8.3.0, libcurl 8.14.1, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, x86_64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: NULL
+  raised by multi_run(): TRUE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT
+
+R 4.6.2, curl 8.3.0, libcurl 8.20.0, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, x86_64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Established connection to 127.0.0.1 (127.0.0.1 port PORT) from 127.0.0.1 port PORT
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: NULL
+  raised by multi_run(): TRUE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Established connection to 127.0.0.1 (127.0.0.1 port PORT) from 127.0.0.1 port PORT
+
+R 4.6.2, curl 8.3.0, libcurl 8.24.0, OpenSSL/3.0.13, Ubuntu 24.04.5 LTS, x86_64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Established connection to 127.0.0.1 (127.0.0.1 port PORT) from 127.0.0.1 port PORT
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: NULL
+  raised by multi_run(): TRUE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Established connection to 127.0.0.1 (127.0.0.1 port PORT) from 127.0.0.1 port PORT
+
+R 4.6.2, curl 8.3.0, libcurl 8.14.1-DEV, LibreSSL/3.3.6 (SecureTransport), macOS Tahoe 26.7.1, aarch64
+
+https, and the listener never answers the handshake
+  fail callback: curl_error_operation_timedout
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect 0, pretransfer 0
+  traced as sent: TLS bytes
+  trace: Trying 127.0.0.1:PORT...
+
+http, Transfer-Encoding: 66, 6f, 6f
+  fail callback: curl_error_bad_content_encoding
+  raised by multi_run(): FALSE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT
+
+http, Transfer-Encoding: 61, ff, 62
+  fail callback: NULL
+  raised by multi_run(): TRUE
+  still in the pool: FALSE
+  timers: connect above 0, pretransfer above 0
+  traced as sent: request header
+  trace: Trying 127.0.0.1:PORT...
+  trace: Connected to 127.0.0.1 (127.0.0.1) port PORT

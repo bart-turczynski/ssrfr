@@ -689,7 +689,9 @@ whose output names the systems and the versions of libcurl;
 `ssrfr-v1.md` §6.6, *amended 2026-12-25*, #33). A libcurl that words it
 differently gives `pin-mismatch`. libcurl 8.21.0 and later no longer write that
 line, nor another that says the same (the sources of 8.20.0, 8.21.0 and 8.24.0,
-read 2026-12-26; #55), so they always do. Running out of open files also leaves no
+read 2026-12-26; #55), so an attempt that ends like this gives `pin-mismatch` there.
+It takes more for one to end like this: 8.24.0 dialed after the same pause, and the
+fetch ended as a timeout with its peer named. Running out of open files also leaves no
 `Trying` line, but another error, so it is still `pin-mismatch`. Prefer
 confirming the address we pinned appears over extracting an arbitrary address
 from prose.
@@ -1156,6 +1158,7 @@ Each script records its environment and expected output; run it with
 | [`2026-12-25-rurl-cache-memory.R`](../evidence/2026-12-25-rurl-cache-memory.R) | the memory that checking 10,000 different URLs leaves in a session, by `rurl`'s `max_full_parse`, and the time a check takes; output with `rurl` 3.1.0 and its `main` of 2026-12-25 beside it (#32) |
 | [`2026-12-25-stall-before-connect.R`](../evidence/2026-12-25-stall-before-connect.R) | what libcurl reports of an attempt whose process stood still until the time to connect was over: a timeout, no `Trying` line, no timer set; and which timers are set when a peer was dialed or a connection used again (§6; `ssrfr-v1.md` §6.6); output beside it |
 | [`2026-12-25-transport-errors.R`](../evidence/2026-12-25-transport-errors.R) | the class and the text of curl's error for bad certificates and broken answers, and what of the server's words and the request the text repeats (`ssrfr-v1.md` §6.10); output beside it |
+| [`2026-12-26-handshake-and-error-text.R`](../evidence/2026-12-26-handshake-and-error-text.R) | which of libcurl's timers are set, and what its trace says was sent, when a peer accepts a connection and never answers the TLS handshake (`ssrfr-v1.md` §2.5, #51); and how a transfer ends whose error text holds bytes that are not text (§6.6, #54); output with six versions of libcurl and on the Mac beside it |
 
 ### Conformance results
 

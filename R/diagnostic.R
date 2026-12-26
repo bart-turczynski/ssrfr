@@ -358,10 +358,7 @@ observe_dns <- function(obs, out) {
   obs$dns <- list(
     query = obs_text(obs, out$query),
     seconds = out$seconds,
-    result = default_if_null(
-      out$finding$detail$check,
-      if (is.null(out$finding)) "validated" else "refused"
-    ),
+    result = observe_dns_result(out$finding),
     answers = list()
   )
   obs$dns$answers <- lapply(indices, function(i) {
@@ -378,6 +375,19 @@ observe_dns <- function(obs, out) {
     )
     row
   })
+}
+
+# What a lookup came to, from resolve_hop()'s `finding`.
+observe_dns_result <- function(finding) {
+  if (is.null(finding)) {
+    "validated"
+  } else if (is.null(finding$cause)) {
+    "refused"
+  } else if (finding$cause == "timeout") {
+    "timeout"
+  } else {
+    finding$detail$check
+  }
 }
 
 # Counts the decoded bytes of every delivery, and of every step of unpacking

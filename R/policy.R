@@ -51,7 +51,8 @@
 #' @param max_redirects Redirects a chain may follow. `0` refuses any redirect.
 #' @param connect_timeout Seconds allowed for each connection attempt.
 #' @param total_timeout Seconds allowed for the whole redirect chain. A name
-#'   lookup is not cut short: the time is checked when it returns. Unpacking a
+#'   lookup is not cut short: the time is checked when it returns, and again
+#'   while the addresses of a very long answer are checked. Unpacking a
 #'   body can run a little over it too (see [ssrf_fetch()]).
 #' @param max_response_size Bytes of decoded response body allowed per hop. A
 #'   compressed body may be a little larger than that on the wire.

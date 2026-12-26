@@ -32,13 +32,36 @@ new_cause_finding <- function(cause, step, host = NA_character_, ...) {
   )
 }
 
+# The answers a hop checks whatever the time (§5.3). A name has fewer, so for
+# real names the clock decides nothing here, and it never leaves out one of the
+# rows the private observations keep (§6.9).
+timeless_answers <- 64L
+
+# `late` for a caller that has no time to keep.
+never_late <- function() FALSE
+
+# What `check` gives for each of the positions 1 to `n`, a list. It is shorter
+# than `n` when `late()` said that the hop's time had run out. Whoever controls
+# a name chooses how many addresses it has, thousands in one answer, and each
+# takes a few milliseconds.
+check_in_time <- function(n, check, late) {
+  out <- vector("list", n)
+  for (i in seq_len(n)) {
+    if (i > timeless_answers && late()) {
+      return(out[seq_len(i - 1L)])
+    }
+    out[i] <- list(check(i))
+  }
+  out
+}
+
 # Steps 7 and 8 for a hop whose host is a name and which steps 1-6 passed.
-# Returns a list:
+# `late` says whether the hop's time has run out. Returns a list:
 #   query      the resolver query: the host, made absolute
 #   answers    the resolver's answers as it returned them, in its order, or
 #              NULL when the call failed
-#   addresses  one record per answer, in the resolver's order, when every
-#              answer is an address: `address` (the answer), `finding` (the
+#   addresses  one record per answer checked, in the resolver's order, when
+#              every answer is an address: `address` (the answer), `finding` (the
 #              refusal gates 1-3 report for it, or NULL), `facts` (raddr's
 #              facts, NULL when raddr failed) and `admission`, as
 #              address_gates() returns them; NULL otherwise
@@ -49,12 +72,14 @@ new_cause_finding <- function(cause, step, host = NA_character_, ...) {
 #   finding    NULL, or the hop's outcome: the failure `unresolvable` when the
 #              resolver errs, answers nothing, or answers something raddr
 #              cannot read as an address (§6.6, INV-11); else the first
-#              refusal in resolver order, which refuses the whole set (INV-4)
+#              refusal in resolver order, which refuses the whole set (INV-4);
+#              else the failure `timeout` when the time ran out before the last
+#              answer was checked, so that none is used (§5.3, INV-4)
 #   decided_by the position of the answer behind `finding`, the first that is
 #              not an address or the first refused; NULL when no answer is
 #   validated  the answers every gate passed, which alone a connection may
 #              use: every answer when `finding` is NULL, character() otherwise
-resolve_hop <- function(hop, policy) {
+resolve_hop <- function(hop, policy, late = never_late) {
   # Step 7: one resolver call, every answer kept.
   query <- absolute_query(hop$host)
   started <- measured(now())
@@ -74,13 +99,21 @@ resolve_hop <- function(hop, policy) {
   if (!length(answers)) {
     return(resolve_hop_failed(out, hop, "empty"))
   }
-  out$readable <- lapply(answers, read_is_address)
+  n <- length(answers)
+  out$readable <- check_in_time(
+    n,
+    function(i) read_is_address(answers[[i]]),
+    late
+  )
   unreadable <- which(vapply(out$readable, isFALSE, logical(1L)))
   if (length(unreadable)) {
     out$decided_by <- unreadable[[1L]]
     return(resolve_hop_failed(out, hop, "unparseable"))
   }
-  resolve_hop_classify(out, hop, policy)
+  if (length(out$readable) < n) {
+    return(resolve_hop_late(out, hop))
+  }
+  resolve_hop_classify(out, hop, policy, late)
 }
 
 # `expr`, a measurement only the private observations read, or NULL when it
@@ -100,13 +133,27 @@ resolve_hop_failed <- function(out, hop, check) {
   out
 }
 
+# resolve_hop()'s failure when the hop's time ran out among the answers, as
+# prepare_outcome() (R/binding.R) reports a lookup that took it all.
+resolve_hop_late <- function(out, hop) {
+  out$finding <- new_cause_finding(
+    "timeout",
+    7L,
+    host = hop$host,
+    check = "total",
+    limit = "total_timeout"
+  )
+  out
+}
+
 # Step 8: gates 1-3 on every answer in `out`, each with its embeddings. An
 # answer raddr fails on refuses as `malformed-address`: inside address_gates(),
 # or here when the call that asked whether it is an address failed. That
 # answer is not read a second time, so a reading that then succeeds cannot
 # admit it (INV-11).
-resolve_hop_classify <- function(out, hop, policy) {
-  out$addresses <- lapply(seq_along(out$answers), function(i) {
+resolve_hop_classify <- function(out, hop, policy, late) {
+  n <- length(out$answers)
+  classify <- function(i) {
     text <- out$answers[[i]]
     gates <- if (is.null(out$readable[[i]])) {
       address_gates_malformed(text)
@@ -119,8 +166,9 @@ resolve_hop_classify <- function(out, hop, policy) {
       facts = gates$facts,
       admission = gates$admission
     )
-  })
-  names(out$addresses) <- names(out$answers)
+  }
+  out$addresses <- check_in_time(n, classify, late)
+  names(out$addresses) <- names(out$answers)[seq_along(out$addresses)]
   for (i in seq_along(out$addresses)) {
     finding <- out$addresses[[i]]$finding
     if (!is.null(finding)) {
@@ -129,6 +177,9 @@ resolve_hop_classify <- function(out, hop, policy) {
       out$finding$host <- hop$host
       return(out)
     }
+  }
+  if (length(out$addresses) < n) {
+    return(resolve_hop_late(out, hop))
   }
   out$validated <- out$answers
   out

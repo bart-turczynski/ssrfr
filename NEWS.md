@@ -11,6 +11,7 @@
 * In a C session, a URL, a policy entry or a header value with a byte outside ASCII is refused unless the string is marked with its encoding (#44).
 * `ssrf_policy(deny_ranges = )` now covers more address forms (#49).
 * The list of provider endpoints now covers more address forms (#52).
+* A name with thousands of addresses no longer holds `ssrf_prepare_hop()` past `total_timeout`: a hop whose time runs out while they are checked fails as `"timeout"` (#53).
 * An argument that carries a name or a class, such as `cfg["method"]`, is read as the plain value: a `POST` was sent again after a `302`, and `layer` could be ignored (#50).
 * A header value that is not valid text raises `ssrfr_error_invalid_request`; one marked `"bytes"` is sent as it is (#45).
 * A time limit set with `setTimeLimit()` now ends any call that inspects, prepares or fetches a URL with R's error, not with a refusal or a failure (#39).

@@ -261,6 +261,76 @@ test_that("the lookup reports which answer decided it", {
   expect_null(decided_by())
 })
 
+# §5.3, INV-4: whoever controls a name chooses how many addresses it has, and
+# each takes time to check. The clock here moves by itself, by `step` seconds
+# at every reading.
+test_that("an answer with thousands of addresses ends at total_timeout", {
+  before <- as.list(session_clock)
+  withr::defer(list2env(before, session_clock))
+  clock <- new.env(parent = emptyenv())
+  clock$says <- now()
+  clock$reads <- 0L
+  clock$step <- 0.01
+  local_mocked_bindings(r_clock = function() {
+    clock$reads <- clock$reads + 1L
+    clock$says <- clock$says + clock$step
+    clock$says
+  })
+  many <- sprintf("93.184.%d.%d", rep(0:15, each = 250), rep(1:250, 16))
+  policy <- ssrf_policy(total_timeout = 1)
+  prepare <- function() {
+    ssrf_prepare_hop_diagnostic("http://many.example/", policy, list())
+  }
+
+  mock_answers(many)
+  late <- prepare()
+  expect_lt(clock$reads, 110)
+  expect_s3_class(late$value, "ssrfr_failure")
+  expect_identical(late$value$cause, "timeout")
+  expect_identical(late$observations$dns$result, "timeout")
+  expect_length(late$observations$dns$answers, 64L)
+  expect_equal(late$observations$omitted, length(many) - 64)
+
+  # It is the failure of a lookup that took all the time.
+  mock_answers(function(query) {
+    clock$says <- clock$says + 1
+    "93.184.0.1"
+  })
+  expect_identical(prepare()$value, late$value)
+
+  # Now the time runs out while the addresses are classified. One of the first
+  # 64 that is refused still refuses the hop. A later one is not seen.
+  clock$step <- 0
+  classify <- address_gates
+  clock$classified <- 0L
+  local_mocked_bindings(
+    read_is_address = function(text) TRUE,
+    address_gates = function(text, policy) {
+      clock$classified <- clock$classified + 1L
+      clock$says <- clock$says + 0.01
+      classify(text, policy)
+    }
+  )
+  mock_answers(replace(many, 64L, "10.0.0.5"))
+  expect_identical(prepare()$value$code, "private")
+  mock_answers(replace(many, 4000L, "10.0.0.5"))
+  clock$classified <- 0L
+  expect_identical(prepare()$value, late$value)
+  expect_lt(clock$classified, 110)
+})
+
+test_that("a long answer checked in time is used whole", {
+  many <- sprintf("93.184.216.%d", 1:80)
+  mock_answers(many)
+  hop <- ssrf_prepare_hop("http://many.example/", ssrf_policy(), list())
+  expect_identical(hop$validated, many)
+  # One refused address at the end refuses the hop (INV-4).
+  mock_answers(c(many, "10.0.0.5"))
+  hop <- ssrf_prepare_hop("http://many.example/", ssrf_policy(), list())
+  expect_identical(hop$code, "private")
+  expect_identical(hop$address, "10.0.0.5")
+})
+
 # §1.2: L1 returns evidence, the address set and each address's facts, not a
 # summary "all permitted" boolean.
 test_that("L1 returns per-address evidence and no roll-up boolean", {

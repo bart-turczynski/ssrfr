@@ -1427,7 +1427,11 @@ may raise any of them without a ceiling; there is no non-overridable hard cap an
 no "unlimited" sentinel. `0` means zero, never unlimited: only `max_redirects`
 accepts it, and it refuses any 3xx. `total_timeout` covers decoding: elapsed time
 is re-checked after resolution, before each step of unpacking, and once the body
-is whole. `max_response_size` counts decoded bytes. No surveyed library ships a
+is whole. It covers a long answer too (*added 2026-12-26*, #53): from the 65th
+address on, elapsed time is checked before each address is read or classified. A
+hop whose time runs out there fails as `timeout` and uses none of the addresses
+(INV-4), unless one already classified is refused. L1 inspection has no time
+limit. `max_response_size` counts decoded bytes. No surveyed library ships a
 non-overridable ceiling, and "0 = unlimited" is a foot-gun several of them do
 ship.
 
@@ -1439,7 +1443,7 @@ most one delivery is held beyond it (libcurl delivers at most
 fails as `response-too-large` (§6.6), so none of it is returned, unless
 `truncate_body` applies (below). There is no
 limit on the number of resolved addresses: INV-4 forbids truncating the set, and
-failover over it is bounded by `total_timeout`.
+checking it and failover over it are bounded by `total_timeout`.
 
 **One layer of gzip, which `ssrfr` unpacks.** The transport asks for `gzip` and
 hands every body over as the server sent it (`r-binding.md` §5). The
@@ -2750,6 +2754,9 @@ From 2026-09-30 they are also logged here:
   range and an allow range are read against. No reason code, cause, check or
   misuse class changes.
 - **2026-12-26** (#52). §5 gate 2: the provider-endpoint table is at version 2.
+- **2026-12-26** (#53). §5.3: `total_timeout` also bounds the checking of an
+  answer with very many addresses, which took 7 ms each. The cause, the check and
+  the limit are those of a lookup that took all the time.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

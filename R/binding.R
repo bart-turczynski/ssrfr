@@ -349,7 +349,8 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
       plan <- inherited$plan
       redirect <- inherited$redirect
     }
-    checks <- check_hop(hop, policy)
+    late <- function() hop_time(from, started) >= policy$total_timeout
+    checks <- check_hop(hop, policy, late = late)
   }
   list(
     hop = hop,
@@ -360,6 +361,13 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
     started = started,
     from = from
   )
+}
+
+# The seconds of the chain's time used by now, for a hop whose preparation
+# began at `started`, after `from` on a redirect hop (§2.5).
+hop_time <- function(from, started) {
+  before <- if (is.null(from)) 0 else from$state$elapsed
+  before + elapsed_since(started)
 }
 
 # What ssrf_prepare_hop() returns for `prepared`, prepare_entry()'s list: the
@@ -391,8 +399,7 @@ prepare_outcome <- function(prepared) {
   }
   # §2.5: the time the chain consumed before this call counts against
   # total_timeout. §5.3: elapsed time is re-checked after resolution.
-  before <- if (is.null(from)) 0 else from$state$elapsed
-  spent <- before + elapsed_since(prepared$started)
+  spent <- hop_time(from, prepared$started)
   if (spent >= policy$total_timeout) {
     failure <- new_ssrf_failure(
       "timeout",

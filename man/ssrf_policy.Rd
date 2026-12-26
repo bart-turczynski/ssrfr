@@ -55,7 +55,8 @@ that points to \code{allow_provider_endpoints}.}
 \item{connect_timeout}{Seconds allowed for each connection attempt.}
 
 \item{total_timeout}{Seconds allowed for the whole redirect chain. A name
-lookup is not cut short: the time is checked when it returns. Unpacking a
+lookup is not cut short: the time is checked when it returns, and again
+while the addresses of a very long answer are checked. Unpacking a
 body can run a little over it too (see \code{\link[=ssrf_fetch]{ssrf_fetch()}}).}
 
 \item{max_response_size}{Bytes of decoded response body allowed per hop. A

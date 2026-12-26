@@ -111,7 +111,8 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #' `intranet.corp.example`. One refused address refuses the whole set. A
 #' resolver error, an empty answer or an answer that is not an address is
 #' the operational cause `"unresolvable"`. An address host, or a URL an
-#' earlier check refuses, is never resolved.
+#' earlier check refuses, is never resolved. The policy's `total_timeout` does
+#' not apply: an answer with thousands of addresses takes half a minute.
 #'
 #' `rurl` remembers the URLs it parsed. To inspect many in one session, see
 #' "Memory in a long session" in [ssrf_prepare_hop()].

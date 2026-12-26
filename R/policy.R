@@ -322,9 +322,12 @@ normalize_host_rule <- function(rule, label) {
   invalid <- function(why) {
     policy_error(paste0(label, " is not a valid hostname rule: ", why))
   }
-  if (grepl("*", rule, fixed = TRUE)) {
-    invalid("only a leading `.` may widen a rule; there are no wildcards.")
+  no_star <- function(x) {
+    if (grepl("*", x, fixed = TRUE)) {
+      invalid("only a leading `.` may widen a rule; there are no wildcards.")
+    }
   }
+  no_star(rule)
   subdomains <- startsWith(rule, ".")
   name <- if (subdomains) substring(rule, 2L) else rule
   if (!nzchar(name)) {
@@ -338,6 +341,8 @@ normalize_host_rule <- function(rule, label) {
     invalid("it is an address literal; write it as a range instead.")
   }
   normalized <- normalize_host_name(host$a_label)
+  # A percent-encoded or fullwidth star is one only now.
+  no_star(normalized)
   if (!nzchar(normalized) || grepl("[^\\x21-\\x7e]", normalized, perl = TRUE)) {
     invalid("it has no IDNA A-label form.")
   }

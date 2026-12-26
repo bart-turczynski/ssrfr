@@ -225,12 +225,13 @@ ssrf_inspect_url <- function(
   if (!is_string(layer) || !layer %in% inspection_layers) {
     bad("`layer` must be \"L0\" or \"L1\".")
   }
-  url <- as_utf8(url)
+  url <- as_utf8(plain(url))
+  layer <- plain(layer)
   hop <- inspect_hop(
     url,
     policy,
-    base = if (!is.null(base)) as_utf8(base),
-    resolve = identical(layer, "L1")
+    base = if (!is.null(base)) as_utf8(plain(base)),
+    resolve = layer == "L1"
   )
   finding <- hop$finding
   structure(

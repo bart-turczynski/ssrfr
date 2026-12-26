@@ -288,6 +288,7 @@ prepare_entry <- function(url, policy, request, from) {
   if (!is_string(url)) {
     bad("`url` must be a single string.")
   }
+  url <- plain(url)
   if (missing(policy) || !inherits(policy, "ssrfr_policy")) {
     bad("`policy` must be a policy built by ssrf_policy().")
   }

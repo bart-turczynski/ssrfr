@@ -3,6 +3,15 @@
 # `x`, or `default` when `x` is NULL. Base R has no such operator below 4.4.0.
 default_if_null <- function(x, default) if (is.null(x)) default else x
 
+# `x` as a plain vector, without names, class or any other attribute. A
+# caller's value may have some, as `cfg["method"]` has a name. identical() then
+# calls it another value than the same string without them. So each argument
+# loses them where it is checked, and no later reader has to think of it.
+plain <- function(x) {
+  attributes(x) <- NULL
+  x
+}
+
 # Whether each string of `x` is text: its bytes are valid in the encoding it is
 # marked with, the session's when it has no mark. A string marked "bytes" has no
 # encoding, so it is not. The bytes are read before anything converts them. For

@@ -177,7 +177,7 @@ check_entries <- function(x, field) {
   if (!is.character(x)) {
     policy_error(paste0("`", field, "` must be a character vector."))
   }
-  x <- as_utf8(unname(x))
+  x <- as_utf8(plain(x))
   for (i in seq_along(x)) {
     entry <- x[[i]]
     if (is.na(entry) || !nzchar(entry)) {
@@ -250,7 +250,7 @@ check_flag <- function(x, field) {
   if (!is.logical(x) || length(x) != 1L || is.na(x)) {
     policy_error(paste0("`", field, "` must be TRUE or FALSE."))
   }
-  x
+  plain(x)
 }
 
 # A limit that is missing, NA, negative, non-finite or not a whole number is a
@@ -298,7 +298,7 @@ check_user_agent <- function(x) {
       "character, or starts or ends with whitespace."
     ))
   }
-  x
+  plain(x)
 }
 
 # Hostname rules (§5.0): a name, or `.` and a name for its proper subdomains.

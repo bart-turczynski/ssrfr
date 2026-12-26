@@ -190,7 +190,7 @@ check_record_query <- function(record_query, fn) {
       fn = fn
     )
   }
-  record_query
+  plain(record_query)
 }
 
 # "response", "refusal" or "failure" for an outcome, NA for anything else.

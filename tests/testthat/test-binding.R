@@ -238,6 +238,16 @@ test_that("a printed binding withholds the URL's query", {
   )
 })
 
+test_that("a printed binding speaks of a certificate for https alone", {
+  mock_answers("93.184.216.34")
+  shown <- function(url) {
+    format(ssrf_prepare_hop(url, ssrf_policy(), request = list()))
+  }
+  tls <- "  tls: certificate and hostname verified"
+  expect_true(tls %in% shown("https://example.com/"))
+  expect_false(any(startsWith(shown("http://example.com/"), "  tls:")))
+})
+
 # REQ-057 (§0 S4, §2.3, §6.2): a refusal and a binding for a U-label URL carry
 # the A-label host the decision used. The input is built with intToUtf8(): a
 # "\u" escape parsed in a C-locale session is unmarked and refuses as `parse`.
@@ -476,7 +486,9 @@ test_that("a refusal opens no connection, whatever refused it", {
   skip_on_cran()
   listener <- local_listener()
   url <- pinned_url(listener$port, host = "honeypot.invalid")
-  policy <- ssrf_policy(allow_ports = c(80, 443, listener$port))
+  # Under this policy only the failed call below stands between the URL and a
+  # connection: with every call working, it gives a binding.
+  policy <- loopback_policy(listener$port)
 
   # Positive control: the listener does see a bare TCP connect.
   control <- local_listener()
@@ -487,12 +499,14 @@ test_that("a refusal opens no connection, whatever refused it", {
   )
   expect_true(connection_arrives(control$socket, 3))
 
-  attempt <- function() {
+  attempt <- function(policy) {
     r <- ssrf_prepare_hop(url, policy, request = list())
     if (inherits(r, "ssrfr_binding")) ssrf_fetch(r) else r
   }
   mock_answers("127.0.0.1")
-  r <- attempt()
+  admitted <- ssrf_prepare_hop(url, policy, request = list())
+  expect_s3_class(admitted, "ssrfr_binding")
+  r <- attempt(ssrf_policy(allow_ports = listener$port))
   expect_s3_class(r, "ssrfr_refusal")
   expect_identical(r$code, "loopback")
 
@@ -526,7 +540,7 @@ test_that("a refusal opens no connection, whatever refused it", {
           stats::setNames(list(failure_modes[[mode]]), wrapper)
         )
         r <- NULL
-        expect_no_error(r <- attempt())
+        expect_no_error(r <- attempt(policy))
         expect_true(
           inherits(r, c("ssrfr_refusal", "ssrfr_failure")),
           label = label

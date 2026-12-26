@@ -650,7 +650,7 @@ test_that("a connection is never reused, within a pin or across pins", {
   mock_answers(function(q) answers)
   trace <- local_trace_recorder()
   policy <- ssrf_policy(
-    allow_ranges = c("127.0.0.0/8", "192.0.2.0/24"),
+    allow_ranges = "127.0.0.0/8",
     allow_ports = port,
     connect_timeout = 1
   )
@@ -661,14 +661,15 @@ test_that("a connection is never reused, within a pin or across pins", {
   }
   expect_length(grep("^Trying ", trace$lines), 2L)
   expect_length(grep("Re-?using", trace$lines), 0L)
-  # The same URL pinned to another address never reaches the first server.
-  answers <- "192.0.2.1"
+  # The same URL pinned to another address never reaches the first server, which
+  # listens on 127.0.0.1 alone. No packet leaves the machine.
+  answers <- "127.0.0.2"
   r <- guarded_get(pinned_url(port), policy)
   expect_s3_class(r, "ssrfr_failure")
   expect_true(r$cause %in% c("timeout", "connect-failed"))
   expect_identical(
     tail(grep("^Trying ", trace$lines, value = TRUE), 1L),
-    paste0("Trying 192.0.2.1:", port, "...")
+    paste0("Trying 127.0.0.2:", port, "...")
   )
 })
 

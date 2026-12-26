@@ -579,3 +579,4 @@ V0577	policy	http://[::ffff:10.0.0.5]/	-	allow_ranges=10.0.0.0/8	first	refuse	ip
 V0578	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5	Oracle Cloud metadata IPv6
 V0579	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	allow_ranges=fc00::/7	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5.0	private IPv6 space opened, Oracle Cloud's metadata endpoint in it not
 V0580	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	allow_provider_endpoints=fd00:c1::a9fe:a9fe	first	admit	-	L0	active	ssrfr-v1.md §5.0 ; ssrfr-v1.md §5.3	Oracle Cloud metadata IPv6 reopened by name
+V0581	embedding	http://[64:ff9b::c058:6301]/	-	default	first	refuse	nat64	L0	active	ssrfr-v1.md §5 ; ssrfr-v1.md §13 INV-11	NAT64 form of 192.88.99.1, whose reachability is unknown

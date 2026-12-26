@@ -1097,8 +1097,8 @@ test_that("a file URL with a remote host refuses at L0 on every platform", {
   expect_identical(r$step, if (windows) 3L else 2L)
 })
 
-# `$` on a list reads a field that is missing from one whose name begins the same
-# way. R warns of that when asked to.
+# `$` on a list reads a field that is missing from one whose name begins the
+# same way. R warns of that when asked to.
 test_that("a field that a refused URL doesn't have is NA, not another's", {
   withr::local_options(warnPartialMatchDollar = TRUE)
   mock_answers(c("8.8.8.8", "127.0.0.1"))

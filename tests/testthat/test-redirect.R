@@ -1416,9 +1416,9 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
 })
 
 # §2.3's table, on the wire: each followed status, to the same origin and to
-# another, for GET, HEAD and POST. Every plan carries credentials, an
-# unnominated secret, a nominated field and nominated content fields; POST
-# also carries a body.
+# another, for each method. Every plan carries credentials, an
+# unnominated secret, a nominated field and nominated content fields; POST,
+# PUT, PATCH and DELETE also carry a body.
 test_that("the method and body transformation follows the status table", {
   skip_on_cran()
   skip_if_no_webfakes()
@@ -1430,8 +1430,9 @@ test_that("the method and body transformation follows the status table", {
   content <- c("content-language", "content-type")
   for (status in c(301L, 302L, 303L, 307L, 308L)) {
     for (cross in c(FALSE, TRUE)) {
-      for (method in c("GET", "HEAD", "POST")) {
+      for (method in c("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")) {
         label <- paste(status, if (cross) "cross-origin" else "same", method)
+        has_body <- !method %in% c("GET", "HEAD")
         request <- list(
           method = method,
           headers = c(
@@ -1442,7 +1443,7 @@ test_that("the method and body transformation follows the status table", {
             `Content-Type` = "text/plain",
             `Content-Language` = "en"
           ),
-          body = if (method == "POST") "payload",
+          body = if (has_body) "payload",
           carry = c("X-Trace", "Content-Type", "Content-Language")
         )
         to <- if (cross) {
@@ -1474,7 +1475,7 @@ test_that("the method and body transformation follows the status table", {
           (status %in% c(301L, 302L) && method == "POST")
         expect_identical(echo$method, want_method, label = label)
         expect_identical(b2$request$method, want_method, label = label)
-        want_body <- if (method == "POST" && !body_dropped) "payload" else ""
+        want_body <- if (has_body && !body_dropped) "payload" else ""
         expect_identical(echo$body, want_body, label = label)
         fields <- setdiff(
           echo$fields,
@@ -1491,7 +1492,7 @@ test_that("the method and body transformation follows the status table", {
         # A body was dropped only when the plan had one.
         expect_identical(
           b2$redirect$body_dropped,
-          body_dropped && method == "POST",
+          body_dropped && has_body,
           label = label
         )
       }
@@ -1601,6 +1602,29 @@ test_that("a dropped body takes every field that describes it", {
   # A kept body keeps them.
   out <- redirect_plan(plan, 307L, cross_origin = FALSE)
   expect_identical(out$plan$headers, plan$headers)
+})
+
+# §2.3's table for each method, without a server.
+test_that("a redirect turns a method into GET only where the table says so", {
+  methods <- c("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+  becomes <- function(status) {
+    vapply(
+      methods,
+      function(method) {
+        plan <- list(method = method, headers = NULL, body = NULL, carry = NULL)
+        redirect_plan(plan, status, cross_origin = FALSE)$plan$method
+      },
+      character(1L),
+      USE.NAMES = FALSE
+    )
+  }
+  for (status in c(301L, 302L)) {
+    expect_identical(becomes(status), replace(methods, 3L, "GET"))
+  }
+  expect_identical(becomes(303L), ifelse(methods == "HEAD", "HEAD", "GET"))
+  for (status in c(307L, 308L)) {
+    expect_identical(becomes(status), methods)
+  }
 })
 
 # The record says a body was dropped only when the plan had one; the

@@ -158,7 +158,7 @@ test_that("a deny range holds an address that another one carries", {
   inner <- c("203.0.114.0/24", "93.184.216.0/24")
   for (name in names(forms)) {
     form <- forms[[name]]
-    never <- form$gate %in% "1b"
+    never <- identical(form$gate, "1b")
     code <- if (never) form$code else "range-denied"
     gate <- if (never) "1b" else "3"
     denied <- list(
@@ -187,7 +187,7 @@ test_that("an allow range opens the address it holds, not one inside it", {
     # The wrapper's range opens the forms of a public address, unless raddr
     # does not know where such an address leads.
     wrapper <- ssrf_policy(allow_ranges = form$wrapper)
-    opened <- if (form$gate %in% "1b") "1b" else NA
+    opened <- if (identical(form$gate, "1b")) "1b" else NA
     expect_arrives(form$public, wrapper, form$code, opened, name)
 
     # The IPv4 range gives every form the answer it has without a policy.
@@ -195,7 +195,7 @@ test_that("an allow range opens the address it holds, not one inside it", {
     expect_arrives(form$public, inner, form$code, form$gate, name)
 
     # A private address inside stays refused, whatever is allowed.
-    gate <- if (form$gate %in% "1b") "1b" else "1c"
+    gate <- if (identical(form$gate, "1b")) "1b" else "1c"
     ranges <- list(
       character(),
       form$wrapper,

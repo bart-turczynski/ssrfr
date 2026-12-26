@@ -117,8 +117,10 @@ test_that("a missing trace or another peer is pin-mismatch", {
       expect_s3_class(r, "ssrfr_failure")
       expect_identical(r$cause, "pin-mismatch", label = check)
       expect_identical(r$detail$check, check)
-      # The response the server did send is discarded, not returned.
+      # The response the server did send is discarded, not returned, and no
+      # address is recorded as the one it came from.
       expect_null(b$state$status)
+      expect_null(b$state$pin_used)
     })
   }
 })
@@ -367,8 +369,8 @@ test_that("a trailer field never joins the header", {
   expect_null(b$state$location)
 })
 
-# §6.6 (ssrfr#60): with every version of libcurl, a header that leaves the end of
-# the body open is no response, so a body cut short never looks whole.
+# §6.6 (ssrfr#60): with every version of libcurl, a header that leaves the end
+# of the body open is no response, so a body cut short never looks whole.
 test_that("a response that does not say where it ends is a protocol error", {
   skip_on_cran()
   mock_answers("127.0.0.1")
@@ -1154,7 +1156,7 @@ test_that("an empty delivery does not start the body", {
 
 test_that("failover reaches the listener after a dead address", {
   skip_if_no_webfakes()
-  skip_if_not(isTRUE(curl::curl_version()$ipv6), "libcurl has no IPv6")
+  skip_if_no_ipv6_socket()
   web <- local_test_server()
   port <- web$get_port()
   mock_answers(c("::1", "127.0.0.1"))

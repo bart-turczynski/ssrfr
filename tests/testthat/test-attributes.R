@@ -1,5 +1,5 @@
 # A caller's value may carry a name, a class or another attribute, as
-# `cfg["method"]` does. Every argument of the exported functions reads it as the
+# `cfg["method"]` does. The arguments below read it as the
 # plain value (plain(), R/utils.R): the outcome is the same object, so nothing
 # later can take the two for different values. No network I/O.
 

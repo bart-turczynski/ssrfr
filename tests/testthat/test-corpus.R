@@ -123,6 +123,11 @@ test_that("parse vectors are well formed", {
   expect_false(anyDuplicated(p$id) > 0)
   expect_false(anyDuplicated(p$input) > 0)
   expect_true(all(p$expect %in% c("parse", "scheme", "agree")))
+  # What was measured when the row was made. `rurl_l1`, `rurl_l2`,
+  # `raw_curl_host` and `dial` are such records too, for a reader; no test
+  # compares them with the parsers of today.
+  active <- p$status == "active"
+  expect_identical(p$measured[active], p$expect[active])
   expect_true(all(p$measured %in% c("parse", "scheme", "agree")))
   expect_true(all(status_ok(p$status)))
   expect_false(any(has_bad_escape(p$input)))

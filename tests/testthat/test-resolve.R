@@ -290,6 +290,9 @@ test_that("an answer with thousands of addresses ends at total_timeout", {
   expect_identical(late$observations$dns$result, "timeout")
   expect_length(late$observations$dns$answers, 64L)
   expect_equal(late$observations$omitted, length(many) - 64)
+  # A refused address among those the hop did read says more than that.
+  mock_answers(replace(many, 64L, "10.0.0.5"))
+  expect_identical(prepare()$value$code, "private")
 
   # It is the failure of a lookup that took all the time.
   mock_answers(function(query) {

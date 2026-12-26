@@ -42,7 +42,7 @@ Suggests:
     rlang,
     rmarkdown,
     rosv,
-    testthat (>= 3.0.0),
+    testthat (>= 3.1.9),
     webfakes (>= 1.4.0),
     withr
 SystemRequirements: libcurl (>= 7.73.0)

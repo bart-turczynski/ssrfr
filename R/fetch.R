@@ -51,7 +51,8 @@ connected_cause <- function(error) {
 #' prepared inside that call or waited in [ssrf_fetch_batch()], and `NULL`
 #' before. A recorded status alone does not mean the fetch succeeded: a
 #' `"redirect-limit"` refusal records one too, and so does a body that was too
-#' large or could not be unpacked, but not a fetch that ran out of time.
+#' large or could not be unpacked. A fetch that ran out of time records one only
+#' when the whole response had arrived by then.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be

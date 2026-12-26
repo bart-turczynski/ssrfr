@@ -263,12 +263,20 @@ test_that("a hop ended at prepare records the URL a binding would hold", {
 
 test_that("a chain records an internationalized host it refuses", {
   mock_answers("10.0.0.5")
-  url <- "http://b\u00fccher.example/latest?token=s3cret"
-  out <- ssrf_fetch_chain(url, ssrf_policy(), list(), records = TRUE)
-  record <- out$chain[[1L]]
-  expect_identical(record$url, "http://xn--bcher-kva.example/latest")
-  expect_identical(record$origin$host, "xn--bcher-kva.example")
-  expect_false(any(grepl("s3cret", c(format(out), format(record)))))
+  record <- function(url, query) {
+    out <- ssrf_fetch_chain(url, ssrf_policy(), list(), TRUE, query)
+    expect_identical(out$chain[[1L]]$origin$host, "xn--bcher-kva.example")
+    expect_false(any(grepl("s3cret", c(format(out), format(out$chain[[1L]])))))
+    out$chain[[1L]]$url
+  }
+  want <- "http://xn--bcher-kva.example/latest"
+  url <- "http://b\u00fccher.example/latest"
+  expect_identical(record(url, "omit"), want)
+  expect_identical(record(url, "include_sensitive"), want)
+  url <- paste0(url, "?token=s3cret")
+  want_query <- paste0(want, "?token=s3cret")
+  expect_identical(record(url, "omit"), want)
+  expect_identical(record(url, "include_sensitive"), want_query)
 })
 
 # A URL over the length limit is refused before it is resolved, so the record

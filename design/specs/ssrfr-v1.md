@@ -398,9 +398,10 @@ whose response is not a followed redirect is an operational error.
 
 A recorded status does not by itself mean a successful response. A binding
 also records the status of a fetch that ended without one: a 3xx refused as
-`redirect-limit` (§12 step 13), and a body that passed a size limit or could not
-be unpacked (§6.6). Success is recorded separately, and only a binding that
-records it is accepted as `from`, so neither of these is, whatever its status.
+`redirect-limit` (§12 step 13), a body that passed a size limit or could not
+be unpacked (§6.6), and a response whose time ran out only at the last look at
+the clock. Success is recorded separately, and only a binding that records it is
+accepted as `from`, so none of these is, whatever its status.
 *Amended 2026-10-21* (`SSRF-hotiouqk`) *and 2026-12-25* (#40). A 2xx body that §5.3's `truncate_body` returns
 cut at the limit is a response, and its binding records success; a 2xx is
 never a followed redirect, so it is not accepted as `from` either. *Amended
@@ -1832,7 +1833,7 @@ of a field in a record built without a binding.
 | Field | Type | Value | Without a binding |
 |---|---|---|---|
 | `hop` | integer | the hop index, 1 for the first hop | the outcome's `hop` |
-| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the URL the binding would have held, which the outcome keeps beside its own `url` (below); `NA_character_` when that has no scheme and host or is not text |
+| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the URL the binding would have held, which the outcome keeps beside its own `url` (below); `NA_character_` when `rurl` reads no scheme and host in it, or it is not text |
 | `origin` | list | `scheme` (string), `host` (string), `port` (integer) of the binding's origin (§2.3) | `list(scheme = NA_character_, host = <the outcome's host>, port = NA_integer_)`, the host as the refusal or failure names it (§6.2), itself `NA_character_` when it names none |
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
@@ -2727,7 +2728,8 @@ From 2026-09-30 they are also logged here:
   reason code, cause, check or misuse class changes.
 - **2026-12-26** (#48). §6.8: the record of a hop that `ssrf_prepare_hop()`
   refused or failed names the URL a binding would have held. It was read from the
-  outcome's display form before, which is `NA` for an internationalized host.
+  outcome's display form before, which gives `NA` or a false path for an
+  internationalized host, depending on `rurl`.
   The outcome carries that URL in an attribute, `record_url`; its fields are
   unchanged. No reason code, cause, check or misuse class changes.
 

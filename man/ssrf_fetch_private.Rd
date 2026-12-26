@@ -31,7 +31,7 @@ keeps none, and \code{max_response_size} of the policy is a limit too.}
 
 \item{reports}{Reserved. \code{TRUE} asks for the request method and the HTTP
 version libcurl reports, but no version of \code{curl} is known to report them
-reliably, so both are always \code{"unavailable"}.}
+reliably, so neither is ever \code{"available"}.}
 
 \item{errors}{Single logical. Keep what libcurl said of each attempt it
 ended with an error, those that failed over included. The text is for
@@ -68,7 +68,7 @@ can be trusted.
 }
 Available \code{"headers"} and an available \code{"failure_prefix"} have \code{bytes}, a
 raw vector that \code{rawToChar()} turns into text; \code{source_bytes}, how many
-there were; \code{kept_bytes}, how many were kept; \code{capped}, whether your limit
+there were; \code{kept_bytes}, how many were kept; \code{capped}, whether a limit
 left some out; and \code{extent}: \code{"complete"}, \code{"incomplete"} when the transfer
 or the unpacking of the body ended early, or \code{"unknown"}.
 

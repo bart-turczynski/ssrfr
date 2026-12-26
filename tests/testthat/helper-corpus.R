@@ -14,17 +14,29 @@ read_corpus <- function(file) {
 
 # Whether this is CRAN's run, by the rule skip_on_cran() uses.
 on_cran <- function() {
-  !interactive() && !identical(tolower(Sys.getenv("NOT_CRAN")), "true")
+  not_cran <- Sys.getenv("NOT_CRAN")
+  if (nzchar(not_cran)) !isTRUE(as.logical(not_cran)) else !interactive()
 }
 
 # The verdict vectors a run decides: all of `rows`, or on CRAN the first of
-# each group, verdict and code, which keeps every kind of address and URL the
-# table refuses or admits (r-binding.md §7, "CRAN's core").
+# each group, verdict and code, and the address ranges and spellings of a
+# number that no such row shows (r-binding.md §7, "CRAN's core").
 cran_rows <- function(rows) {
   if (!on_cran()) {
     return(rows)
   }
-  rows[!duplicated(rows[c("layer", "group", "verdict", "code")]), ]
+  first <- !duplicated(rows[c("layer", "group", "verdict", "code")])
+  more <- c(
+    "V0009", # 172.16.0.0/12
+    "V0013", # 192.168.0.0/16
+    "V0034", # documentation
+    "V0042", # 240.0.0.0/4
+    "V0064", # one decimal number
+    "V0068", # a short form in hex
+    "V0069", # a short form in decimal
+    "V0083" # one hex number
+  )
+  rows[first | rows$id %in% more, ]
 }
 
 # The escapes of fixtures/README.md: \\ \t \n \r \0 and \u{XXXX}. An R string

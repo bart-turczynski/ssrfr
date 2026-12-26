@@ -37,7 +37,8 @@
 #'     \item{`tokens_omitted`}{How many of those diagnostics were left out, past
 #'       the first 32.}
 #'     \item{`is_ip`, `agreement`, `hosts`}{Whether the host is an address,
-#'       whether the two parsers read the same host, and what each read.}
+#'       whether the two parsers read the same host, and, when they did, how
+#'       each spells it.}
 #'     \item{`literal`}{For an address in the URL, one address row.}
 #'     \item{`dns`}{For a name: the `query`, the `seconds` it took, its `result`
 #'       and `answers`, one address row for each answer, in order.}

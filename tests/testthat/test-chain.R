@@ -324,10 +324,9 @@ test_that("a redirect chain returns the final response", {
 })
 
 test_that("the redirect budget ends a self-redirect as redirect-limit", {
-  skip_on_cran()
   skip_if_no_webfakes()
   mock_answers("127.0.0.1")
-  for (budget in c(0, 3, 20)) {
+  for (budget in if (on_cran()) 1 else c(0, 3, 20)) {
     local({
       web <- local_redirect_server()
       port <- web$get_port()

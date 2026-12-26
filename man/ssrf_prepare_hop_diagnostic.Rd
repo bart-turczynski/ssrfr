@@ -52,7 +52,8 @@ libcurl is handed and for a redirect's \code{Location}.}
 \item{\code{tokens_omitted}}{How many of those diagnostics were left out, past
 the first 32.}
 \item{\code{is_ip}, \code{agreement}, \code{hosts}}{Whether the host is an address,
-whether the two parsers read the same host, and what each read.}
+whether the two parsers read the same host, and, when they did, how
+each spells it.}
 \item{\code{literal}}{For an address in the URL, one address row.}
 \item{\code{dns}}{For a name: the \code{query}, the \code{seconds} it took, its \code{result}
 and \code{answers}, one address row for each answer, in order.}

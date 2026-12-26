@@ -25,7 +25,7 @@
 #'   keeps none, and `max_response_size` of the policy is a limit too.
 #' @param reports Reserved. `TRUE` asks for the request method and the HTTP
 #'   version libcurl reports, but no version of `curl` is known to report them
-#'   reliably, so both are always `"unavailable"`.
+#'   reliably, so neither is ever `"available"`.
 #' @param errors Single logical. Keep what libcurl said of each attempt it
 #'   ended with an error, those that failed over included. The text is for
 #'   people: it differs between versions of libcurl and its TLS libraries, and
@@ -57,7 +57,7 @@
 #'   }
 #'   Available `"headers"` and an available `"failure_prefix"` have `bytes`, a
 #'   raw vector that `rawToChar()` turns into text; `source_bytes`, how many
-#'   there were; `kept_bytes`, how many were kept; `capped`, whether your limit
+#'   there were; `kept_bytes`, how many were kept; `capped`, whether a limit
 #'   left some out; and `extent`: `"complete"`, `"incomplete"` when the transfer
 #'   or the unpacking of the body ended early, or `"unknown"`.
 #'

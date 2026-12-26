@@ -109,7 +109,8 @@ Allow fields are exceptions to the built-in refusals, not a destination
 allowlist: \code{allow_ranges} reopens addresses the built-in rules refuse,
 \code{allow_hosts} reopens names the built-in metadata hostname list refuses, and
 \code{allow_provider_endpoints} reopens provider endpoints, the addresses of a
-cloud's metadata service, which no range reopens. A caller deny rule always wins over a caller allow rule.
+cloud's metadata service, which no range reopens. A caller deny rule always
+wins over a caller allow rule.
 
 Hostname rules match the host's normalized form: IDNA A-label,
 ASCII-lowercased, one trailing root dot removed. A rule matches that name

@@ -201,7 +201,7 @@ test_that("a token rurl documents leaves the observations complete", {
   has(" http://8.8.8.8/", "leading-trailing-stripped")
   has("http://u@8.8.8.8/", "invalid-credentials")
   # A refused hop keeps them too.
-  policy <- ssrf_policy(allow_hosts = "other.example")
+  mock_answers("10.0.0.5")
   has("http://a_b.example/", "domain-std3-violation")
 })
 

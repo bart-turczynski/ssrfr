@@ -30,6 +30,10 @@ test_that("the pin holds on explicit, default and non-default ports", {
     list(url = paste0("https://", pinned_host, ":443/"), port = 443L),
     list(url = paste0("http://", pinned_host, ":1/"), port = 1L)
   )
+  # Windows takes two seconds to say that nothing listens on a port.
+  if (on_cran()) {
+    cases <- cases[c(1L, 4L)]
+  }
   for (case in cases) {
     local({
       trace <- local_trace_recorder()

@@ -267,11 +267,12 @@ test_that("a hop carries exactly the pinned libcurl options", {
     }
   }
 
-  # The rest of the handle's options: dep_curl_transfer() makes a bare
+  # The rest of the handle's options: dep_curl_transfer_here() makes a bare
   # handle, sets the builder's list, then the trace and progress callbacks.
   # curl::handle_data() cannot read options back (r-binding.md §7, Rules),
   # so the calls themselves are read.
-  calls <- Filter(is.call, lapply(as.list(body(dep_curl_transfer)), uncovr))
+  steps <- lapply(as.list(body(dep_curl_transfer_here)), uncovr)
+  calls <- Filter(is.call, steps)
   is_call_to <- function(call, fun) {
     head <- call[[1L]]
     identical(head, call("::", quote(curl), as.name(fun)))
@@ -282,11 +283,11 @@ test_that("a hop carries exactly the pinned libcurl options", {
   steps <- Filter(is.call, steps)
   made <- Filter(function(call) is_call_to(call, "new_handle"), steps)
   expect_length(made, 1L)
-  expect_identical(sum(call_heads(dep_curl_transfer) == "new_handle"), 1L)
+  expect_identical(sum(call_heads(dep_curl_transfer_here) == "new_handle"), 1L)
   expect_length(as.list(made[[1L]]), 1L)
   setopt <- Filter(function(call) is_call_to(call, "handle_setopt"), steps)
   expect_identical(
-    sum(call_heads(dep_curl_transfer) == "handle_setopt"),
+    sum(call_heads(dep_curl_transfer_here) == "handle_setopt"),
     2L
   )
   expect_length(setopt, 2L)
@@ -397,10 +398,10 @@ test_that("limits and the request plan reach the options", {
 test_that("one place dials", {
   ns <- asNamespace("ssrfr")
   callers <- network_callers(ns)
-  expect_setequal(names(callers), c("dep_nslookup", "dep_curl_transfer"))
+  expect_setequal(names(callers), c("dep_nslookup", "dep_curl_transfer_here"))
   expect_identical(callers[["dep_nslookup"]], "nslookup")
   expect_setequal(
-    strsplit(callers[["dep_curl_transfer"]], ",", fixed = TRUE)[[1L]],
+    strsplit(callers[["dep_curl_transfer_here"]], ",", fixed = TRUE)[[1L]],
     c("new_handle", "handle_setopt", "multi_add", "multi_run")
   )
 

@@ -1746,6 +1746,8 @@ test_that("a transfer whose error curl cannot word is judged by its trace", {
 # that is over is judged by its trace and its timers. One that is not over
 # leaves no result, and its handle is closed.
 test_that("an error of curl's own ends a transfer only when it is over", {
+  # The helper process has a curl of its own, which is not replaced.
+  local_mocked_bindings(needs_helper = function(url) FALSE)
   mock_answers("127.0.0.1")
   run <- curl::multi_run
   for (over in c(TRUE, FALSE)) {

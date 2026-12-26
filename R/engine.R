@@ -103,7 +103,17 @@ run_fetches <- function(
   # Before abandon_fetches() could ask for them in a call that was cut short.
   force(fetches)
   run <- new_run(alone, called)
-  on.exit(abandon_fetches(fetches, run), add = TRUE)
+  outer <- helper_begin_run()
+  whole <- FALSE
+  on.exit({
+    abandon_fetches(fetches, run)
+    helper_end_run(outer, whole)
+  })
+  # Now rather than at the first https hop, which would hold up those that run
+  # by then.
+  for (fetch in fetches) {
+    helper_ready(fetch$binding$url)
+  }
   active <- list()
   taken <- 0L
   while (length(active) || taken < length(fetches)) {
@@ -128,6 +138,7 @@ run_fetches <- function(
       wait_for(rest)
     }
   }
+  whole <- TRUE
   lapply(fetches, function(fetch) fetch$result)
 }
 
@@ -164,11 +175,25 @@ abandon_fetches <- function(fetches, run) {
 # time. The time before this is not the hop's (§2.7).
 start_fetch <- function(fetch, run) {
   free_curl_pools()
+  helped <- helper_ready(fetch$binding$url)
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
   set_state(fetch$binding, started = fetch$started - run$called)
   fetch$remaining <- function() left - elapsed_since(fetch$started)
+  if (!helped) {
+    end_fetch(
+      fetch,
+      fetch_failure(
+        fetch,
+        "pin-mismatch",
+        NA_character_,
+        step = 10L,
+        check = "no-helper"
+      )
+    )
+    return(0)
+  }
   fetch$capabilities <- session_curl_capabilities()
   service_fetch(fetch, run)
 }

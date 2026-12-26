@@ -88,6 +88,7 @@ transfer_facts <- function(result, log) {
 # Runs one exchange through the wrapper, against a server on `port`, and
 # through the fake with `script`, each with new recording callbacks.
 compare_transfers <- function(port, script, answers = list()) {
+  local_mocked_bindings(needs_helper = function(url) FALSE)
   mock_answers("127.0.0.1")
   binding <- ssrf_prepare_hop(
     pinned_url(port),

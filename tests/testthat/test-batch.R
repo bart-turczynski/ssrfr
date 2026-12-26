@@ -852,7 +852,11 @@ test_that("the pools of ended transfers do not pile up", {
   # earlier test still holds counts too.
   gc()
   before <- curl_pools_held()
-  local_mocked_bindings(most_curl_pools = before + 6)
+  local_mocked_bindings(
+    most_curl_pools = before + 6,
+    # Those of the helper process are not counted here.
+    needs_helper = function(url) FALSE
+  )
   most <- new.env(parent = emptyenv())
   most$held <- 0L
   open <- open_transfer

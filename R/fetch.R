@@ -107,6 +107,40 @@ connected_cause <- function(error) {
 #' `xml2::read_xml(url)`, stay unguarded, as does the `curl` command-line
 #' tool.
 #'
+#' @section Certificates:
+#' A server's certificate is accepted when it leads to a trusted one through the
+#' certificates the server sent, and names the host. A server that leaves out an
+#' intermediate certificate fails as `"tls-failed"`, even if a browser opens the
+#' site.
+#'
+#' On macOS, the trusted certificates are those in the file
+#' `/etc/ssl/cert.pem`, which comes with the system. On Windows they are those
+#' in the file `etc/curl-ca-bundle.crt`, which comes with R. A certificate that
+#' was only added to the Mac's keychain or to the Windows certificate store,
+#' such as a company's own, is not among them. On Linux they are those of the
+#' system's libcurl.
+#'
+#' The environment variable `CURL_CA_BUNDLE` can name another file of trusted
+#' certificates. On macOS and Windows it replaces the standard list, so the
+#' file must also hold the public certificates that you need, not only a
+#' company's own. On Linux, libcurl may have been built with a folder of
+#' trusted certificates, as Debian's is. That folder still counts, so a named
+#' file does not narrow what is trusted there. R for Windows sets the variable
+#' to R's own file when it is unset.
+#'
+#' On a network that inspects `https` traffic with a company's certificate,
+#' every `https` fetch on macOS and Windows fails as `"tls-failed"` until
+#' `CURL_CA_BUNDLE` names a file with that certificate.
+#'
+#' @section The helper process on macOS and Windows:
+#' On macOS and Windows, `https` connections are made in a second R process,
+#' which starts with the first one and stays until the R session ends. It only
+#' connects: what may be fetched, how much of it and for how long is decided in
+#' your session. What the two exchange goes through pipes, never through a file.
+#' It starts in a fraction of a second, which counts towards no time limit.
+#' When it can't be started, the fetch fails as `"pin-mismatch"` with the
+#' `detail$check` `"no-helper"`, and nothing has been sent.
+#'
 #' @section Testing against a local server:
 #' A loopback server is a refused destination, so a test that fetches one
 #' through the guard reopens loopback in its own policy, with
@@ -155,6 +189,10 @@ connected_cause <- function(error) {
 #'   limit. So a `404` with a large body stays distinguishable from a large
 #'   `200`. A compressed body stopped for its size on the wire
 #'   (`"compressed-bytes"`) carries the status alone.
+#'
+#'   A `"pin-mismatch"` whose `detail$check` is `"no-transfer"` or `"no-helper"`
+#'   says nothing about the server: `ssrfr` could not run the transfer, or could
+#'   not start the helper process it needs (see below).
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"header"` is a response whose
 #'   header is not valid HTTP. So is one that does not say plainly where its

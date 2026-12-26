@@ -428,9 +428,30 @@ exactly as one naming none, whatever the file's line endings, path form or
 TLS version, and passed under `CURL_SSL_BACKEND=openssl` **[verified]**
 (Windows;
 [`2026-09-29-windows-schannel-ca-results.txt`](../evidence/2026-09-29-windows-schannel-ca-results.txt)).
-`ssrfr` sets no CA file (spec §14), so this costs a caller nothing: public
-https through the guard answered 200 under Schannel **[verified]** (same run).
-What it costs is the test suite's fixture CA (§7, Rules).
+Since #59, `https` on Windows runs in the helper process, which starts under
+`CURL_SSL_BACKEND=openssl` (spec §14.1, ADR 0011), so a file that `CURL_CA_BUNDLE`
+names is used there too **[verified]** (Windows 11, libcurl 8.14.1, 2026-12-26;
+recorded on the issue). A test shows it: `test-helper-process.R`, "https works
+through the helper on every system".
+
+**The helper always names a CA file.** It sets `cainfo` to the file of
+`CURL_CA_BUNDLE`, or else to the standard list.
+
+- macOS: `/etc/ssl/cert.pem`, which is what the system's libcurl uses anyway. So a
+  libcurl from elsewhere, such as Homebrew's, trusts the same certificates
+  **[verified]** (8.14.1 with LibreSSL and 8.24.0 with OpenSSL).
+- Windows: `etc/curl-ca-bundle.crt` under `R.home()`. R's binary for Windows
+  points `CURL_CA_BUNDLE` to it at its start when the variable is unset
+  **[verified]** (R 4.6.2 and R-devel; `?download.file`), so the "unset" row of the
+  table above is not what a user of that binary has. The helper sets `ssl_options`
+  to 2 (`NO_REVOKE`), R's curl's own value for a named file. `NATIVE_CA` would
+  also load the store of intermediate certificates, each trusted by itself
+  **[sourced]** (libcurl 8.14.1, `lib/vtls/openssl.c`, `storeNames` and
+  `X509_V_FLAG_PARTIAL_CHAIN`).
+
+On Linux the variable's file goes to `cainfo` through R's curl, and the folder that
+libcurl was built with stays in use: `CApath: /etc/ssl/certs` in the trace of
+Ubuntu's 8.5.0, `CApath: none` in that of macOS **[verified]** (2026-12-26).
 
 ### Minimum libcurl
 
@@ -766,6 +787,7 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 | Every handle carries the pin; TLS never weakened; §5 "never set" options absent | INV-6, INV-9, §14 | L0 | option-list builder | runs |
 | One place dials | INV-5, §14 | L0 | namespace walk | runs |
 | One file, `R/dependencies.R`, calls `rurl`, `raddr` and `curl` | §4, §5.3 | L0 | namespace walk | runs |
+| The helper process (`https` on macOS and Windows): the same outcome as in the session for the same exchange; no hop without it where one is needed; it gets every function it calls; it ends with a call that is cut short, when it doesn't answer in time or when the trust settings change; a forked process starts its own | §14.1 | L0 + L3 | `test-helper-process.R`, the helper forced on every system | the L0 part runs; what starts a helper or waits `skip_on_cran()` |
 | One bad address refuses the set | INV-4 | L1 | mock returns mixed sets | runs |
 | Empty answer or resolver error refuses as `unresolvable` | INV-11, §6.6 | L1 | mock returns `character(0)` or errors | runs |
 | One resolution per hop | INV-5, INV-7 | L1 | counting mock: calls == hops | runs |
@@ -883,15 +905,17 @@ its live tests the same way (`node-transport-live.test.ts`).
 
 ### Rules
 
-- **The fixture CA, where `cainfo` is ignored.** Under Schannel on Windows the
-  fixture CA cannot be trusted (§5, "Windows, Schannel"), so every test that
-  fetches over TLS through the guard skips there, found by one probe fetch
-  per run (`test_ca_ignored()`, `tests/testthat/helper-transport.R`), never
-  assumed from the platform. A test that also fetches over plain http runs
-  that part first and skips at its end, and the corpus decides every row it
-  can before it skips the rest. Windows conformance therefore takes a second
-  run under `CURL_SSL_BACKEND=openssl`, set before `curl` loads, in which
-  nothing skips for this reason (spec §7.2).
+- **The fixture CA.** A test trusts it by adding `cainfo` to the options the
+  builder returns (`local_trust_test_ca()`, `tests/testthat/helper-transport.R`).
+  That works on every system, since `https` on Windows runs under OpenSSL (§5).
+  Until #59 the TLS tests skipped under Schannel, and Windows conformance took a
+  second run under `CURL_SSL_BACKEND=openssl`.
+- **Both ways of running a transfer.** On macOS and Windows `https` runs in the
+  helper process (spec §14.1), and everything else in the session.
+  `test-helper-process.R` compares the two on every system. With
+  `SSRFR_TEST_HELPER=all` set, the whole suite runs every transfer in the helper.
+  A test that replaces one of curl's functions keeps its transfer in the session,
+  because the helper has a curl of its own.
 - **No public `resolver` argument, ever.** `local_mocked_bindings()` needs no
   public seam — strictly better than exposing a test-mode toggle as one Go
   implementation does. Add a test asserting the seam cannot be overridden from
@@ -1004,8 +1028,8 @@ its live tests the same way (`node-transport-live.test.ts`).
 - `--as-cran` sets `_R_CHECK_SUGGESTS_ONLY_=TRUE` and
   `_R_CHECK_NO_RECOMMENDED_=TRUE`: tests see only declared packages, and
   recommended ones only if declared **[sourced]**. `webfakes`, `httpuv`,
-  `callr`, `processx` and `withr` therefore go in `Suggests`, and the tripwire
-  uses base R rather than `codetools`.
+  `callr` and `withr` therefore go in `Suggests`, and the tripwire uses base R
+  rather than `codetools`. (`processx` moved to `Imports` with #59.)
 - `_R_CHECK_DEPENDS_ONLY_=true` removes `Suggests`, except test-suite managers,
   so every use of a suggested package sits behind `skip_if_not_installed()`.
   Writing R Extensions recommends checking with each variable set and with
@@ -1177,7 +1201,6 @@ It runs `tests/testthat/test-corpus.R` as
 `result: FAIL`, when a corpus test fails, errors, skips or asserts nothing
 (`ssrfr-v1.md` §7.2), when a corpus file does not match its manifest, or when
 a component 4 field cannot be read. Commit only a `result: PASS` file. On
-Windows the publishing run is the one under `CURL_SSL_BACKEND=openssl` (§7,
-Rules).
+Windows the run needs no `CURL_SSL_BACKEND` of its own since #59 (§7, Rules).
 
 External sources for this file are in [`../references.md`](../references.md).

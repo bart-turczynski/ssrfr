@@ -117,6 +117,8 @@ test_that("a time limit ends a batch and closes every connection", {
 # curl evaluates a callback on its own, so an error R raised in or around one
 # would be printed and lost.
 test_that("R raises no limit while libcurl runs a round", {
+  # The helper process has a curl of its own, which is not replaced.
+  local_mocked_bindings(needs_helper = function(url) FALSE)
   run <- curl::multi_run
   seen <- new.env(parent = emptyenv())
   seen$rounds <- 0L

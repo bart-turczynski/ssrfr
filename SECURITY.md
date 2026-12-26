@@ -77,7 +77,8 @@ policy, and fetches it through a connection pinned to an address it validated.
 - Environment variables that choose the trusted certificates, the TLS library or
   a file for TLS session keys, such as `CURL_CA_BUNDLE` and `SSLKEYLOGFILE`.
   curl and the TLS library read them as in any other program. They move no
-  connection, and whoever sets them controls the R process.
+  connection, and whoever sets them controls the R process. On Windows `ssrfr`
+  chooses the TLS library itself.
 - An IPv6 address under a NAT64 prefix that a network operator chose, which
   shows nothing of the IPv4 address in it, and an ISATAP address that carries
   the address of a provider endpoint. `?ssrf_policy` says more.

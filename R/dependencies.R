@@ -153,6 +153,18 @@ dep_nslookup <- function(query) {
 }
 
 # --- the transport ------------------------------------------------------------
+# Opens the transfer of one connection attempt: in this session, or on macOS
+# and Windows, when a certificate has to be checked, in the helper process
+# (R/helper-process.R). Both take the same arguments and answer in the same
+# shape, described below.
+dep_curl_transfer <- function(opts, on_body, debug, progress) {
+  if (needs_helper(opts$url)) {
+    helper_transfer(opts, on_body, debug, progress)
+  } else {
+    dep_curl_transfer_here(opts, on_body, debug, progress)
+  }
+}
+
 # The only place ssrfr dials (r-binding.md §7, "One place dials"): one
 # connection attempt of the guarded fetch (R/fetch.R, R/engine.R). `opts` is
 # the option list transport_options() builds (R/transport.R), pin included;
@@ -218,7 +230,7 @@ dep_nslookup <- function(query) {
 # `status`, `headers` (the raw response header bytes), `connect` (seconds
 # until libcurl counted the connection as made; 0 when it never did, which it
 # may not have in a TLS handshake, though TCP is open) and `times`.
-dep_curl_transfer <- function(opts, on_body, debug, progress) {
+dep_curl_transfer_here <- function(opts, on_body, debug, progress) {
   pool <- curl::new_pool(total_con = 1L, host_con = 1L, multiplex = FALSE)
   count_curl_pool(pool)
   close <- function() {
@@ -409,7 +421,7 @@ dep_curl_transfer_callbacks <- function(
 # The write callback of dep_curl_transfer_callbacks(), which hands each
 # delivery to `on_body` through `answers_true` and ends a stopped transfer.
 # Its `abort` restart is looked up when curl calls it, so the jump still
-# ends at curl's R_tryEval() (see dep_curl_transfer()).
+# ends at curl's R_tryEval() (see dep_curl_transfer_here()).
 dep_curl_transfer_callbacks_deliver <- function(
   outcome,
   on_body,

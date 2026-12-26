@@ -61,8 +61,8 @@ check_in_time <- function(n, check, late) {
 #   answers    the resolver's answers as it returned them, in its order, or
 #              NULL when the call failed
 #   addresses  one record per answer checked, in the resolver's order, when
-#              every answer is an address: `address` (the answer), `finding` (the
-#              refusal gates 1-3 report for it, or NULL), `facts` (raddr's
+#              every answer is an address: `address` (the answer), `finding`
+#              (the refusal gates 1-3 report for it, or NULL), `facts` (raddr's
 #              facts, NULL when raddr failed) and `admission`, as
 #              address_gates() returns them; NULL otherwise
 #   readable   whether raddr reads each answer as an address, a list of
@@ -99,9 +99,8 @@ resolve_hop <- function(hop, policy, late = never_late) {
   if (!length(answers)) {
     return(resolve_hop_failed(out, hop, "empty"))
   }
-  n <- length(answers)
   out$readable <- check_in_time(
-    n,
+    length(answers),
     function(i) read_is_address(answers[[i]]),
     late
   )
@@ -109,9 +108,6 @@ resolve_hop <- function(hop, policy, late = never_late) {
   if (length(unreadable)) {
     out$decided_by <- unreadable[[1L]]
     return(resolve_hop_failed(out, hop, "unparseable"))
-  }
-  if (length(out$readable) < n) {
-    return(resolve_hop_late(out, hop))
   }
   resolve_hop_classify(out, hop, policy, late)
 }
@@ -152,7 +148,6 @@ resolve_hop_late <- function(out, hop) {
 # answer is not read a second time, so a reading that then succeeds cannot
 # admit it (INV-11).
 resolve_hop_classify <- function(out, hop, policy, late) {
-  n <- length(out$answers)
   classify <- function(i) {
     text <- out$answers[[i]]
     gates <- if (is.null(out$readable[[i]])) {
@@ -167,7 +162,9 @@ resolve_hop_classify <- function(out, hop, policy, late) {
       admission = gates$admission
     )
   }
-  out$addresses <- check_in_time(n, classify, late)
+  # Where the time ran out in resolve_hop(), the answers read there are still
+  # classified: one of them that is refused says more than `timeout` does.
+  out$addresses <- check_in_time(length(out$readable), classify, late)
   names(out$addresses) <- names(out$answers)[seq_along(out$addresses)]
   for (i in seq_along(out$addresses)) {
     finding <- out$addresses[[i]]$finding
@@ -178,7 +175,7 @@ resolve_hop_classify <- function(out, hop, policy, late) {
       return(out)
     }
   }
-  if (length(out$addresses) < n) {
+  if (length(out$addresses) < length(out$answers)) {
     return(resolve_hop_late(out, hop))
   }
   out$validated <- out$answers

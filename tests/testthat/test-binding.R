@@ -499,14 +499,14 @@ test_that("a refusal opens no connection, whatever refused it", {
   )
   expect_true(connection_arrives(control$socket, 3))
 
-  attempt <- function(policy) {
+  attempt <- function(policy, url) {
     r <- ssrf_prepare_hop(url, policy, request = list())
     if (inherits(r, "ssrfr_binding")) ssrf_fetch(r) else r
   }
   mock_answers("127.0.0.1")
   admitted <- ssrf_prepare_hop(url, policy, request = list())
   expect_s3_class(admitted, "ssrfr_binding")
-  r <- attempt(ssrf_policy(allow_ports = listener$port))
+  r <- attempt(ssrf_policy(allow_ports = listener$port), url)
   expect_s3_class(r, "ssrfr_refusal")
   expect_identical(r$code, "loopback")
 
@@ -533,6 +533,12 @@ test_that("a refusal opens no connection, whatever refused it", {
   for (wrapper in wrappers) {
     for (mode in names(failure_modes)) {
       label <- paste(wrapper, mode)
+      # An address is written in its canonical form only when it is the host.
+      target <- if (wrapper == "dep_raddr_format") {
+        pinned_url(listener$port, host = "127.0.0.1")
+      } else {
+        url
+      }
       local({
         mock_answers("127.0.0.1")
         do.call(
@@ -540,7 +546,7 @@ test_that("a refusal opens no connection, whatever refused it", {
           stats::setNames(list(failure_modes[[mode]]), wrapper)
         )
         r <- NULL
-        expect_no_error(r <- attempt(policy))
+        expect_no_error(r <- attempt(policy, target))
         expect_true(
           inherits(r, c("ssrfr_refusal", "ssrfr_failure")),
           label = label

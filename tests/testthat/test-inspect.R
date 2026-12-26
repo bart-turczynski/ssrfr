@@ -1100,6 +1100,8 @@ test_that("a file URL with a remote host refuses at L0 on every platform", {
 # `$` on a list reads a field that is missing from one whose name begins the
 # same way. R warns of that when asked to.
 test_that("a field that a refused URL doesn't have is NA, not another's", {
+  # The warning is asked of other packages' code too.
+  skip_on_cran()
   withr::local_options(warnPartialMatchDollar = TRUE)
   mock_answers(c("8.8.8.8", "127.0.0.1"))
   policy <- ssrf_policy(max_url_length = 100)

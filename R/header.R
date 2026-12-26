@@ -161,7 +161,8 @@ header_locations <- function(fields) {
 # number, or the same number several times, in one field or more (RFC 9112
 # §6.3). With any other the body has no known end. libcurl refuses those since
 # 8.17.0; an older one takes the last number it can read, and a body it cut
-# there looks whole (ssrfr#60).
+# there looks whole (ssrfr#60). A number libcurl can't hold, 2^63 or more, says
+# nothing either: it then reads until the connection closes.
 header_length_sound <- function(fields) {
   values <- unname(fields[names(fields) == "content-length"])
   number <- "[0-9]+"
@@ -170,7 +171,8 @@ header_length_sound <- function(fields) {
     return(FALSE)
   }
   numbers <- unlist(regmatches(values, gregexpr(number, values)))
-  length(unique(sub("^0+(?=[0-9])", "", numbers, perl = TRUE))) < 2L
+  numbers <- unique(sub("^0+(?=[0-9])", "", numbers, perl = TRUE))
+  length(numbers) < 2L && all(nchar(numbers) <= 18L)
 }
 
 # The codings header_fields()'s `fields` name in `name`, content-encoding (RFC

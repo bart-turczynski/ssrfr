@@ -158,8 +158,9 @@ connected_cause <- function(error) {
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"header"` is a response whose
 #'   header is not valid HTTP. So is one that does not say plainly where its
-#'   body ends, with `Content-Length` values that differ or are no number, since
-#'   a body cut short could then look whole.
+#'   body ends, since a body cut short could then look whole: its
+#'   `Content-Length` values differ, are no number or are too large, or a
+#'   `Content-Length` or `Transfer-Encoding` goes on in a second line.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
 #'   two `Location` fields that differ. The failure names no status;

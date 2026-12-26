@@ -502,20 +502,20 @@ test_that("a CR inside a line, or a folded framing field, leaves no fields", {
 
 test_that("a Content-Length is sound when it is one number", {
   sound <- function(...) {
-    header_length_sound(c(
-      x = "5abc",
-      stats::setNames(
-        c(...),
-        rep("content-length", length(c(...)))
-      )
-    ))
+    values <- c(character(), ...)
+    names(values) <- rep("content-length", length(values))
+    header_length_sound(c(x = "5abc", values))
   }
   expect_true(sound())
   for (values in list("0", "5", "05", "5, 5", "5,05 ,\t5", c("5", "5"))) {
     expect_true(sound(values), label = toString(values))
   }
-  # Too large for any number R has, and still one number.
-  expect_true(sound(strrep("9", 40)))
+  # libcurl holds a number below 2^63, which has 19 digits.
+  expect_true(sound(strrep("9", 18)))
+  expect_true(sound(paste0(strrep("0", 30), "5")))
+  for (large in c("9223372036854775808", strrep("9", 40))) {
+    expect_false(sound(large), label = large)
+  }
   bad <- list(
     "",
     "5abc",

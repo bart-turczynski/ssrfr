@@ -52,8 +52,9 @@ limit. So a \code{404} with a large body stays distinguishable from a large
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"header"} is a response whose
 header is not valid HTTP. So is one that does not say plainly where its
-body ends, with \code{Content-Length} values that differ or are no number, since
-a body cut short could then look whole.
+body ends, since a body cut short could then look whole: its
+\code{Content-Length} values differ, are no number or are too large, or a
+\code{Content-Length} or \code{Transfer-Encoding} goes on in a second line.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
 two \code{Location} fields that differ. The failure names no status;

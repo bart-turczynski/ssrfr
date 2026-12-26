@@ -1041,7 +1041,7 @@ the address. Both kinds report the one public code `cloud-metadata`
 (`packages/core/src/data/cloud-metadata.ts`) is the starting point, plus five
 `instance-metadata` rows it lacks: Scaleway's `169.254.42.42` and `fd00:42::42`,
 Linode's `fd00:a9fe:a9fe::1` and `fe80::a9fe:a9fe`, and `fd00:c1::a9fe:a9fe`,
-where Oracle Cloud listens on network cards with IPv6 only (#52). Gate 1a already
+where Oracle Cloud listens on network cards with IPv6 only. Gate 1a already
 refuses all five; the rows give them the `cloud-metadata` code and §5.0's narrowing,
 under which only `allow_provider_endpoints` reopens them (*amended
 2026-11-16*, was an exact `allow_ranges` entry, `SSRF-ntxhdswq`). *Ratified 2026-09-25* (`SSRF-qttneqxp`). Ownership:
@@ -1064,7 +1064,7 @@ the packets go to an address the caller denied. 6to4 and Teredo never get this
 far, because tier 1 refuses them. An IPv6 deny range matches the outer address
 only, so it says nothing about the IPv4 address on its own. An operator's own
 NAT64 prefix stays a residual here too: to close it, the operator denies that
-prefix. *Amended 2026-12-26* (#49).
+prefix. *Amended 2026-12-26*.
 
 **ISATAP-wrapped provider endpoints are a documented residual.** An ISATAP
 address under a global prefix whose locator is WireServer `168.63.129.16`, such
@@ -1165,7 +1165,7 @@ This section is the only statement of precedence. §5.3 and INV-14 refer to it.
   is read against the address and all it embeds, and an allow range against the
   address alone: `allow_ranges = "::ffff:0:0/96"` admits the IPv4-mapped form of
   an address the built-in rules admit, and of no other, and a deny range on that
-  address still refuses it. *Clarified 2026-12-26* (#49). The rule requires `raddr` to report that a `FALSE` came from an
+  address still refuses it. *Clarified 2026-12-26*. The rule requires `raddr` to report that a `FALSE` came from an
   embedding. **[verified]** 2026-09-24: `addr_embeddings()` returns each
   embedding's kind and extracted address, and `addr_global_reachability()` grades
   each row (evidence script, block 1). `raddr`'s classify *codes* attribute only
@@ -1732,7 +1732,7 @@ A separate closed enum, `kebab-case`:
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
-| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number or names two, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
+| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number, names two or has more than 18 digits, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
 
 An attempt without peer evidence ends as a connect timeout only when all of this
 holds: libcurl reports a timeout; its timers `namelookup`, `connect` and
@@ -2790,8 +2790,9 @@ From 2026-09-30 they are also logged here:
   other: `protocol-error`, where it was `pin-mismatch` with the check
   `no-transfer`.
 - **2026-12-26** (#60). §6.6: names the malformed headers that are a
-  `protocol-error` whatever the version of libcurl. Before 8.17.0 to 8.21.0, by
-  the case, it let them through, and a body cut at one of two lengths looked whole.
+  `protocol-error` whatever the version of libcurl. Older versions, before 8.17.0
+  for some of them and before 8.21.0 for others, let them through, and a body cut at
+  one of two lengths looked whole.
 - **2026-12-26** (#55, #58, #61). Clarifications that change no behavior: §1 (the
   hosts file), §5 (the local-use NAT64 range), §2.3 (a
   binding holds its request's credentials, the origin none; `User-Agent` is

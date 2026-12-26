@@ -265,9 +265,10 @@ service_unpacking <- function(fetch, run) {
 # it comes to is in what the attempt has `seen`, as if a callback had left it
 # there. The time is checked before every step, and while another body is being
 # unpacked nothing else is done. When it runs out for a body that had passed its
-# limit on the wire, that limit was reached first and stays the cause (§6.6). That R can't give a reader, for want of a
-# connection, is no reason to blame the body, so it has a check of its own. Any
-# other R error is a defect and ends the call (§2.7).
+# limit on the wire, that limit was reached first and stays the cause (§6.6).
+# That R can't give a reader, for want of a connection, is no reason to blame
+# the body, so it has a check of its own. Any other R error is a defect and ends
+# the call (§2.7).
 unpack_step <- function(fetch, run) {
   attempt <- fetch$attempt
   seen <- attempt$seen

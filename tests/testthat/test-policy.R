@@ -110,7 +110,7 @@ test_that("an invalid hostname rule is a construction error", {
     }
   }
   # Nor has a hostname any other punctuation that a URL's host may have.
-  for (mark in strsplit("!\"$&'()+=`{}~", "")[[1]]) {
+  for (mark in strsplit("!\"$&'()+=`{}~", "", fixed = TRUE)[[1]]) {
     expect_invalid_policy(deny_hosts = paste0("a", mark, "b.example"))
   }
   expect_invalid_policy(deny_hosts = ".")

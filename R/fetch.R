@@ -161,8 +161,8 @@ connected_cause <- function(error) {
 #'   body ends, since a body cut short could then look whole: its
 #'   `Content-Length` values differ, are no number or are too large, or a
 #'   `Content-Length` or `Transfer-Encoding` goes on in a second line. From
-#'   version 8.18 on, libcurl joins such lines, and only the joined value counts.
-#'   What libcurl itself refuses is a `"protocol-error"` too, with
+#'   version 8.18 on, libcurl joins such lines, and only the joined value
+#'   counts. What libcurl itself refuses is a `"protocol-error"` too, with
 #'   `detail$check` `"transport"`. Newer versions refuse more: from 8.17 on, a
 #'   `200` to a `HEAD` whose `Content-Length` is `5abc` or `5, 10`, for example.
 #'

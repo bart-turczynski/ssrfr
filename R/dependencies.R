@@ -155,11 +155,26 @@ dep_nslookup <- function(query) {
 # --- the transport ------------------------------------------------------------
 # Opens the transfer of one connection attempt: in this session, or on macOS
 # and Windows, when a certificate has to be checked, in the helper process
-# (R/helper-process.R). Both take the same arguments and answer in the same
-# shape, described below.
-dep_curl_transfer <- function(opts, on_body, debug, progress) {
+# (R/helper-process.R). Both take the same first four arguments and answer in
+# the same shape, described below. `helper` is the one the hop has, and
+# `remaining` a function that says how many seconds of the hop's time are left.
+dep_curl_transfer <- function(
+  opts,
+  on_body,
+  debug,
+  progress,
+  helper = NULL,
+  remaining = NULL
+) {
   if (needs_helper(opts$url)) {
-    helper_transfer(opts, on_body, debug, progress)
+    helper_transfer(
+      opts,
+      on_body,
+      debug,
+      progress,
+      helper = helper,
+      remaining = remaining
+    )
   } else {
     dep_curl_transfer_here(opts, on_body, debug, progress)
   }
@@ -761,17 +776,19 @@ read_embeddings_lengths <- function(f, n) {
 }
 
 # A transfer for `attempt`, a new_attempt(), opened through
-# dep_curl_transfer(), or NULL when the wrapper fails or answers in the wrong
-# shape; one that can still be closed then is. An interrupt is not an error,
-# here or below: it propagates, and the engine closes the transfer
-# (R/engine.R).
-open_transfer <- function(attempt) {
+# dep_curl_transfer() with the hop's `helper` and `remaining`, or NULL when the
+# wrapper fails or answers in the wrong shape; one that can still be closed
+# then is. An interrupt is not an error, here or below: it propagates, and the
+# engine closes the transfer (R/engine.R).
+open_transfer <- function(attempt, helper = NULL, remaining = NULL) {
   opened <- dep_call(
     dep_curl_transfer,
     attempt$opts,
     attempt$on_body,
     attempt$debug,
     attempt$progress,
+    helper,
+    remaining,
     valid = is.list
   )
   # The plain list, so that no method of a class runs outside dep_call(), and

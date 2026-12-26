@@ -860,8 +860,8 @@ test_that("the pools of ended transfers do not pile up", {
   most <- new.env(parent = emptyenv())
   most$held <- 0L
   open <- open_transfer
-  local_mocked_bindings(open_transfer = function(attempt) {
-    transfer <- open(attempt)
+  local_mocked_bindings(open_transfer = function(...) {
+    transfer <- open(...)
     most$held <- max(most$held, curl_pools_held())
     transfer
   })

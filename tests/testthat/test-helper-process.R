@@ -435,7 +435,6 @@ test_that("a call that is cut short ends the helper it used", {
   setTimeLimit()
   expect_true(is_time_limit(ended))
   expect_null(helpers$idle)
-  expect_null(helpers$ready)
   expect_false(used$process$is_alive())
 })
 
@@ -454,7 +453,7 @@ test_that("a helper that doesn't answer ends the fetch in time", {
   open <- helper_transfer
   local_mocked_bindings(helper_transfer = function(...) {
     transfer <- open(...)
-    used <- helpers$ready
+    used <- list(...)$helper
     round <- transfer$round
     transfer$round <- function() {
       wait <- round()
@@ -498,7 +497,7 @@ test_that("a helper that ends takes its transfers with it, and is replaced", {
   ended$yet <- FALSE
   local_mocked_bindings(helper_transfer = function(...) {
     transfer <- open(...)
-    used <- helpers$ready
+    used <- list(...)$helper
     if (!ended$yet) {
       ended$yet <- TRUE
       round <- transfer$round
@@ -668,7 +667,6 @@ test_that("the helper ends even when this session can't clean up", {
     error = identity
   )
   expect_type(used$helper, "environment")
-  expect_null(helpers$ready)
   expect_null(helpers$idle)
   expect_false(used$helper$process$is_alive())
 })
@@ -696,6 +694,31 @@ test_that("the limit on a helper's start counts all of it", {
   helper <- helper_start()
   withr::defer(helper_kill(helper))
   expect_error(helper_started(helper, 0L), "did not start in time")
+})
+
+# R copies the rest of a piece whenever the pipe has taken some of it.
+test_that("a large request goes to the helper in small pieces, and whole", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  helper <- helper_start()
+  withr::defer(helper_kill(helper))
+  bytes <- as.raw(seq_len(1e6) %% 251)
+  helper$outbox <- list()
+  helper_write(helper, bytes)
+  expect_gt(length(helper$outbox), 5L)
+  expect_lte(max(lengths(helper$outbox)), 65536L)
+  left <- do.call(c, helper$outbox)
+  expect_identical(left, utils::tail(bytes, length(left)))
+  answer <- wire("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+  server <- local_raw_server(answer)
+  b <- ssrf_prepare_hop(
+    pinned_url(server$port),
+    loopback_policy(server$port, total_timeout = 20),
+    request = list(method = "POST", body = bytes)
+  )
+  expect_identical(body_text(ssrf_fetch(b)), "ok")
+  expect_identical(utils::tail(server$request(), length(bytes)), bytes)
 })
 
 # However this session ends, its end of the pipe closes.
@@ -747,7 +770,7 @@ local_seen_helpers <- function(env = parent.frame()) {
       helper
     },
     helper_transfer = function(...) {
-      used$transfers <- c(used$transfers, list(helpers$ready))
+      used$transfers <- c(used$transfers, list(list(...)$helper))
       open(...)
     },
     .package = "ssrfr",
@@ -834,6 +857,220 @@ test_that("a call that is cut short while hops wait leaves no helper", {
   expect_false(any(vapply(hops, function(hop) hop$state$fetchable, NA)))
 })
 
+test_that("an interrupt while hops wait leaves no helper", {
+  skip_on_cran()
+  skip_if_not_installed("callr")
+  skip_on_os("windows")
+  local_helper()
+  mock_answers("127.0.0.1")
+  local_own_helper(helper_serve_open)
+  used <- local_seen_helpers()
+  hops <- slow_hops(rep(5, 12), total_timeout = 20)
+  # Once ten have their transfer, and the other two wait.
+  opened <- tempfile("ten-opened-")
+  open <- helper_transfer
+  local_mocked_bindings(helper_transfer = function(...) {
+    transfer <- open(...)
+    if (length(used$transfers) == 10L) {
+      file.create(opened)
+    }
+    transfer
+  })
+  interrupter <- callr::r_bg(
+    function(pid, opened) {
+      t0 <- Sys.time()
+      while (!file.exists(opened)) {
+        if (difftime(Sys.time(), t0, units = "secs") > 30) {
+          return("none opened")
+        }
+        Sys.sleep(0.05)
+      }
+      Sys.sleep(0.3)
+      tools::pskill(pid, tools::SIGINT)
+    },
+    args = list(pid = Sys.getpid(), opened = opened)
+  )
+  withr::defer(interrupter$kill())
+  got <- tryCatch(ssrf_fetch_batch(hops, 12), interrupt = function(c) {
+    "interrupt"
+  })
+  expect_identical(got, "interrupt")
+  expect_length(used$started, 10L)
+  expect_false(any(alive(used$started)))
+  expect_null(helpers$idle)
+  for (hop in hops) {
+    expect_false(hop$state$fetchable)
+    expect_null(hop$state$outcome)
+  }
+})
+
+# With one helper for all, the hop after another gets it only when the first one
+# gave it back, however that one ended.
+test_that("a hop gives its helper back however it ends", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  local_own_helper(helper_serve_open)
+  local_mocked_bindings(helper_most = 1L)
+  here <- environment()
+  raw <- function(...) local_raw_server(wire(...), env = here)$port
+  whole <- function(...) raw("HTTP/1.1 200 OK\r\n", ...)
+  # Fails the first transfer in one of its four parts.
+  broken <- function(part) {
+    open <- helper_transfer
+    yet <- new.env()
+    yet$count <- 0L
+    function(...) {
+      yet$count <- yet$count + 1L
+      if (yet$count > 1L) {
+        return(open(...))
+      }
+      if (part == "open") {
+        stop("not opened")
+      }
+      transfer <- open(...)
+      if (part == "die") {
+        list(...)$helper$process$kill()
+      } else {
+        transfer[[part]] <- function() stop("a defect")
+      }
+      transfer
+    }
+  }
+  no_answer <- function(con) Sys.sleep(3)
+  packed <- gzip_bytes(charToRaw(strrep("x", 50000)))
+  gzip <- c(
+    wire("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n"),
+    wire("Content-Length: ", length(packed), "\r\n\r\n"),
+    packed
+  )
+  ways <- list(
+    ok = list(port = whole("Content-Length: 2\r\n\r\nok")),
+    `connect-failed` = list(port = free_port()),
+    `protocol-error` = list(port = raw("nothing like a header")),
+    `response-too-large` = list(
+      port = whole("Content-Length: 2\r\n\r\nok"),
+      max_response_size = 1
+    ),
+    timeout = list(
+      port = local_raw_server(no_answer)$port,
+      total_timeout = 1
+    ),
+    packed = list(port = local_raw_server(gzip)$port),
+    `packed-too-large` = list(
+      port = local_raw_server(gzip)$port,
+      max_response_size = 1000
+    ),
+    open = list(port = free_port(), part = "open"),
+    round = list(port = free_port(), part = "round"),
+    result = list(port = free_port(), part = "result"),
+    close = list(port = free_port(), part = "close"),
+    die = list(port = free_port(), part = "die")
+  )
+  # What the first hop comes to, so that none ends in another way than meant.
+  causes <- c(
+    ok = "ok",
+    `connect-failed` = "connect-failed",
+    `protocol-error` = "protocol-error",
+    `response-too-large` = "response-too-large",
+    timeout = "timeout",
+    packed = "ok",
+    `packed-too-large` = "response-too-large",
+    open = "pin-mismatch",
+    round = "pin-mismatch",
+    result = "pin-mismatch",
+    close = "pin-mismatch",
+    die = "pin-mismatch"
+  )
+  expect_named(causes, names(ways))
+  open <- helper_transfer
+  for (way in names(ways)) {
+    first <- ways[[way]]
+    part <- first$part
+    first$part <- NULL
+    if (!is.null(part)) {
+      local_mocked_bindings(helper_transfer = broken(part))
+    }
+    hops <- list(
+      ssrf_prepare_hop(
+        pinned_url(first$port),
+        do.call(loopback_policy, first),
+        request = list()
+      ),
+      slow_hops(0, total_timeout = 10)[[1L]]
+    )
+    results <- tryCatch(
+      {
+        setTimeLimit(elapsed = 20, transient = TRUE)
+        ssrf_fetch_batch(hops, 2)
+      },
+      error = identity
+    )
+    setTimeLimit()
+    local_mocked_bindings(helper_transfer = open)
+    expect_false(inherits(results, "error"), label = way)
+    if (!inherits(results, "error")) {
+      ended <- how_ended(results)
+      if (way == "packed") {
+        expect_identical(ended[[1L]], strrep("x", 50000))
+        ended[[1L]] <- "ok"
+      }
+      expect_identical(ended, c(causes[[way]], "ok"), label = way)
+    }
+  }
+})
+
+# Ten hops have a helper that starts when the list of trusted certificates is
+# gone for a moment.
+test_that("a list of certificates that goes missing leaves no hop waiting", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  local_own_helper(helper_serve_open)
+  used <- local_seen_helpers()
+  asked <- new.env()
+  asked$count <- 0L
+  local_mocked_bindings(has_ca_file = function() {
+    asked$count <- asked$count + 1L
+    asked$count <= 10L || asked$count > 20L || length(used$transfers) > 0L
+  })
+  port <- free_port()
+  hops <- lapply(1:11, function(i) {
+    ssrf_prepare_hop(pinned_url(port), loopback_policy(port), request = list())
+  })
+  results <- tryCatch(
+    {
+      setTimeLimit(elapsed = 20, transient = TRUE)
+      ssrf_fetch_batch(hops, 10)
+    },
+    error = identity
+  )
+  setTimeLimit()
+  expect_false(inherits(results, "error"))
+  expect_identical(how_ended(results), rep("connect-failed", 11L))
+  expect_length(used$started, 10L)
+})
+
+test_that("a helper that can't be ended keeps no other from being ended", {
+  ended <- new.env()
+  ended$yet <- FALSE
+  pretend <- function(kill) {
+    helper <- new.env()
+    helper$owner <- Sys.getpid()
+    helper$lost <- FALSE
+    helper$process <- list(kill = kill)
+    helper
+  }
+  pool <- helper_pool()
+  pool$all <- list(
+    pretend(function() stop("can't be ended")),
+    pretend(function() ended$yet <- TRUE)
+  )
+  expect_no_error(helper_end_pool(pool, FALSE))
+  expect_true(ended$yet)
+  expect_length(pool$all, 0L)
+})
+
 test_that("a hop waits for another's helper when no more can be started", {
   skip_on_cran()
   local_helper()
@@ -881,7 +1118,7 @@ test_that("a helper that goes on too late sends nothing", {
     listener <- local_listener()
     used <- new.env()
     local_mocked_bindings(helper_transfer = function(...) {
-      used$helper <- helpers$ready
+      used$helper <- list(...)$helper
       pid <- used$helper$process$get_pid()
       tools::pskill(pid, tools::SIGSTOP)
       transfer <- open(...)
@@ -897,6 +1134,28 @@ test_that("a helper that goes on too late sends nothing", {
     expect_false(connection_arrives(listener$socket, 0.5))
     expect_false(used$helper$process$is_alive())
     expect_null(helpers$idle)
+  }
+})
+
+# This session itself is slow, between the start of the hop's clock and the
+# question that opens the transfer.
+test_that("a transfer that is asked for too late is not opened", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  options <- helper_options
+  for (pause in c(1.1, 1.5)) {
+    listener <- local_listener()
+    local_mocked_bindings(helper_options = function(opts) {
+      Sys.sleep(pause)
+      options(opts)
+    })
+    r <- guarded_get(
+      pinned_url(listener$port),
+      loopback_policy(listener$port, total_timeout = 1)
+    )
+    expect_identical(r$cause, "pin-mismatch")
+    expect_false(connection_arrives(listener$socket, 0.5))
   }
 })
 
@@ -950,7 +1209,7 @@ test_that("the start of a second helper holds up no other hop", {
     transfer <- open(...)
     if (!ended$yet) {
       ended$yet <- TRUE
-      helpers$ready$process$kill()
+      list(...)$helper$process$kill()
     }
     transfer
   })
@@ -1064,7 +1323,7 @@ test_that("a helper that can't close a transfer ends at once", {
     service <- service_fetch
     local_mocked_bindings(
       helper_transfer = function(...) {
-        look$helper <- helpers$ready
+        look$helper <- list(...)$helper
         look$opened <- now()
         open(...)
       },
@@ -1137,7 +1396,7 @@ test_that("a helper that doesn't answer affects no other hop", {
   local_mocked_bindings(helper_transfer = function(...) {
     first <- !length(used$transfers)
     transfer <- open(...)
-    pid <- helpers$ready$process$get_pid()
+    pid <- list(...)$helper$process$get_pid()
     round <- transfer$round
     opened <- now()
     transfer$round <- function() {

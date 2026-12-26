@@ -37,11 +37,14 @@ test_that("total_timeout is re-checked after the transfer", {
   # clock reads past the budget. A fake clock, not a sleep, so a slow machine
   # cannot spend the budget before step 12.
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      change_result(transfer(opts, on_body, debug, progress), function(out) {
-        returned$done <- TRUE
-        out
-      })
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
+      change_result(
+        transfer(opts, on_body, debug, progress, ...),
+        function(out) {
+          returned$done <- TRUE
+          out
+        }
+      )
     },
     elapsed_since = function(start) {
       if (returned$done) 1e6 else elapsed(start)
@@ -450,11 +453,11 @@ test_that("the header limits hold without the trace's header or data lines", {
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       text_only <- function(type, msg) {
         if (type == 0L) debug(type, msg) else NULL
       }
-      transfer(opts, on_body, text_only, progress)
+      transfer(opts, on_body, text_only, progress, ...)
     }
   )
   cases <- list(
@@ -739,7 +742,8 @@ test_that("a stop at a limit never runs the error hook", {
   hook$runs <- 0L
   withr::local_options(error = function() hook$runs <- hook$runs + 1L)
   # ssrfr's own total_timeout check runs on each delivery; libcurl's timer
-  # is lifted so that check is the one that ends the transfer.
+  # is lifted so that check is the one that ends the transfer. In the helper
+  # process it can't be lifted: that works it out from the hop's time.
   builder <- transport_options
   local_mocked_bindings(
     transport_options = function(...) {
@@ -762,7 +766,11 @@ test_that("a stop at a limit never runs the error hook", {
         wire("1\r\nx\r\n")
       ),
       limits = list(total_timeout = 1),
-      want = "timeout total total_timeout"
+      want = if (needs_helper("http://a.test/")) {
+        "timeout transport total_timeout"
+      } else {
+        "timeout total total_timeout"
+      }
     ),
     delivery = list(
       bytes = wire(
@@ -855,7 +863,7 @@ test_that("a stop in the write callback aborts, without the error hook", {
           )),
           finally = seen$cleanup <- TRUE
         ),
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
+        dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
           counted <- function(x, received) {
             go <- on_body(x, received)
             seen$stopped <- !isTRUE(go)
@@ -868,7 +876,7 @@ test_that("a stop in the write callback aborts, without the error hook", {
             }
             debug(type, msg)
           }
-          t <- transfer(opts, counted, traced, progress)
+          t <- transfer(opts, counted, traced, progress, ...)
           result <- t$result
           t$result <- function() {
             out <- result()

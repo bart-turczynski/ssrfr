@@ -194,9 +194,10 @@ every \code{https} fetch on macOS and Windows fails as \code{"tls-failed"} until
 \section{The helper process on macOS and Windows}{
 
 On macOS and Windows, \code{https} connections are made in a second R process,
-which starts with the first one and is kept for the next. It ends with the R
-session at the latest, after a call that was cut short, and when a limit
-stopped its transfer. \code{\link[=ssrf_fetch_batch]{ssrf_fetch_batch()}} uses up to 10 of them. It only
+which starts with the first one and is kept for the next. It ends after a
+call that was cut short, when a limit stopped its transfer, and at the latest
+with the R session or, if a process forked from that still runs then, with
+that process. \code{\link[=ssrf_fetch_batch]{ssrf_fetch_batch()}} uses up to 10 of them. It only
 connects: what may be fetched, how much of it and for how long is decided in
 your session. What the two exchange goes through pipes, never through a
 file. It starts in a fraction of a second, which counts towards neither

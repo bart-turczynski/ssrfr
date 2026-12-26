@@ -2513,7 +2513,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 36 | How a caller reads the `Accept-Encoding` a given request sent, which `ssrfr`'s transport sets itself (§5.3), so a caller recording a response's `Content-Encoding` can record the request side beside it (raised by `robotstxtr`, `ROBO-rozvglkd`) (§6.8) | **closed — ratified** 2026-12-01 by the owner, option (c), after a second opinion that agreed: an `accept_encoding` field on the hop record, holding the value the transport handed libcurl for that hop, kept in the binding's `state$accept_encoding` as `pin_used` is kept, and never recomputed from the session's capabilities; `NA_character_` for a hop whose request was never sent. The documentation says it records what `ssrfr` asked libcurl to send, not proof of the wire. Declined: (a) an exported session accessor, which answers what the transport generally sends, not what a given request sent; (b) request headers on the response, a wider contract than needed; (d) a binding field, which describes the prepared request. Implemented 2026-12-01, with "sent" fixed as a connection opened and its pin checked, so the field is `NA` exactly when `pin_used` is (§6.8) — `SSRF-odvnbocc` |
 | 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
 | 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
-| 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). In the same answer, the passage "One connection an attempt" (INV-5) |
+| 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). In the same answer, the passage "One connection an attempt" (INV-5). Ratified later that day: one helper for one hop at a time, at most 10 in a call, and what §14.1 says about time |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -3347,7 +3347,10 @@ total deadline covers decoding; §8 item 38, ADR 0010).
 
 *Proposed and ratified 2026-12-26* (§8 item 39, #59, ADR 0011). *Corrected the same
 day, after the ratification:* what a named file does on Linux ("Trusted
-certificates"). Neither the code nor a rule changed with it.
+certificates"). Neither the code nor a rule changed with it. *Amended and ratified
+the same day:* a helper serves one hop at a time ("How long it lives", "How many",
+"When it ends by itself", the last sentence of "No way around it"), and what the
+two processes do about time ("Time").
 
 On macOS and Windows, an attempt at an `https` URL runs its transfer in a second
 R process, the helper. On other systems, and for `http`, it runs in the caller's
@@ -3406,7 +3409,8 @@ there, and sets them for a process of its own.
   caller's or an R error, ends all of its helpers. A helper that was started
   with other values of `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` or
   `SSLKEYLOGFILE` than the session has now is replaced. A forked process starts
-  its own. The last one ends with the session.
+  its own. The last one ends with the session, or, if a process forked from the
+  session still runs then, with that process.
 - **How many.** A call uses at most 10 helpers at once. Further `https` hops of a
   batch wait for a free one, whatever `max_active` says, and that wait is not
   charged to them. When no more can be started, they wait for one there is.

@@ -122,7 +122,7 @@ local_fake_transfer <- function(script, env = parent.frame()) {
   log$open <- integer()
   log$most_open <- 0L
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       log$options[[length(log$options) + 1L]] <- opts
       log$addresses <- c(log$addresses, pinned_address(opts))
       callbacks <- list(on_body = on_body, debug = debug, progress = progress)
@@ -133,6 +133,8 @@ local_fake_transfer <- function(script, env = parent.frame()) {
       }
       fake_transfer(script, opts, log, callbacks, attempt)
     },
+    # Nothing connects, so no hop has to wait for a helper process either.
+    needs_helper = function(url) FALSE,
     .package = "ssrfr",
     .env = env
   )

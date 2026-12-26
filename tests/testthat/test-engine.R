@@ -503,7 +503,9 @@ test_that("each open transfer gets one round a turn, until it has ended", {
         result = function() NULL,
         close = function() NULL
       )
-    }
+    },
+    # Nor does a hop wait for a helper process.
+    needs_helper = function(url) FALSE
   )
   run_bindings(spent_bindings(c("a", "b", "c")), slots = 2L)
   # "c" takes the slot "b" left.

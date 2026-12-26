@@ -37,11 +37,13 @@ are recorded on the issue.
    starts with these settings. The maintainer chose this on 2026-12-26 over
    asking users to make them, which a package can't rely on.
 2. **Only the transport wrapper moves.** `dep_curl_transfer_here()` runs there as it
-   is. `helper_transfer()` has the same interface and plays what libcurl's
+   is. `helper_transfer()` is used in the same way and plays what libcurl's
    callbacks were given through the same callbacks in the user's session, leaving
    out the calls with which they do nothing. Every limit, the pin check and the clock stay there. The engine knows of the helper
-   only that a hop has to have one before its clock starts, and gives it back after
-   its last transfer. While one starts, the other hops go on.
+   only that a hop has to have one before its clock starts, and gives it back, in
+   one place, after its last transfer. While one starts, the other hops go on. They
+   wait only for the moment that the session needs to launch it, as they do for any
+   work of the session (spec §2.7).
 3. **One round of libcurl for each question.** The session can stop between two
    rounds, as it does without a helper, and a batch asks for all its hops without
    waiting for one. The helper closes a transfer in the round it ended in. When the

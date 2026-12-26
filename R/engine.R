@@ -134,7 +134,7 @@ run_fetches <- function(
     started <- fetches[taken + seq_len(free)]
     taken <- taken + free
     for (fetch in started) {
-      wait <- min(wait, start_fetch(fetch, run))
+      wait <- min(wait, service_fetch(fetch, run))
     }
     active <- c(active, started)
     if (wait == 0) {
@@ -210,7 +210,7 @@ start_fetch <- function(fetch, run) {
     fetch$helper$alone <- run$alone
   }
   fetch$capabilities <- session_curl_capabilities()
-  service_fetch(fetch, run)
+  service_transfer(fetch, run)
 }
 
 # Starts the attempt at the next validated address. Interrupts wait until
@@ -235,30 +235,45 @@ start_attempt <- function(fetch, alone) {
     beside = !alone
   )
   suspendInterrupts({
-    helpers$ready <- fetch$helper
-    fetch$transfer <- open_transfer(fetch$attempt)
-    helpers$ready <- NULL
+    fetch$transfer <- open_transfer(
+      fetch$attempt,
+      fetch$helper,
+      fetch$remaining
+    )
   })
   if (is.null(fetch$transfer)) {
     finish_attempt(fetch, NULL)
   }
 }
 
-# One turn of a fetch: starts its next attempt when none is under way, runs one
-# round of its transfer, or all of them when it is `alone`, and finishes the
-# attempt once that has ended. A body it left packed is unpacked in the turns
-# after. Returns the seconds until the fetch has something to do.
+# One turn of a fetch: starts it, or goes on with its transfer or with the body
+# that this left packed. Returns the seconds until the fetch has something to
+# do.
+#
+# This is the one place where a hop's helper is given back: as soon as no
+# transfer of it is to come, whatever the turn did. A call that ends early ends
+# all of its helpers instead (run_fetches()).
 service_fetch <- function(fetch, run) {
-  if (is.null(fetch$started)) {
-    return(start_fetch(fetch, run))
+  wait <- if (is.null(fetch$started)) {
+    start_fetch(fetch, run)
+  } else if (is.null(fetch$ended)) {
+    service_transfer(fetch, run)
+  } else {
+    service_unpacking(fetch, run)
   }
-  if (!is.null(fetch$ended)) {
-    return(service_unpacking(fetch, run))
+  if (!is.null(fetch$ended) || !is.null(fetch$result)) {
+    helper_give_back(fetch, run$pool)
   }
+  wait
+}
+
+# One turn of a fetch that is connecting: starts its next attempt when none is
+# under way, runs one round of its transfer, or all of them when it is `alone`,
+# and finishes the attempt once that has ended.
+service_transfer <- function(fetch, run) {
   if (is.null(fetch$transfer)) {
     start_attempt(fetch, run$alone)
     if (!is.null(fetch$result)) {
-      helper_give_back(fetch, run$pool)
       return(0)
     }
   }
@@ -278,10 +293,6 @@ service_fetch <- function(fetch, run) {
   closed <- close_transfer(fetch$transfer)
   fetch$transfer <- NULL
   finish_attempt(fetch, if (closed) transfer)
-  # Unless there is another address to try.
-  if (!is.null(fetch$ended) || !is.null(fetch$result)) {
-    helper_give_back(fetch, run$pool)
-  }
   0
 }
 

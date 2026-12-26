@@ -340,7 +340,7 @@ local_trace_recorder <- function(env = parent.frame()) {
   seen <- new.env(parent = emptyenv())
   seen$lines <- character()
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       recording <- function(type, msg) {
         if (type == 0L) {
           text <- tryCatch(rawToChar(msg), error = function(e) "")
@@ -349,7 +349,7 @@ local_trace_recorder <- function(env = parent.frame()) {
         }
         debug(type, msg)
       }
-      transfer(opts, on_body, recording, progress)
+      transfer(opts, on_body, recording, progress, ...)
     },
     .package = "ssrfr",
     .env = env
@@ -502,9 +502,29 @@ local_raw_server <- function(response, env = parent.frame()) {
       if (!file.exists(recorded)) {
         return(NULL)
       }
-      readBin(recorded, raw(), file.size(recorded))
+      read_new_file(recorded)
     }
   )
+}
+
+# The bytes of a file that another process has just finished. Windows may
+# refuse to open it for a moment, "Permission denied", while another program,
+# such as a virus scanner, looks at it.
+read_new_file <- function(path) {
+  t0 <- Sys.time()
+  repeat {
+    bytes <- tryCatch(
+      suppressWarnings(readBin(path, raw(), file.size(path))),
+      error = identity
+    )
+    if (is.raw(bytes)) {
+      return(bytes)
+    }
+    if (difftime(Sys.time(), t0, units = "secs") > 5) {
+      stop(bytes)
+    }
+    Sys.sleep(0.01)
+  }
 }
 
 # Bytes from strings, with \r\n written out by the caller.

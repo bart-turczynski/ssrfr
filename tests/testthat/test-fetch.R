@@ -86,14 +86,14 @@ test_that("a missing trace or another peer is pin-mismatch", {
   transfer <- dep_curl_transfer
   rewrite <- function(fn) {
     local_mocked_bindings(
-      dep_curl_transfer = function(opts, on_body, debug, progress) {
+      dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
         rewriting <- function(type, msg) {
           if (type == 0L) {
             msg <- charToRaw(fn(rawToChar(msg)))
           }
           debug(type, msg)
         }
-        transfer(opts, on_body, rewriting, progress)
+        transfer(opts, on_body, rewriting, progress, ...)
       },
       .env = parent.frame()
     )
@@ -139,7 +139,7 @@ test_that("an attempt that ran out of time before connecting is a timeout", {
   transfer <- dep_curl_transfer
   local_mocked_bindings(
     elapsed_since = function(start) 0,
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       paused <- function(type, msg) {
         debug(type, msg)
         if (type == 0L && length(grepRaw("Connecting to ", msg))) {
@@ -147,7 +147,7 @@ test_that("an attempt that ran out of time before connecting is a timeout", {
           run$pause <- 0
         }
       }
-      open <- transfer(opts, on_body, paused, progress)
+      open <- transfer(opts, on_body, paused, progress, ...)
       change_result(open, function(result) {
         phases <- c("namelookup", "connect", "pretransfer")
         run$timers[[length(run$timers) + 1L]] <- result$times[phases]
@@ -1056,7 +1056,7 @@ test_that("a peer the trace names in other words is still a peer", {
   transfer <- dep_curl_transfer
   local_mocked_bindings(
     elapsed_since = function(start) 0,
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       reworded <- function(type, msg) {
         if (type == 0L) {
           text <- rawToChar(msg)
@@ -1066,7 +1066,7 @@ test_that("a peer the trace names in other words is still a peer", {
         }
         debug(type, msg)
       }
-      open <- transfer(opts, on_body, reworded, progress)
+      open <- transfer(opts, on_body, reworded, progress, ...)
       change_result(open, function(result) {
         seen$times <- result$times[c("namelookup", "connect", "pretransfer")]
         result
@@ -1267,9 +1267,9 @@ test_that("an error in ssrfr's own callback fails closed and says so", {
   for (name in names(broken)) {
     local({
       local_mocked_bindings(
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
+        dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
           cb <- broken[[name]](on_body, progress)
-          transfer(opts, cb$on_body, debug, cb$progress)
+          transfer(opts, cb$on_body, debug, cb$progress, ...)
         }
       )
       server <- local_raw_server(wire(
@@ -1303,7 +1303,7 @@ test_that("an error in the trace callback fails closed as pin-mismatch", {
   delivered <- new.env(parent = emptyenv())
   delivered$bytes <- 0L
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       counting <- function(x, received) {
         delivered$bytes <- delivered$bytes + length(x)
         on_body(x, received)
@@ -1319,7 +1319,7 @@ test_that("an error in the trace callback fails closed as pin-mismatch", {
           grepl("Trying ", rawToChar(msg), fixed = TRUE)
         out
       }
-      transfer(opts, counting, failing, progress)
+      transfer(opts, counting, failing, progress, ...)
     }
   )
   server <- local_raw_server(wire(
@@ -1358,7 +1358,7 @@ test_that("a progress callback that fails on its first call is named", {
   seen$calls <- 0L
   seen$trying <- FALSE
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       recording <- function(type, msg) {
         # A `Trying` line as the debug callback collects it for pin_check().
         if (type == 0L) {
@@ -1373,7 +1373,7 @@ test_that("a progress callback that fails on its first call is named", {
         seen$calls <- seen$calls + 1L
         stop("a defect")
       }
-      transfer(opts, on_body, recording, failing)
+      transfer(opts, on_body, recording, failing, ...)
     }
   )
   r <- NULL
@@ -1898,7 +1898,7 @@ test_that("a user interrupt pending when ssrfr stops at a limit propagates", {
   sent <- new.env(parent = emptyenv())
   sent$signal <- FALSE
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       pending <- function(down, up, ...) {
         go <- progress(down, up, ...)
         if (!isTRUE(go) && !sent$signal) {
@@ -1907,7 +1907,7 @@ test_that("a user interrupt pending when ssrfr stops at a limit propagates", {
         }
         go
       }
-      transfer(opts, on_body, debug, pending)
+      transfer(opts, on_body, debug, pending, ...)
     }
   )
   b <- ssrf_prepare_hop(

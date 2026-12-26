@@ -456,7 +456,8 @@ body_measured <- function(chunks) {
 
 # --- the callbacks ------------------------------------------------------------
 
-# What the callbacks of one attempt record, before any has run. `body` is the
+# What the callbacks of one attempt record, before any has run. `sent` says that
+# the trace showed a byte of the request leaving. `body` is the
 # decoded body, and `packed`, NULL for a body with no coding, the bytes of one
 # that has any, as the server sent them. `plain` says that the header was read
 # and names none, and `unpacked` that all of `packed` was unpacked and found
@@ -465,6 +466,7 @@ attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
   seen$taken <- character()
+  seen$sent <- FALSE
   seen$header <- new_header()
   seen$body <- new_body()
   seen$packed <- NULL
@@ -508,11 +510,14 @@ attempt_address_header_check <- function(seen, policy, binding) {
 # The debug callback, which keeps the trace's `Trying` and `Connected to`
 # lines, and those that say what libcurl took in place of the host
 # (pin_taken()). Only type 0 is libcurl's own text; headers and data have
-# others. Every text match here is byte by byte: a trace line may carry
+# others, 2 and 4 when they are the request's. Every text match here is byte by byte: a trace line may carry
 # obs-text, and a failed translation would warn with the line's bytes
 # (INV-12).
 attempt_address_debug <- function(seen) {
   function(type, msg) {
+    if (type %in% c(2L, 4L)) {
+      seen$sent <- TRUE
+    }
     if (type == 0L) {
       text <- tryCatch(rawToChar(msg), error = function(e) "")
       lines <- strsplit(text, "\n", fixed = TRUE, useBytes = TRUE)[[1L]]
@@ -763,17 +768,33 @@ attempt_address_never_began <- function(seen, transfer, address) {
 # the limit reached (`seen$abort`) or the callback's failure
 # (`transfer$failed`), which attempt_address_recorded() reads.
 attempt_address_unconnected <- function(seen, transfer) {
-  connected <- transfer$connect > 0 ||
-    any(startsWith(seen$trace, "Connected to "))
-  if (!transfer$aborted && !is.null(transfer$error) && !connected) {
-    timed_out <- transfer$error == "curl_error_operation_timedout"
-    return(new_account(
-      if (timed_out) "connect-timeout" else "connect-failed",
-      10L,
-      pin = if (length(seen$trace)) "match" else "absent"
-    ))
+  if (transfer$aborted || is.null(transfer$error)) {
+    return(NULL)
   }
-  NULL
+  timed_out <- transfer$error == "curl_error_operation_timedout"
+  opened <- transfer$connect > 0 ||
+    any(startsWith(seen$trace, "Connected to "))
+  if (opened && !(timed_out && attempt_address_unsent(seen, transfer))) {
+    return(NULL)
+  }
+  new_account(
+    if (timed_out) "connect-timeout" else "connect-failed",
+    10L,
+    pin = if (length(seen$trace)) "match" else "absent"
+  )
+}
+
+# Whether nothing of the request left on a connection that was opened, so that
+# another address may still be tried (§2.5). A peer can accept the connection
+# and then not answer the TLS handshake. libcurl gives that up at the connect
+# timeout, and most versions report the connection as made (ssrfr#51). libcurl
+# sets `pretransfer` before it sends a request and traces what it has sent;
+# both have to say that it sent nothing, and no byte of a response may be there.
+attempt_address_unsent <- function(seen, transfer) {
+  isTRUE(attempt_times(transfer)[["pretransfer"]] == 0) &&
+    !seen$sent &&
+    !length(transfer$headers) &&
+    !seen$body_started
 }
 
 # The account of a connected attempt that failed with `cause`; `...` are

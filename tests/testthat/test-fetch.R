@@ -694,6 +694,119 @@ test_that("an attempt that never began fails over as a connect timeout", {
   )
 })
 
+# §2.5 (#51): a peer that accepts the connection and never answers the TLS
+# handshake. Most versions of libcurl report the connection as made then.
+unanswered_script <- function(...) {
+  transfer_script(
+    status = 0L,
+    error = "curl_error_operation_timedout",
+    times = c(pretransfer = 0),
+    ...
+  )
+}
+
+test_that("a handshake that is not answered fails over", {
+  tried <- local_fake_transfer(function(opts, i) {
+    if (i == 1L) {
+      unanswered_script()
+    } else {
+      transfer_script(
+        headers = wire("HTTP/1.1 204 No Content\r\n\r\n"),
+        status = 204L
+      )
+    }
+  })
+  out <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))
+  expect_identical(tried$addresses, c("192.0.2.1", "192.0.2.2"))
+  expect_s3_class(out$result, "ssrfr_response")
+  expect_identical(
+    out$binding$state$attempts,
+    c("192.0.2.1 connect-timeout", "192.0.2.2 connected")
+  )
+  # Every one of them: the limit that ran out is connect_timeout.
+  tried <- local_fake_transfer(unanswered_script())
+  r <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))$result
+  expect_identical(tried$addresses, c("192.0.2.1", "192.0.2.2"))
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$check, "failover-exhausted")
+  expect_identical(
+    r$detail$attempts,
+    c("192.0.2.1 connect-timeout", "192.0.2.2 connect-timeout")
+  )
+  # The pin is judged first.
+  tried <- local_fake_transfer(unanswered_script(address = "198.51.100.1"))
+  r <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))$result
+  expect_identical(tried$addresses, "192.0.2.1")
+  expect_identical(r$cause, "pin-mismatch")
+})
+
+test_that("a request that may have left is never sent to another address", {
+  transfer <- list(
+    aborted = FALSE,
+    error = "curl_error_operation_timedout",
+    connect = 0.01,
+    headers = raw(),
+    times = c(namelookup = 0.001, connect = 0.01, pretransfer = 0)
+  )
+  ending <- function(change = list(), seen = list()) {
+    transfer[names(change)] <- change
+    record <- attempt_address_seen()
+    list2env(seen, record)
+    attempt_address_unconnected(record, transfer)$ending
+  }
+  expect_identical(ending(), "connect-timeout")
+  traced <- list(trace = "Connected to 192.0.2.1 (192.0.2.1) port 443")
+  expect_identical(ending(list(connect = 0), traced), "connect-timeout")
+
+  # Each sign alone is enough to end the fetch with this attempt.
+  times <- function(pretransfer) {
+    list(times = c(connect = 0.01, pretransfer = pretransfer))
+  }
+  expect_null(ending(times(0.02)))
+  expect_null(ending(times(NA_real_)))
+  expect_null(ending(list(times = c(connect = 0.01))))
+  expect_null(ending(list(headers = charToRaw("HTTP/1.1 "))))
+  expect_null(ending(seen = list(sent = TRUE)))
+  expect_null(ending(seen = list(body_started = TRUE)))
+  expect_null(ending(list(error = "curl_error_peer_failed_verification")))
+  expect_null(ending(list(aborted = TRUE)))
+
+  # The trace says so by the type of what it shows: 2 and 4 are the request's
+  # header and body.
+  for (type in 0:6) {
+    seen <- attempt_address_seen()
+    attempt_address_debug(seen)(type, charToRaw("GET / HTTP/1.1\r\n"))
+    expect_identical(seen$sent, type %in% c(2L, 4L), label = paste(type))
+  }
+})
+
+# A real handshake: the listener's system accepts, and nobody answers.
+test_that("libcurl's own stalled handshake fails over", {
+  skip_on_cran()
+  listener <- local_listener()
+  mock_answers(c("127.0.0.1", "127.0.0.1"))
+  url <- paste0("https://stalled.example:", listener$port, "/")
+  policy <- loopback_policy(listener$port, connect_timeout = 1)
+  request <- list(method = "POST", body = "once")
+  r <- ssrf_fetch(ssrf_prepare_hop(url, policy, request))
+  expect_s3_class(r, "ssrfr_failure")
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$check, "failover-exhausted")
+  expect_identical(r$detail$attempts, rep("127.0.0.1 connect-timeout", 2L))
+
+  # Without TLS the request leaves at once, so it is not sent again.
+  url <- sub("https", "http", url, fixed = TRUE)
+  policy <- loopback_policy(
+    listener$port,
+    connect_timeout = 1,
+    total_timeout = 2
+  )
+  r <- ssrf_fetch(ssrf_prepare_hop(url, policy, request))
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$limit, "total_timeout")
+  expect_identical(r$detail$attempts, "127.0.0.1 connected")
+})
+
 # §6.6: the time that ran out may be total_timeout's.
 test_that("an attempt that never began can use up total_timeout", {
   clock <- new.env(parent = emptyenv())

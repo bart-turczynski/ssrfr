@@ -538,7 +538,13 @@ and carries no ability to open a connection.
   `connect_to` does not fail over (`r-binding.md` §4.3). Callers never observe it
   as a second use. Failover advances only after an attempt that
   ended before a connection was established, so no request byte reached any
-  peer; an elapsed `connect_timeout` is such an attempt. Every other outcome ends
+  peer; an elapsed `connect_timeout` is such an attempt. A connection is
+  established once its TLS handshake is done, so a peer that accepts and then
+  leaves the handshake unanswered is no obstacle to the next address. libcurl
+  says so in different words by version, so `ssrfr` takes an attempt that timed
+  out on an open connection for such a one only when libcurl's `pretransfer`
+  timer is 0, its trace shows no byte of the request and no byte of a response
+  arrived (*clarified 2026-12-26*, #51). Every other outcome ends
   the fetch with its own cause (§6.6). `pin-mismatch` is never followed by
   another attempt: it means the pin did not hold, and a further attempt would
   open a further unvalidated connection. Attempts follow the order the resolver
@@ -2757,6 +2763,10 @@ From 2026-09-30 they are also logged here:
 - **2026-12-26** (#53). §5.3: `total_timeout` also bounds the checking of an
   answer with very many addresses, which took 7 ms each. The cause, the check and
   the limit are those of a lookup that took all the time.
+- **2026-12-26** (#51). §2.5: a TLS handshake that is not answered within
+  `connect_timeout` is a connect timeout with every libcurl, so the next address
+  is tried. Most versions report the TCP connection as made, and the fetch ended
+  there as `timeout` with the limit `total_timeout`.
 - **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
   fewer than two slashes names no host, so no numeric spelling is looked for in it.
 

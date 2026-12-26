@@ -139,12 +139,12 @@ rest_of_wait <- function(wait, turn) {
   if (wait > 0 && !is.null(turn)) wait - elapsed_since(turn) else wait
 }
 
-# Closes what is still open, then stops the clocks still running, for a call
+# Closes what is still open and stops the clocks still running, for a call
 # that ended early; after one that ran to its end there is neither. No
-# interrupt cuts it short.
+# interrupt cuts it short. The transfers come first and the body being unpacked
+# last: closing its connections can fail, when something else has closed them.
 abandon_fetches <- function(fetches, run) {
   suspendInterrupts({
-    release_unpacker(run)
     for (fetch in fetches) {
       if (!is.null(fetch$transfer)) {
         close_transfer(fetch$transfer)
@@ -156,6 +156,7 @@ abandon_fetches <- function(fetches, run) {
         stop_clock(fetch)
       }
     }
+    release_unpacker(run)
   })
 }
 
@@ -263,14 +264,19 @@ service_unpacking <- function(fetch, run) {
 # One step of unpacking the fetch's body, and whether there is more to do. What
 # it comes to is in what the attempt has `seen`, as if a callback had left it
 # there. The time is checked before every step, and while another body is being
-# unpacked nothing else is done. That R can't give a reader, for want of a
-# connection, is no reason to blame the body, so it has a check of its own. Any
-# other R error is a defect and ends the call (§2.7).
+# unpacked nothing else is done. When it runs out for a body that had passed its
+# limit on the wire, that limit was reached first and stays the cause (§6.6).
+# That R can't give a reader, for want of a connection, is no reason to blame
+# the body, so it has a check of its own. Any other R error is a defect and ends
+# the call (§2.7).
 unpack_step <- function(fetch, run) {
   attempt <- fetch$attempt
   seen <- attempt$seen
   if (fetch$remaining() <= 0) {
-    return(attempt_address_abort(seen, "timeout", "total", "total_timeout"))
+    if (is.null(seen$abort)) {
+      attempt_address_abort(seen, "timeout", "total", "total_timeout")
+    }
+    return(FALSE)
   }
   if (is.null(run$unpacking)) {
     run$unpacking <- fetch

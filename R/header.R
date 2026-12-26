@@ -414,7 +414,8 @@ classify_lines_walk_grow <- function(blocks, more) {
 # named by lowercase field name and marked by encoding, or NULL when a line is
 # not a field line or an obsolete folding of one. A folded field that says where
 # the body ends is no field line either: libcurl before 8.18.0 reads its first
-# line alone, and so another end than the whole value names (ssrfr#60).
+# line alone, and so another end than the whole value names (ssrfr#60). Later
+# versions join the lines before ssrfr sees them (ssrfr#63).
 header_fields_parse <- function(lines) {
   field_line <- paste0("^", http_tchars, ":")
   fields <- character()

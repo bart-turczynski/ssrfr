@@ -1148,6 +1148,71 @@ test_that("a hop that waits to be unpacked still times out", {
   expect_identical(clock$steps, 44L)
 })
 
+# §6.6: the first limit reached names the cause, though the time runs out
+# before the body's turn to be unpacked comes.
+test_that("a body too large on the wire stays so when its time runs out", {
+  mock_answers("127.0.0.1")
+  clock <- local_step_clock()
+  local_fake_transfer(function(opts, i) {
+    long <- startsWith(opts$url, "http://long")
+    coded_script(if (long) gzip_bytes(raw(655361)) else empty_blocks(66000))
+  })
+  for (truncate in c(FALSE, TRUE)) {
+    over <- coded_policy(
+      max_response_size = 10,
+      total_timeout = 6,
+      truncate_body = truncate
+    )
+    hops <- list(
+      long = coded_hop(coded_policy(total_timeout = 100), "long"),
+      over = coded_hop(over, "over")
+    )
+    results <- ssrf_fetch_batch(hops, 2)
+    expect_identical(ending(results$long), "response")
+    expect_identical(results$over$cause, "response-too-large")
+    expect_identical(results$over$detail$check, "compressed-bytes")
+    expect_identical(results$over$detail$status, 200L)
+    # It did run out of time.
+    expect_gte(hops$over$state$elapsed, 6)
+  }
+})
+
+test_that("a reader closes what it holds when half of it is closed", {
+  before <- open_connections()
+  unpacker <- new_unpacker(gzip_bytes(raw(1000)))
+  close(unpacker$con)
+  expect_error(close_unpacker(unpacker))
+  expect_identical(open_connections(), before)
+})
+
+test_that("a reader that can't be closed leaves no transfer open", {
+  mock_answers("127.0.0.1")
+  clock <- local_step_clock()
+  fake <- local_fake_transfer(function(opts, i) {
+    coded_script(gzip_bytes(raw(655361)), waits = if (i == 1L) 1L else 1000L)
+  })
+  drop <- close_unpacker
+  local_mocked_bindings(
+    unpacker_read = function(...) {
+      clock$at <- 5
+      stop("a defect")
+    },
+    close_unpacker = function(unpacker) {
+      drop(unpacker)
+      stop("already closed")
+    }
+  )
+  hops <- list(coded_hop(), coded_hop(), coded_hop())
+  # The second error comes while R leaves the call for the first.
+  try(try(ssrf_fetch_batch(hops, 3), silent = TRUE), silent = TRUE)
+  expect_identical(fake$most_open, 3L)
+  expect_identical(fake$open, integer())
+  # Every clock was stopped, too.
+  for (hop in hops) {
+    expect_identical(hop$state$elapsed, 5)
+  }
+})
+
 test_that("a damaged body ends its own hop only, alone and in a batch", {
   skip_on_cran()
   mock_answers("127.0.0.1")

@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. None remains since §8 item 37 closed on 2026-12-24. *Amended 2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. Two are pending, both of 2026-12-26: the R errors that end one hop of a batch (§2.7, #64) and the two cases of `protocol-error` that depend on libcurl's version (§6.6, #63). *Amended 2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -689,7 +689,14 @@ any redirect and passes it in a later batch.
   (INV-5, INV-6), and nothing one hop received is visible to another.
 - **Interrupt.** An interrupt, a time limit of the caller's (§2.5) or an
   unexpected R error inside `ssrfr` closes every open connection and returns no
-  outcomes. Every binding stays spent.
+  outcomes. Every binding stays spent. **[proposed]** *2026-12-26* (#64): Two
+  kinds of R error are exceptions. Each ends the hop whose transfer it came
+  from, and the other hops go on. One in a callback that libcurl calls ends its
+  hop as `protocol-error` with the check `callback-error`, unless a limit was
+  reached before it, which then decides; when it cost the trace that shows the
+  peer, it ends its hop as `pin-mismatch` with the check that §6.6 and INV-5
+  give (`trace-error`, or `absent`). One elsewhere in the transfer step
+  ends its hop as `pin-mismatch` with the check `no-transfer`.
 - **Memory.** Every body is held until the call returns. The help page says so
   and advises modest batches.
 
@@ -1430,7 +1437,8 @@ position.
 matches nothing is a fail-open for a deny list and a false refusal for an allow
 list. Building a policy MUST raise an operational error for an entry that is
 empty, carries leading or trailing whitespace, joins several values in one string
-(`"com, ru"`), is not text (§3.1), is not a valid hostname rule under §5.0's
+(`"com, ru"`, or `"com%2cru"`, which is `com,ru` once it is read; *clarified
+2026-12-26*, #62), is not text (§3.1), is not a valid hostname rule under §5.0's
 normalization, or is a range `raddr` cannot parse. `linklint` shipped all three of
 the first failures with exit status 0 before fixing them **[sourced]** (`linklint`
 commits `e632d78`, `12f56ab`, `2ac85ff`).
@@ -1733,6 +1741,15 @@ A separate closed enum, `kebab-case`:
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
 | `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number, names two or has more than 18 digits, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
+
+**[proposed]** *2026-12-26* (#63): What `protocol-error` says of a header holds
+for the header as libcurl hands it over, and two cases depend on its version.
+From 8.18.0 on, libcurl joins the lines of a folded field and reads the body by
+the whole value, so a folded `Content-Length` or `Transfer-Encoding` is judged by
+its joined value; before that, it is malformed. `ssrfr` itself refuses no 204 or
+304 and no response to a `HEAD` for its `Content-Length`, but a refusal of
+libcurl's stands, and which values it refuses there differs: from 8.17.0 on, it
+no longer takes a 200 to a `HEAD` that says `5abc` or `5, 10`, for example.
 
 An attempt without peer evidence ends as a connect timeout only when all of this
 holds: libcurl reports a timeout; its timers `namelookup`, `connect` and

@@ -170,6 +170,12 @@ test_that("a limit that passed in a round ends the call right after it", {
     })
     if (seen$rounds < 5L) 0 else NA_real_
   })
+  # R's compiler, which works on a function that isn't compiled yet, loses a
+  # limit that passes meanwhile. So the function has run before one is set.
+  for (i in 1:3) {
+    run_round(list(round = function() NA_real_))
+    look_at_limits()
+  }
   for (alone in c(TRUE, FALSE)) {
     seen$rounds <- 0L
     ended <- ending_of(run_round(transfer, alone))

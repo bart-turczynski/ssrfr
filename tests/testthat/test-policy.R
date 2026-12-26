@@ -93,6 +93,26 @@ test_that("an invalid hostname rule is a construction error", {
       expect_invalid_policy(allow_hosts = rule)
     }
   }
+  # A separator joins two names, also when it is one only once the name is read.
+  for (separator in c(
+    ",",
+    ";",
+    "%2c",
+    "%2C",
+    "%3b",
+    "%3B",
+    "\uff0c",
+    "\uff1b"
+  )) {
+    for (rule in paste0(c("com", ".corp"), separator, c("ru", ""))) {
+      expect_invalid_policy(deny_hosts = rule)
+      expect_invalid_policy(allow_hosts = rule)
+    }
+  }
+  # Nor has a hostname any other punctuation that a URL's host may have.
+  for (mark in strsplit("!\"$&'()+=`{}~", "", fixed = TRUE)[[1]]) {
+    expect_invalid_policy(deny_hosts = paste0("a", mark, "b.example"))
+  }
   expect_invalid_policy(deny_hosts = ".")
   expect_invalid_policy(deny_hosts = "example.com:80")
   expect_invalid_policy(deny_hosts = "example.com/path")
@@ -106,6 +126,11 @@ test_that("an invalid hostname rule is a construction error", {
   expect_invalid_policy(allow_hosts = "[::1]")
   expect_invalid_policy(allow_hosts = "0x7f.1")
   expect_invalid_policy(deny_hosts = 1)
+})
+
+test_that("a hostname rule may have an underscore", {
+  p <- ssrf_policy(deny_hosts = c("_dmarc.example", ".my_host.example"))
+  expect_identical(p$deny_hosts, c("_dmarc.example", ".my_host.example"))
 })
 
 # §5.0: a rule is matched in its A-label form. A rule WHATWG reads as a host

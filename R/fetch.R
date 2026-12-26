@@ -160,7 +160,11 @@ connected_cause <- function(error) {
 #'   header is not valid HTTP. So is one that does not say plainly where its
 #'   body ends, since a body cut short could then look whole: its
 #'   `Content-Length` values differ, are no number or are too large, or a
-#'   `Content-Length` or `Transfer-Encoding` goes on in a second line.
+#'   `Content-Length` or `Transfer-Encoding` goes on in a second line. From
+#'   version 8.18 on, libcurl joins such lines, and only the joined value counts.
+#'   What libcurl itself refuses ends the same way, with `detail$check`
+#'   `"transport"`; from version 8.17 on, that includes a response to a `HEAD`
+#'   whose `Content-Length` is no number or says two things.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
 #'   two `Location` fields that differ. The failure names no status;

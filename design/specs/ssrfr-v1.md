@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. None remains since §8 item 37 closed on 2026-12-24. *Amended 2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. Two are pending, both of 2026-12-26: the R errors that end one hop of a batch (§2.7, #64) and the two cases of `protocol-error` that depend on libcurl's version (§6.6, #63). *Amended 2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -1740,6 +1740,15 @@ A separate closed enum, `kebab-case`:
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
 | `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number, names two or has more than 18 digits, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
+
+**[proposed]** *2026-12-26* (#63): What `protocol-error` says of a header holds
+for the header as libcurl hands it over, and two cases depend on its version.
+From 8.18.0 on, libcurl joins the lines of a folded field and reads the body by
+the whole value, so a folded `Content-Length` or `Transfer-Encoding` is judged by
+its joined value; before that, it is malformed. `ssrfr` itself refuses no
+`HEAD`, 204 or 304 for its `Content-Length`, but a refusal of libcurl's stands:
+from 8.17.0 on, it refuses a response to a `HEAD` whose `Content-Length` is no
+number or names two.
 
 An attempt without peer evidence ends as a connect timeout only when all of this
 holds: libcurl reports a timeout; its timers `namelookup`, `connect` and

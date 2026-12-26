@@ -370,7 +370,9 @@ test_that("a trailer field never joins the header", {
 })
 
 # §6.6 (ssrfr#60): with every version of libcurl, a header that leaves the end
-# of the body open is no response, so a body cut short never looks whole.
+# of the body open is no response, so a body cut short never looks whole. The
+# versions differ in two cases where nothing is cut short (ssrfr#63), so what
+# this test expects of those depends on the version.
 test_that("a response that does not say where it ends is a protocol error", {
   skip_on_cran()
   mock_answers("127.0.0.1")
@@ -401,11 +403,33 @@ test_that("a response that does not say where it ends is a protocol error", {
     expect_identical(r$cause, "protocol-error", label = head)
     expect_null(r$detail$status, label = head)
   }
-  r <- answer(
-    "200 OK\r\nTransfer-Encoding:\r\n chunked",
-    "5\r\nhello\r\n0\r\n\r\n"
+  libcurl <- numeric_version(sub("-.*$", "", curl::curl_version()$version))
+  # From 8.18.0 on, libcurl joins the lines of a folded field, reads the body
+  # by the whole value and shows ssrfr the one line.
+  joins <- libcurl >= "8.18.0"
+  folded <- list(
+    c("Transfer-Encoding:\r\n chunked", "5\r\nhello\r\n0\r\n\r\n"),
+    c("Content-Length:\r\n 5", "helloworld")
   )
-  expect_identical(r$cause, "protocol-error")
+  for (case in folded) {
+    r <- answer(paste0("200 OK\r\n", case[[1L]]), case[[2L]])
+    if (joins) {
+      expect_identical(body_text(r), "hello", label = case[[1L]])
+    } else {
+      expect_identical(r$cause, "protocol-error", label = case[[1L]])
+    }
+  }
+  # Joined or not, a value that says two things or a body cut short is refused.
+  refused <- list(
+    c("Transfer-Encoding:\r\n chunked", "5\r\nhel"),
+    c("Transfer-Encoding: chunked\r\n , gzip", "5\r\nhello\r\n0\r\n\r\n"),
+    c("Content-Length: 1\r\n 0", "helloworld"),
+    c("Content-Length: 5\r\n , 10", "helloworld")
+  )
+  for (case in refused) {
+    r <- answer(paste0("200 OK\r\n", case[[1L]]), case[[2L]])
+    expect_identical(r$cause, "protocol-error", label = case[[1L]])
+  }
   # The same number twice is one length.
   r <- answer("200 OK\r\nContent-Length: 10, 10\r\nContent-Length: 10")
   expect_identical(body_text(r), "helloworld")
@@ -414,8 +438,16 @@ test_that("a response that does not say where it ends is a protocol error", {
     r <- answer(paste0(head, "\r\nContent-Length: 5, 10"), "")
     expect_s3_class(r, "ssrfr_response")
   }
-  r <- answer("200 OK\r\nContent-Length: 5abc", "", method = "HEAD")
-  expect_s3_class(r, "ssrfr_response")
+  # ssrfr refuses no such answer to a HEAD either, but libcurl does from 8.17.0
+  # on.
+  for (length in c("5abc", "5, 10")) {
+    r <- answer(paste0("200 OK\r\nContent-Length: ", length), "", "HEAD")
+    if (libcurl >= "8.17.0") {
+      expect_identical(r$cause, "protocol-error", label = length)
+    } else {
+      expect_s3_class(r, "ssrfr_response")
+    }
+  }
 })
 
 # The status libcurl reports and the status line of the header block ssrfr

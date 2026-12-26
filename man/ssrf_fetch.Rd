@@ -54,7 +54,11 @@ A \code{"protocol-error"} whose \code{detail$check} is \code{"header"} is a resp
 header is not valid HTTP. So is one that does not say plainly where its
 body ends, since a body cut short could then look whole: its
 \code{Content-Length} values differ, are no number or are too large, or a
-\code{Content-Length} or \code{Transfer-Encoding} goes on in a second line.
+\code{Content-Length} or \code{Transfer-Encoding} goes on in a second line. From
+version 8.18 on, libcurl joins such lines, and only the joined value counts.
+What libcurl itself refuses ends the same way, with \code{detail$check}
+\code{"transport"}; from version 8.17 on, that includes a response to a \code{HEAD}
+whose \code{Content-Length} is no number or says two things.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
 two \code{Location} fields that differ. The failure names no status;

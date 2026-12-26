@@ -576,3 +576,6 @@ V0574	policy	http://[::ffff:93.184.216.34]/	-	allow_ranges=::ffff:0:0/96;deny_ra
 V0575	policy	http://nat64.example/	64:ff9b::808:808	deny_ranges=93.184.216.0/24	first	admit	-	L1	active	ssrfr-v1.md §5 ; ssrfr-v1.md §13 INV-13 ; ssrfr-v1.md §13 INV-14	DNS64 answer for an address no deny range holds
 V0576	policy	http://[2600::5efe:5db8:d822]/	-	deny_ranges=93.184.216.0/24	first	refuse	range-denied	L0	active	ssrfr-v1.md §5 ; ssrfr-v1.md §13 INV-13 ; ssrfr-v1.md §13 INV-14	ISATAP address whose locator is a denied public address
 V0577	policy	http://[::ffff:10.0.0.5]/	-	allow_ranges=10.0.0.0/8	first	refuse	ipv4-mapped	L0	active	ssrfr-v1.md §5.0	an allowed IPv4 range does not authorize the mapped form of an address in it
+V0578	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5	Oracle Cloud metadata IPv6
+V0579	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	allow_ranges=fc00::/7	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5.0	private IPv6 space opened, Oracle Cloud's metadata endpoint in it not
+V0580	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	allow_provider_endpoints=fd00:c1::a9fe:a9fe	first	admit	-	L0	active	ssrfr-v1.md §5.0 ; ssrfr-v1.md §5.3	Oracle Cloud metadata IPv6 reopened by name

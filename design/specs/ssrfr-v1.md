@@ -1021,10 +1021,11 @@ each row cites current vendor documentation and a kind (`instance-metadata` or
 documentation was retrieved and quotes, verbatim, the vendor sentence that names
 the address. Both kinds report the one public code `cloud-metadata`
 (§6.5); the kind is operator detail. `linklint`'s ten-row table
-(`packages/core/src/data/cloud-metadata.ts`) is the starting point, plus four
+(`packages/core/src/data/cloud-metadata.ts`) is the starting point, plus five
 `instance-metadata` rows it lacks: Scaleway's `169.254.42.42` and `fd00:42::42`,
-and Linode's `fd00:a9fe:a9fe::1` and `fe80::a9fe:a9fe`. Gate 1a already refuses
-all four; the rows give them the `cloud-metadata` code and §5.0's narrowing,
+Linode's `fd00:a9fe:a9fe::1` and `fe80::a9fe:a9fe`, and `fd00:c1::a9fe:a9fe`,
+where Oracle Cloud listens on network cards with IPv6 only (#52). Gate 1a already
+refuses all five; the rows give them the `cloud-metadata` code and §5.0's narrowing,
 under which only `allow_provider_endpoints` reopens them (*amended
 2026-11-16*, was an exact `allow_ranges` entry, `SSRF-ntxhdswq`). *Ratified 2026-09-25* (`SSRF-qttneqxp`). Ownership:
 `ssrfr`, per `raddr`'s architecture and the §4 amendment.
@@ -2748,6 +2749,7 @@ From 2026-09-30 they are also logged here:
 - **2026-12-26** (#49). §5 gate 3 and §5.0 say in full which address forms a deny
   range and an allow range are read against. No reason code, cause, check or
   misuse class changes.
+- **2026-12-26** (#52). §5 gate 2: the provider-endpoint table is at version 2.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

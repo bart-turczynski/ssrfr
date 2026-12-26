@@ -146,8 +146,10 @@ run_fetches <- function(
       wait_for(rest)
     }
   }
+  results <- lapply(fetches, function(fetch) fetch$result)
+  # Last of all: a call that is cut short before this keeps no helper.
   whole <- TRUE
-  lapply(fetches, function(fetch) fetch$result)
+  results
 }
 
 # The part of `wait`, the seconds until the first of the running fetches has

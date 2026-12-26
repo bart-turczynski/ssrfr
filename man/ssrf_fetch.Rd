@@ -195,15 +195,16 @@ every \code{https} fetch on macOS and Windows fails as \code{"tls-failed"} until
 
 On macOS and Windows, \code{https} connections are made in a second R process,
 which starts with the first one and is kept for the next. It ends after a
-call that was cut short, when a limit stopped its transfer, and at the latest
-with the R session or, if a process forked from that still runs then, with
-that process. \code{\link[=ssrf_fetch_batch]{ssrf_fetch_batch()}} uses up to 10 of them. It only
-connects: what may be fetched, how much of it and for how long is decided in
-your session. What the two exchange goes through pipes, never through a
-file. It starts in a fraction of a second, which counts towards neither
-\code{connect_timeout} nor \code{total_timeout}. When it can't be started, the fetch
-fails as \code{"pin-mismatch"} with the \code{detail$check} \code{"no-helper"}, and nothing
-has been sent.
+call that was cut short, when your session had to stop its transfer, for
+example at \code{max_response_size}, and at the latest with the R session or, if a
+process forked from that still runs then, with that process.
+\code{\link[=ssrf_fetch_batch]{ssrf_fetch_batch()}} uses up to 10 of them. It only connects: what may be
+fetched, how much of it and for how long is decided in your session. What the
+two exchange goes through pipes, never through a file. It starts in a
+fraction of a second, which counts towards neither \code{connect_timeout} nor
+\code{total_timeout}. When it can't be started, the fetch fails as
+\code{"pin-mismatch"} with the \code{detail$check} \code{"no-helper"}, and nothing has been
+sent.
 }
 
 \section{Testing against a local server}{

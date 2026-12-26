@@ -991,7 +991,10 @@ test_that("the starts of a batch lie between the call and the first byte", {
   server <- server$process$get_result()
   # R rounds its clock.
   slack <- 0.05
-  expect_false(is.unsorted(started))
+  # With a helper process for each, the one that is ready first starts first.
+  if (!needs_helper("http://a.test/")) {
+    expect_false(is.unsorted(started))
+  }
   expect_gte(min(started), 0)
   expect_lte(max(started), took)
   expect_true(all(called + started <= server$heard[paste(1:6)] + slack))

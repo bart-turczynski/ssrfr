@@ -743,7 +743,8 @@ test_that("a stop at a limit never runs the error hook", {
   withr::local_options(error = function() hook$runs <- hook$runs + 1L)
   # ssrfr's own total_timeout check runs on each delivery; libcurl's timer
   # is lifted so that check is the one that ends the transfer. In the helper
-  # process it can't be lifted: that works it out from the hop's time.
+  # process it can't be lifted: that works it out from the hop's time, so there
+  # either may come first.
   builder <- transport_options
   local_mocked_bindings(
     transport_options = function(...) {
@@ -766,11 +767,10 @@ test_that("a stop at a limit never runs the error hook", {
         wire("1\r\nx\r\n")
       ),
       limits = list(total_timeout = 1),
-      want = if (needs_helper("http://a.test/")) {
-        "timeout transport total_timeout"
-      } else {
-        "timeout total total_timeout"
-      }
+      want = c(
+        "timeout total total_timeout",
+        if (needs_helper("http://a.test/")) "timeout transport total_timeout"
+      )
     ),
     delivery = list(
       bytes = wire(
@@ -797,9 +797,8 @@ test_that("a stop at a limit never runs the error hook", {
       policy <- do.call(loopback_policy, c(list(server$port), case$limits))
       r <- guarded_get(pinned_url(server$port), policy)
       expect_s3_class(r, "ssrfr_failure")
-      expect_identical(
-        paste(r$cause, r$detail$check, r$detail$limit),
-        case$want,
+      expect_true(
+        paste(r$cause, r$detail$check, r$detail$limit) %in% case$want,
         label = name
       )
       expect_identical(hook$runs, 0L, label = name)

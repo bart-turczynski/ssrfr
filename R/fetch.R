@@ -137,15 +137,16 @@ connected_cause <- function(error) {
 #' @section The helper process on macOS and Windows:
 #' On macOS and Windows, `https` connections are made in a second R process,
 #' which starts with the first one and is kept for the next. It ends after a
-#' call that was cut short, when a limit stopped its transfer, and at the latest
-#' with the R session or, if a process forked from that still runs then, with
-#' that process. [ssrf_fetch_batch()] uses up to 10 of them. It only
-#' connects: what may be fetched, how much of it and for how long is decided in
-#' your session. What the two exchange goes through pipes, never through a
-#' file. It starts in a fraction of a second, which counts towards neither
-#' `connect_timeout` nor `total_timeout`. When it can't be started, the fetch
-#' fails as `"pin-mismatch"` with the `detail$check` `"no-helper"`, and nothing
-#' has been sent.
+#' call that was cut short, when your session had to stop its transfer, for
+#' example at `max_response_size`, and at the latest with the R session or, if a
+#' process forked from that still runs then, with that process.
+#' [ssrf_fetch_batch()] uses up to 10 of them. It only connects: what may be
+#' fetched, how much of it and for how long is decided in your session. What the
+#' two exchange goes through pipes, never through a file. It starts in a
+#' fraction of a second, which counts towards neither `connect_timeout` nor
+#' `total_timeout`. When it can't be started, the fetch fails as
+#' `"pin-mismatch"` with the `detail$check` `"no-helper"`, and nothing has been
+#' sent.
 #'
 #' @section Testing against a local server:
 #' A loopback server is a refused destination, so a test that fetches one

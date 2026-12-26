@@ -77,6 +77,10 @@ helper_names <- c(
   "is_string"
 )
 
+# The folders the helper finds its packages in. helper_code() sets it in the
+# copy that goes there.
+helper_libraries <- NULL
+
 # The helper's life: says hello, then does what each message asks until its
 # input ends, which it does when this session lets go of it or is gone. `input`
 # is its standard input, open.
@@ -414,8 +418,8 @@ helper_sound <- function(hello) {
   !on_windows() || grepl("^(OpenSSL|LibreSSL)/", used, useBytes = TRUE)
 }
 
-# Ends a helper. It never fails, so one that can't be ended keeps no other from
-# being ended.
+# Ends a helper. An error of processx is dropped, so one that can't be ended
+# keeps no other from being ended.
 helper_kill <- function(helper) {
   helper$lost <- TRUE
   if (!is.null(helper$process) && helper$owner == Sys.getpid()) {
@@ -751,7 +755,10 @@ helper_transfer <- function(
   state$nap <- 0.001
   suspendInterrupts({
     helper$clean <- FALSE
-    end <- as.numeric(Sys.time()) + remaining()
+    # The machine's clock first: a pause between the two readings can only make
+    # the transfer end early.
+    end <- as.numeric(Sys.time())
+    end <- end + remaining()
     state$asked <- helper_ask(helper, opts = opts, end = end)
   })
   round <- function() {

@@ -250,7 +250,11 @@ test_that("ssrfr changes no setting of the caller's session", {
 
 # §14.1: on macOS and Windows https has no way around the helper.
 test_that("an https hop is never fetched in this session where it needs one", {
-  skip_if_not(on_macos() || on_windows(), "https runs in the session here")
+  if (!on_macos() && !on_windows()) {
+    # Elsewhere the code is told that it runs on a Mac.
+    local_mocked_bindings(on_macos = function() TRUE)
+    withr::local_envvar(CURL_CA_BUNDLE = test_path("certs", "ca.crt"))
+  }
   mock_answers("127.0.0.1")
   listener <- local_listener()
   opened <- new.env()
@@ -701,15 +705,17 @@ test_that("a large request goes to the helper in small pieces, and whole", {
   skip_on_cran()
   local_helper()
   mock_answers("127.0.0.1")
-  helper <- helper_start()
-  withr::defer(helper_kill(helper))
   bytes <- as.raw(seq_len(1e6) %% 251)
-  helper$outbox <- list()
-  helper_write(helper, bytes)
-  expect_gt(length(helper$outbox), 5L)
-  expect_lte(max(lengths(helper$outbox)), 65536L)
-  left <- do.call(c, helper$outbox)
-  expect_identical(left, utils::tail(bytes, length(left)))
+  local({
+    # Only what is to be written, and nothing written.
+    local_mocked_bindings(helper_flush = function(helper) NULL)
+    helper <- new.env()
+    helper$outbox <- list()
+    helper_write(helper, bytes)
+    helper_write(helper, bytes[1:10])
+    expect_lte(max(lengths(helper$outbox)), 65536L)
+    expect_identical(do.call(c, helper$outbox), c(bytes, bytes[1:10]))
+  })
   answer <- wire("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
   server <- local_raw_server(answer)
   b <- ssrf_prepare_hop(
@@ -754,6 +760,13 @@ local_slow_start <- function(seconds, env = parent.frame()) {
     .(body(helper_hello))
   })
   local_mocked_bindings(helper_hello = hello, .package = "ssrfr", .env = env)
+}
+
+# Whether the arguments of helper_transfer() are those of `hop`. The hops of a
+# batch may start in another order than theirs: the one whose helper is ready
+# first starts first.
+transfer_of <- function(hop, ...) {
+  identical(list(...)[[1L]]$url, hop$url)
 }
 
 # The helpers that a test starts, and the one of each transfer, in order.
@@ -984,6 +997,16 @@ test_that("a hop gives its helper back however it ends", {
   )
   expect_named(causes, names(ways))
   open <- helper_transfer
+  # Before its body is unpacked, not after.
+  unpack <- unpack_step
+  unpacking <- new.env()
+  unpacking$steps <- 0L
+  unpacking$held <- 0L
+  local_mocked_bindings(unpack_step = function(fetch, run) {
+    unpacking$steps <- unpacking$steps + 1L
+    unpacking$held <- unpacking$held + !is.null(fetch$helper)
+    unpack(fetch, run)
+  })
   for (way in names(ways)) {
     first <- ways[[way]]
     part <- first$part
@@ -1018,6 +1041,8 @@ test_that("a hop gives its helper back however it ends", {
       expect_identical(ended, c(causes[[way]], "ok"), label = way)
     }
   }
+  expect_gt(unpacking$steps, 0L)
+  expect_identical(unpacking$held, 0L)
 })
 
 # Ten hops have a helper that starts when the list of trusted certificates is
@@ -1203,12 +1228,9 @@ test_that("the start of a second helper holds up no other hop", {
     !grepl(beside$port, url, fixed = TRUE)
   })
   open <- helper_transfer
-  ended <- new.env()
-  ended$yet <- FALSE
   local_mocked_bindings(helper_transfer = function(...) {
     transfer <- open(...)
-    if (!ended$yet) {
-      ended$yet <- TRUE
+    if (transfer_of(hops[[1L]], ...)) {
       list(...)$helper$process$kill()
     }
     transfer
@@ -1357,6 +1379,42 @@ test_that("a helper that can't close a transfer ends at once", {
   }
 })
 
+# The hops are done, and the call isn't.
+test_that("a call that is cut short at its end keeps no helper", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  local_own_helper(helper_serve_open)
+  used <- local_seen_helpers()
+  give_back <- helper_give_back
+  local_mocked_bindings(helper_give_back = function(fetch, pool) {
+    give_back(fetch, pool)
+    # The engine asks once whether the hop is done, then collects its result.
+    result <- fetch$result
+    rm("result", envir = fetch)
+    reads <- new.env()
+    reads$count <- 0L
+    read <- function() {
+      reads$count <- reads$count + 1L
+      if (reads$count == 2L) {
+        stop("cut short")
+      }
+      result
+    }
+    makeActiveBinding("result", read, fetch)
+  })
+  port <- free_port()
+  b <- ssrf_prepare_hop(
+    pinned_url(port),
+    loopback_policy(port),
+    request = list()
+  )
+  expect_error(ssrf_fetch(b), "cut short")
+  expect_length(used$started, 1L)
+  expect_false(any(alive(used$started)))
+  expect_null(helpers$idle)
+})
+
 test_that("a call that ends in an error keeps no helper", {
   skip_on_cran()
   local_helper()
@@ -1394,7 +1452,10 @@ test_that("a helper that doesn't answer affects no other hop", {
   used <- local_seen_helpers()
   open <- helper_transfer
   local_mocked_bindings(helper_transfer = function(...) {
-    first <- !length(used$transfers)
+    first <- transfer_of(hops[[1L]], ...)
+    if (first) {
+      used$silent <- list(...)$helper
+    }
     transfer <- open(...)
     pid <- list(...)$helper$process$get_pid()
     round <- transfer$round
@@ -1416,5 +1477,5 @@ test_that("a helper that doesn't answer affects no other hop", {
   results <- ssrf_fetch_batch(hops, 2)
   expect_identical(how_ended(results), c("timeout", "ok", "ok"))
   expect_length(used$started, 3L)
-  expect_false(used$started[[1L]]$process$is_alive())
+  expect_false(used$silent$process$is_alive())
 })

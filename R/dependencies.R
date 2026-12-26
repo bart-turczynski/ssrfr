@@ -299,12 +299,13 @@ dep_curl_transfer_unworded <- function(outcome, pool, cnd) {
   }
 }
 
-# How many pools R has not freed yet. A transfer that has ended has no
-# connection left, but its pool keeps 2 to 4 files open, by system, until R's
-# garbage collector frees it: curl offers no way to close one. R collects by
-# memory, not by files, so a long batch could leave hundreds behind. Once a
-# process has no file left to open, libcurl can't connect, and the fetch fails
-# as `pin-mismatch` (design/evidence/2026-12-24-batch-open-files.R).
+# How many pools R has not freed yet. The pool of a transfer that has ended
+# keeps 2 to 4 files open, by system, and at times its https connection
+# (below), until R's garbage collector frees it: curl offers no way to close
+# one. R collects by memory, not by files, so a long batch could leave hundreds
+# behind. Once a process has no file left to open, libcurl can't connect, and
+# the fetch fails as `pin-mismatch`
+# (design/evidence/2026-12-24-batch-open-files.R).
 #
 # `made` and `freed` count up apart, each written in one place: a finalizer can
 # run in the middle of any other expression, and one shared count would lose

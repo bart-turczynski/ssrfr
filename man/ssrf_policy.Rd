@@ -38,14 +38,14 @@ never a denylist.}
 hostname list for the matched name only.}
 
 \item{deny_ranges}{Address ranges that refuse an address, in any of the forms
-\code{ssrfr} knows.}
+\code{ssrfr} knows (see "What the address check cannot see").}
 
 \item{allow_ranges}{Address ranges that override the determinate built-in
 address refusals for the matched addresses only. An \code{IPv4} range does not
 allow an \code{IPv6} address that carries one of its addresses, and no range
-allows an address that carries a refused one. A range never reopens a
-provider endpoint, so a \verb{/32} or \verb{/128} entry equal to one is an error
-that points to \code{allow_provider_endpoints}.}
+allows an address in which \code{ssrfr} finds a refused one. A range never
+reopens a provider endpoint, so a \verb{/32} or \verb{/128} entry equal to one is an
+error that points to \code{allow_provider_endpoints}.}
 
 \item{allow_userinfo}{Whether a URL may carry embedded credentials
 (\verb{user:password@}). \code{TRUE} or \code{FALSE}.}
@@ -139,27 +139,33 @@ are.
 
 \code{NULL} for \code{deny_hosts}, \code{allow_hosts}, \code{deny_ranges}, \code{allow_ranges} or
 \code{allow_provider_endpoints} means none, as \code{character()} does. To change a
-policy, build a new one. One edited by hand, as with \code{\link[utils:modifyList]{utils::modifyList()}}, is
-not checked again, and a rule put into it may match nothing.
+policy, build a new one. One edited by hand, as with \code{\link[utils:modifyList]{utils::modifyList()}},
+is not checked again, and a rule put into it may match nothing.
 }
 \section{What the address check cannot see}{
 
 An \code{IPv6} address may carry an \code{IPv4} address, and \code{ssrfr} checks both. It
 knows the forms that show in the address itself, such as \verb{64:ff9b::/96} for
-NAT64. A network operator can choose another prefix for NAT64, which looks like
-any other address. If your network has one, name it in \code{deny_ranges}.
+NAT64. A network operator can choose another prefix for NAT64, which looks
+like any other address. If your network has one, name it in \code{deny_ranges}.
+
+The range \verb{64:ff9b:1::/48}, for NAT64 inside one network, is refused unless
+\code{allow_ranges} opens it. \code{ssrfr} reads the \code{IPv4} address in it as for a
+prefix of 48 bits. If your network uses a longer one, \code{ssrfr} reads the wrong
+address, and allowing this range can open every \code{IPv4} address behind it, one
+in \code{deny_ranges} too.
 
 An ISATAP address that carries the address of a provider endpoint, such as
-\verb{2600::5efe:a83f:8110} for \verb{168.63.129.16}, is not refused as one. A connection
-to it does not reach that endpoint; its packets would go there inside a tunnel,
-for a host that unpacks them.
+\verb{2600::5efe:a83f:8110} for \verb{168.63.129.16}, is not refused as one. A
+connection to it does not reach that endpoint; its packets would go there
+inside a tunnel, for a host that unpacks them.
 }
 
 \examples{
 ssrf_policy()
 
-# Reach an internal service by name: authorize its address range.
-ssrf_policy(allow_ranges = "10.0.0.0/8", deny_hosts = ".corp")
+# Reach one internal service: authorize its address, not the whole network.
+ssrf_policy(allow_ranges = "10.0.0.5/32", deny_hosts = ".corp")
 
 # A malformed entry is an error, not a rule that matches nothing.
 try(ssrf_policy(deny_hosts = "com, ru"))

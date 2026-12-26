@@ -154,8 +154,10 @@ for their vendored matchers, which would keep an L0 check running as a gate
 | **L2** guarded | DNS + TCP | a refusal or a binding (§2) | the connection went to an address that was validated |
 
 *Clarified 2026-09-24:* "every address this host resolved to" means every
-address the single resolver call returned. That set is shaped by the hosts file,
-the name-service configuration and address-selection filtering; `ssrfr` does not
+address the single resolver call returned. That set is shaped by the hosts file
+(not on Linux, where the root dot of an absolute name keeps it from matching;
+*noted 2026-12-26*, #58), the name-service configuration and address-selection
+filtering; `ssrfr` does not
 claim it is every record the zone publishes (INV-4).
 
 The layers MUST be exposed as distinct layers. Collapsing them is
@@ -1013,7 +1015,10 @@ operator's network-specific prefix (RFC 6052 §2.2) is invisible in the address,
 so an address under one is graded as its outer address only. `raddr` can read an
 address under a prefix the caller asserts, but v1 exposes no policy field for it.
 `ssrfr`'s embedding guarantee is limited to recognized prefixes and MUST be
-documented that way.
+documented that way. In the local-use range `64:ff9b:1::/48` `raddr` reads the
+layout of a 48-bit prefix only. The range is refused by default; for an operator
+who uses a longer prefix there and opens the range, the embedded address is misread,
+which MUST be documented too (*noted 2026-12-26*, #58).
 
 **Multicast (gate 1a).** The outer `multicast` category determines the
 tier-4 refusal independently of global reachability. For `224.0.0.1` and
@@ -1742,7 +1747,10 @@ libcurl's own, under a pin that did not hold (INV-5). One that lacks only an
 unset timer may have dialed a peer that its trace names in words `ssrfr` does
 not know. *Amended 2026-12-25* (#33). libcurl 8.21.0 and later no longer say in the
 trace that they took the pinned address, so with them such an attempt is
-`pin-mismatch` (*noted 2026-12-26*, #55).
+`pin-mismatch` (*noted 2026-12-26*, #55). So is an attempt for which the system
+gives libcurl no socket, as for an IPv6 address on a kernel without IPv6, because
+libcurl then names no address in its trace. No other address is tried after it
+(*noted 2026-12-26*, #61).
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -2771,7 +2779,8 @@ From 2026-09-30 they are also logged here:
 - **2026-12-26** (#52). §5 gate 2: the provider-endpoint table is at version 2.
 - **2026-12-26** (#53). §5.3: `total_timeout` also bounds the checking of an
   answer with very many addresses, which took 7 ms each. The cause, the check and
-  the limit are those of a lookup that took all the time.
+  the limit are those of a lookup that took all the time. A refused address among
+  the first 64 still refuses the hop.
 - **2026-12-26** (#51). §2.5: a TLS handshake that is not answered within
   `connect_timeout` is a connect timeout with every libcurl, so the next address
   is tried. Most versions report the TCP connection as made, and the fetch ended
@@ -2783,10 +2792,11 @@ From 2026-09-30 they are also logged here:
 - **2026-12-26** (#60). §6.6: names the malformed headers that are a
   `protocol-error` whatever the version of libcurl. Before 8.17.0 to 8.21.0, by
   the case, it let them through, and a body cut at one of two lengths looked whole.
-- **2026-12-26** (#55, #58). Clarifications that change no behavior: §2.3 (a
+- **2026-12-26** (#55, #58, #61). Clarifications that change no behavior: §1 (the
+  hosts file), §5 (the local-use NAT64 range), §2.3 (a
   binding holds its request's credentials, the origin none; `User-Agent` is
   transport-owned), §2.5 (a binding has no expiry), §6.1 (six versioned domains),
-  §6.6 (libcurl 8.21.0 and later), INV-10 (settings that move no connection).
+  §6.6 (libcurl 8.21.0 and later; a system without IPv6), INV-10 (settings that move no connection).
 - **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
   fewer than two slashes names no host, so no numeric spelling is looked for in it.
 
@@ -2880,9 +2890,11 @@ are ordering errors.
                     unless the policy sets allow_downgrade (§5.3)
  4. USERINFO        reject embedded credentials unless explicitly allowed
  5. PORT            allowlist (default 80, 443)
- 6. HOST POLICY     a non-canonical numeric host spelling refuses as
-                    `numeric-literal` (ADR 0001 §2.4); then the hostname
-                    dimension of §5.0                                    (INV-14)
+ 6. HOST POLICY     a non-canonical numeric host spelling in the string
+                    received refuses as `numeric-literal` (ADR 0001
+                    §2.4), unless that string repeats its base's scheme
+                    and names no host; then the hostname dimension of
+                    §5.0                                                 (INV-14)
  7. RESOLVE         exactly once; keep every address the call returns    (INV-4, INV-5)
  8. CLASSIFY        every address and each of its embeddings (§5);
                     refuse wholesale on any failure                      (INV-4)

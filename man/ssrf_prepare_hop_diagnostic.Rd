@@ -48,7 +48,9 @@ From \code{ssrf_prepare_hop_diagnostic()}:
 \item{\code{syntax}, \code{policy}, \code{input}, \code{wire}, \code{received}}{What \code{rurl}
 reported: whether the URL is well formed, whether its scheme is one
 \code{rurl} admits, and its diagnostics for the URL you gave, for the one
-libcurl is handed and for a redirect's \code{Location}.}
+libcurl is handed and for a redirect's \code{Location}. For a \code{Location}
+that names no host although it has a scheme, \code{received} is about the
+URL it resolves to.}
 \item{\code{tokens_omitted}}{How many of those diagnostics were left out, past
 the first 32.}
 \item{\code{is_ip}, \code{agreement}, \code{hosts}}{Whether the host is an address,

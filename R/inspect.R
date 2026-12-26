@@ -108,7 +108,8 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #' the earlier checks, and classifies each one with its embedded addresses.
 #' The name is looked up as absolute, with a trailing root dot, so no DNS
 #' search domain is appended: `http://intranet/` is never looked up as
-#' `intranet.corp.example`. One refused address refuses the whole set. A
+#' `intranet.corp.example`. On Linux, a name that only the hosts file has is not
+#' found this way. One refused address refuses the whole set. A
 #' resolver error, an empty answer or an answer that is not an address is
 #' the operational cause `"unresolvable"`. An address host, or a URL an
 #' earlier check refuses, is never resolved. The policy's `total_timeout` does
@@ -156,8 +157,8 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'     \item{`scheme`, `host`, `port`}{The scheme, host and effective port
 #'       libcurl reads, or `NA` when the URL did not parse that far.}
 #'     \item{`userinfo`}{Whether the URL carries credentials. `FALSE` too when
-#'       the URL is refused before they are read, as `"parse"` or for its scheme:
-#'       `ftp://user:password@files.example/` has `FALSE`.}
+#'       the URL is refused before they are read, as `"parse"` or for its
+#'       scheme: `ftp://user:password@files.example/` has `FALSE`.}
 #'     \item{`host_kind`}{`"name"`, `"ipv4"` or `"ipv6"`, or `NA`.}
 #'     \item{`address`}{For an address literal, `raddr`'s facts about it:
 #'       its canonical text, reachability, category, embedded addresses and
@@ -180,7 +181,9 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'       names only that host. `FALSE` says that `rurl` reports no such thing,
 #'       not that every program reads the same host. `NA` is not known: the URL
 #'       did not parse, or the installed `rurl` can't tell, as version 3.1
-#'       can't.}
+#'       can't. A `url` that names no host although it has a scheme, such as
+#'       `https:/a/b` with an `https` `base`, is judged by the URL it resolves
+#'       to.}
 #'   }
 #'
 #' @seealso [ssrf_policy()] for the rules; [ssrf_vocabulary()] for the reason
@@ -195,8 +198,9 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #' ssrf_inspect_url("https://example.com/")
 #'
 #' # Lint a policy: does it reopen what it should, and nothing more?
-#' policy <- ssrf_policy(allow_ranges = "10.0.0.0/8", deny_hosts = ".corp")
-#' ssrf_inspect_url("http://10.1.2.3/", policy)$code
+#' policy <- ssrf_policy(allow_ranges = "10.0.0.5/32", deny_hosts = ".corp")
+#' ssrf_inspect_url("http://10.0.0.5/", policy)$code
+#' ssrf_inspect_url("http://10.0.0.6/", policy)$code
 #' ssrf_inspect_url("http://api.corp/", policy)$code
 #'
 #' # A redirect's Location, resolved against the previous hop.

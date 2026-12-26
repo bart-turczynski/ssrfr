@@ -100,7 +100,8 @@ default_ports <- c(http = 80L, https = 443L)
 #   address   for an address literal, its text without brackets
 #   readings  what parse_boundary() read of `url`, on a refusal too
 # Fields the hop did not reach are NULL. `$` reads a field that is missing from
-# one whose name begins the same way, so none that is there may have such a name.
+# one whose name begins the same way, so none that is there may have such a
+# name.
 parse_hop <- function(url, policy, base = NULL, base_scheme = NULL) {
   hop <- list(received = url, finding = NULL)
 

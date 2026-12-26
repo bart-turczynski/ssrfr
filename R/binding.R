@@ -67,7 +67,8 @@ look_at_limits <- function() {
 #' The URL is parsed as the transport will parse it, checked for its scheme,
 #' embedded credentials, port, host spelling and hostname rules, then, for a
 #' name, resolved exactly once, with a trailing root dot so no DNS search
-#' domain applies. Every address it resolves to is classified with the
+#' domain applies. On Linux, a name that only the hosts file has is not found
+#' this way. Every address it resolves to is classified with the
 #' addresses embedded in it, and one refused address refuses the whole set.
 #' A URL that passes becomes a binding pinned to those validated addresses:
 #' [ssrf_fetch()] connects only to them, never resolving the name again, so a
@@ -150,11 +151,11 @@ look_at_limits <- function() {
 #'
 #' The binding is single-use: [ssrf_fetch()] spends it on entry. It prints
 #' without userinfo, header values or the body, the query of its URL shown as
-#' `?<query withheld>` (`$url` keeps it). The binding itself does hold them, so a
-#' copy saved with [saveRDS()] has the request's credentials in it. It holds the
-#' policy by value, so a later change to the policy object does not reach it. It
-#' does not expire: however late it is fetched, the connection goes to an address
-#' checked when it was prepared.
+#' `?<query withheld>` (`$url` keeps it). The binding itself does hold them, so
+#' a copy saved with [saveRDS()] has the request's credentials in it. It holds
+#' the policy by value, so a later change to the policy object does not reach
+#' it. It does not expire: however late it is fetched, the connection goes to an
+#' address checked when it was prepared.
 #'
 #' @section Memory in a long session:
 #' `rurl`, which parses the URLs, remembers up to 100,000 of them until the
@@ -581,7 +582,9 @@ format.ssrfr_binding <- function(x, ...) {
     paste0("  pin: ", default_if_null(state$pin_used, x$pin)),
     format_ssrfr_binding_request(x$request),
     format_ssrfr_binding_redirect(x$redirect),
-    "  tls: certificate and hostname verified",
+    if (identical(origin$scheme, "https")) {
+      "  tls: certificate and hostname verified"
+    },
     if (!is.null(state$status)) paste0("  status: ", state$status),
     if (!is.null(state$outcome)) paste0("  outcome: ", state$outcome)
   )

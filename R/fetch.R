@@ -33,9 +33,9 @@ connected_cause <- function(error) {
 #' `Host` header and certificate verification stay bound to the hostname.
 #' Certificate verification is never weakened, no proxy is used whatever the
 #' environment says, redirects are not followed, and the request goes over
-#' HTTP/1.1 on a new connection that no other request uses. It is closed when the
-#' fetch returns, except that some versions of libcurl keep an `https` connection
-#' open until R's garbage collector runs.
+#' HTTP/1.1 on a new connection that no other request uses. It is closed when
+#' the fetch returns, except that some versions of libcurl keep an `https`
+#' connection open until R's garbage collector runs.
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
@@ -146,18 +146,20 @@ connected_cause <- function(error) {
 #'   `"connect-failed"`, `"timeout"`, `"tls-failed"`, `"pin-mismatch"`,
 #'   `"response-too-large"` or `"protocol-error"`. Its `detail` lists each
 #'   address tried and how the attempt ended, and names the limit that was
-#'   reached. A `"response-too-large"` failure whose `detail$check` is
-#'   `"decoded-bytes"` (the body exceeded `max_response_size`) also carries
-#'   `detail$status`, the final response's status, which
-#'   `binding$state$status` records too, and `detail$observed_bytes`, the
-#'   decoded body bytes read when it passed the limit. So a `404` with a large
-#'   body stays distinguishable from a large `200`. A compressed body stopped
-#'   for its size on the wire (`"compressed-bytes"`) carries the status alone.
+#'   reached; when every address failed or ran into `connect_timeout`,
+#'   `detail$check` is `"failover-exhausted"` and no limit is named. A
+#'   `"response-too-large"` failure whose `detail$check` is `"decoded-bytes"`
+#'   (the body exceeded `max_response_size`) also carries `detail$status`, the
+#'   final response's status, which `binding$state$status` records too, and
+#'   `detail$observed_bytes`, the decoded body bytes read when it passed the
+#'   limit. So a `404` with a large body stays distinguishable from a large
+#'   `200`. A compressed body stopped for its size on the wire
+#'   (`"compressed-bytes"`) carries the status alone.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"header"` is a response whose
-#'   header is not valid HTTP. So is one that does not say plainly where its body
-#'   ends, with `Content-Length` values that differ or are no number, since a
-#'   body cut short could then look whole.
+#'   header is not valid HTTP. So is one that does not say plainly where its
+#'   body ends, with `Content-Length` values that differ or are no number, since
+#'   a body cut short could then look whole.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
 #'   two `Location` fields that differ. The failure names no status;
@@ -179,12 +181,12 @@ connected_cause <- function(error) {
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
 #'
 #' @examples
+#' \dontrun{
 #' binding <- ssrf_prepare_hop(
-#'   "https://93.184.216.34/",
+#'   "https://example.com/",
 #'   ssrf_policy(),
 #'   request = list()
 #' )
-#' \dontrun{
 #' response <- ssrf_fetch(binding)
 #' response
 #' response$status
@@ -527,9 +529,9 @@ attempt_address_header_check <- function(seen, policy, binding) {
 # The debug callback, which keeps the trace's `Trying` and `Connected to`
 # lines, and those that say what libcurl took in place of the host
 # (pin_taken()). Only type 0 is libcurl's own text; headers and data have
-# others, 2 and 4 when they are the request's. Every text match here is byte by byte: a trace line may carry
-# obs-text, and a failed translation would warn with the line's bytes
-# (INV-12).
+# others, 2 and 4 when they are the request's. Every text match here is byte by
+# byte: a trace line may carry obs-text, and a failed translation would warn
+# with the line's bytes (INV-12).
 attempt_address_debug <- function(seen) {
   function(type, msg) {
     if (type %in% c(2L, 4L)) {

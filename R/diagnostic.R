@@ -33,7 +33,9 @@
 #'     \item{`syntax`, `policy`, `input`, `wire`, `received`}{What `rurl`
 #'       reported: whether the URL is well formed, whether its scheme is one
 #'       `rurl` admits, and its diagnostics for the URL you gave, for the one
-#'       libcurl is handed and for a redirect's `Location`.}
+#'       libcurl is handed and for a redirect's `Location`. For a `Location`
+#'       that names no host although it has a scheme, `received` is about the
+#'       URL it resolves to.}
 #'     \item{`tokens_omitted`}{How many of those diagnostics were left out, past
 #'       the first 32.}
 #'     \item{`is_ip`, `agreement`, `hosts`}{Whether the host is an address,

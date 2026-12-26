@@ -15,9 +15,11 @@ that follows the `https` to `http` redirects search crawlers follow.
 were added while 1.0.0 was in CRAN's incoming queue. `NEWS.md` lists every
 change.
 
-One change can stop code that ran on 1.0.0: an `allow_ranges` entry equal to a
+Some changes can stop code that ran on 1.0.0. An `allow_ranges` entry equal to a
 cloud-metadata endpoint is now an error, and the new
-`ssrf_policy(allow_provider_endpoints = )` reopens that endpoint by name. No
+`ssrf_policy(allow_provider_endpoints = )` reopens that endpoint by name. A
+response body with a coding other than one layer of `gzip` now fails, and text
+that is not valid in its encoding is refused. `NEWS.md` lists them all. No
 package on CRAN imports ssrfr.
 
 ## R CMD check results

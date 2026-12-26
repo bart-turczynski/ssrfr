@@ -9,9 +9,9 @@
 # the vendor's own text naming the address or name, verbatim (§5). `linklint`'s
 # table (packages/core/src/data/cloud-metadata.ts at 8830901) is the starting
 # point; the Scaleway, Linode and Oracle IPv6 rows are the five §5 adds, and
-# gate 5's bare `metadata`, which linklint declined, is admitted by §5. Where the page
-# linklint cites does not name the address, the row cites the page that does.
-# Rows retrieved on different dates carry their own `retrieved` date.
+# gate 5's bare `metadata`, which linklint declined, is admitted by §5. Where
+# the page linklint cites does not name the address, the row cites the page that
+# does. Rows retrieved on different dates carry their own `retrieved` date.
 #
 # Keys are canonical: an address in raddr's canonical text form, a hostname
 # ASCII-lowercase with no trailing root dot. Matching is by value, through

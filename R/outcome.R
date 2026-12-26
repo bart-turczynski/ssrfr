@@ -192,8 +192,8 @@ format.ssrfr_outcome <- function(x, ...) {
 #' `ssrf_vocabulary("reason_codes")`; an operational failure (class
 #' `ssrfr_failure`) carries `cause`, from `ssrf_vocabulary("causes")`. Both
 #' also carry `hop`, `host`, `address`, `url` and `detail`. Their `print()` and
-#' `format()` methods show no userinfo, query text, request header value, body or
-#' proxy value.
+#' `format()` methods show no userinfo, query text, request header value, body
+#' or proxy value.
 #'
 #' `url` is text for people, not a URL to use again. Userinfo is redacted in it,
 #' but the query and the fragment are there. It can end in `  [host: xn--...]`,

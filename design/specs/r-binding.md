@@ -687,7 +687,9 @@ the connect time can be 0 although a peer was reached **[verified]**
 ([`2026-12-25-stall-before-connect.R`](../evidence/2026-12-25-stall-before-connect.R),
 whose output names the systems and the versions of libcurl;
 `ssrfr-v1.md` §6.6, *amended 2026-12-25*, #33). A libcurl that words it
-differently gives `pin-mismatch`. Running out of open files also leaves no
+differently gives `pin-mismatch`. libcurl 8.21.0 and later no longer write that
+line, nor another that says the same (the sources of 8.20.0, 8.21.0 and 8.24.0,
+read 2026-12-26; #55), so they always do. Running out of open files also leaves no
 `Trying` line, but another error, so it is still `pin-mismatch`. Prefer
 confirming the address we pinned appears over extracting an arbitrary address
 from prose.

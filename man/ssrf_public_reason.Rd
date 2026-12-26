@@ -28,9 +28,14 @@ differs between outcomes; this projection hides only their shape.
 A refusal (class \code{ssrfr_refusal}) carries \code{code}, a reason code from
 \code{ssrf_vocabulary("reason_codes")}; an operational failure (class
 \code{ssrfr_failure}) carries \code{cause}, from \code{ssrf_vocabulary("causes")}. Both
-also carry \code{hop}, \code{host}, \code{address}, \code{url} (a display form with any userinfo
-redacted) and \code{detail}. Their \code{print()} and \code{format()} methods show no
-userinfo, query text, request header value, body or proxy value.
+also carry \code{hop}, \code{host}, \code{address}, \code{url} and \code{detail}. Their \code{print()} and
+\code{format()} methods show no userinfo, query text, request header value, body or
+proxy value.
+
+\code{url} is text for people, not a URL to use again. Userinfo is redacted in it,
+but the query and the fragment are there. It can end in \verb{  [host: xn--...]},
+the host as libcurl gets it, and for a URL that can't be parsed it is
+\verb{<withheld: not a parseable URL>}.
 }
 \examples{
 # A loopback literal is refused at prepare, before any resolution.

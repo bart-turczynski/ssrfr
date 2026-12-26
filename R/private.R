@@ -111,7 +111,7 @@ ssrf_fetch_private <- function(
   private$error_lost <- FALSE
   obs <- new_observations()
   obs$attempts <- list()
-  value <- fetch_entry(binding, obs, private)
+  value <- fetch_entry(binding, obs, private, fn = "ssrf_fetch_private")
   capture <- private_capture(private, value, reports)
   structure(
     list(diagnostic = private_pair(value, obs), capture = capture),

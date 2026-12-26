@@ -1,10 +1,11 @@
 # ssrfr 1.1.0
 
 * `ssrf_fetch_batch()` fetches several prepared hops at once, up to a `max_active` the caller sets (#5).
-* A long run of fetches no longer leaves ever more files open, about 600 at most, which could end as `"pin-mismatch"` (#5).
+* A long run of fetches no longer leaves ever more files open, about 750 at most, which could end as `"pin-mismatch"` (#5).
 * A body that arrives in very many small pieces no longer takes R longer the more of them there are (#5).
-* A fetch that runs out of time before libcurl starts to connect, as on a machine that stood still, now fails as `"timeout"`, not `"pin-mismatch"` (#33).
+* A fetch that runs out of time before libcurl starts to connect, as on a machine that stood still, now fails as `"timeout"`, not `"pin-mismatch"`, with libcurl before 8.21 (#33).
 * A small body compressed several times over no longer outlasts `total_timeout`: `ssrf_fetch()` unpacks one layer of `gzip` itself, and any other `Content-Encoding`, or damaged or cut-off `gzip`, fails as `"protocol-error"` (#36).
+* `ssrf_fetch()` asks for `gzip` alone, where 1.0.0 asked for `deflate` as well (#36).
 * A response whose body `ssrf_fetch()` gives up on, too large or not readable, keeps its status in the failure (#40).
 * `ssrf_fetch_private(errors = TRUE)` keeps the class and the text of curl's error for each attempt that failed, so that an expired certificate can be told from a wrong one (#29).
 * A URL with a byte that is not valid text is now refused as `"parse"` on every R version; such a policy entry is an error, such a body is sent unchanged (#42).
@@ -17,6 +18,7 @@
 * A redirect to a path written with its scheme, such as `https:/2024/05/post`, is no longer refused as a numeric host (#57).
 * A hostname rule with an encoded star, such as `"%2A.corp"`, is now an error like `"*.corp"`; it was accepted and matched no host (#56).
 * An argument that carries a name or a class, such as `cfg["method"]`, is read as the plain value: a `POST` was sent again after a `302`, and `layer` could be ignored (#50).
+* A header value of only spaces or tabs is sent as an empty field; it was left out of the request (#58).
 * A header value that is not valid text raises `ssrfr_error_invalid_request`; one marked `"bytes"` is sent as it is (#45).
 * A time limit set with `setTimeLimit()` now ends any call that inspects, prepares or fetches a URL with R's error, not with a refusal or a failure (#39).
 * A fetched binding's `state$started` says when the fetch started, in seconds from the call that fetched it, so that a caller can space the requests of a batch (#43).
@@ -33,7 +35,7 @@
 * A hop record's new `accept_encoding` field holds the `Accept-Encoding` value `ssrfr` asked libcurl to send for that hop (SSRF-odvnbocc).
 * Printed bindings, refusals, failures and inspections now show the query of a URL as `?<query withheld>` and drop its fragment, as hop records already did (SSRF-cihouhkl).
 * A redirect to a numeric host written `\\134744072`, `/\134744072` or `///134744072` is now refused as `"numeric-literal"`, as `//134744072` was (#25).
-* A 3xx with two different `Location` fields now fails with `detail$check` `"location"` and its status on libcurl >= 8.17 too, not `"transport"` (SSRF-xhobpkza).
+* A 3xx with two different `Location` fields now fails with `detail$check` `"location"`, not `"transport"`, on libcurl >= 8.17 too; `binding$state$status` has its status (SSRF-xhobpkza).
 
 # ssrfr 1.0.0
 

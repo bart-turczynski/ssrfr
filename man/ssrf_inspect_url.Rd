@@ -49,7 +49,9 @@ userinfo. The inspection prints it with its query as
 \verb{?<query withheld>}.}
 \item{\code{scheme}, \code{host}, \code{port}}{The scheme, host and effective port
 libcurl reads, or \code{NA} when the URL did not parse that far.}
-\item{\code{userinfo}}{Whether the URL carries credentials.}
+\item{\code{userinfo}}{Whether the URL carries credentials. \code{FALSE} too when
+the URL is refused before they are read, as \code{"parse"} or for its scheme:
+\verb{ftp://user:password@files.example/} has \code{FALSE}.}
 \item{\code{host_kind}}{\code{"name"}, \code{"ipv4"} or \code{"ipv6"}, or \code{NA}.}
 \item{\code{address}}{For an address literal, \code{raddr}'s facts about it:
 its canonical text, reachability, category, embedded addresses and

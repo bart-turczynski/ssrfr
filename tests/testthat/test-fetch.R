@@ -167,7 +167,7 @@ test_that("an attempt that ran out of time before connecting is a timeout", {
   r <- ssrf_fetch(b)
   # Such a libcurl gives no evidence that it didn't dial: `pin-mismatch`, as the
   # scripted attempts below show.
-  skip_if(run$pause > 0, "this libcurl words its line about the pin otherwise")
+  skip_if(run$pause > 0, "this libcurl has no such line about the pin (#55)")
   skip_if(any(run$timers[[1L]] != 0), "this libcurl sets its timers early")
   attempts <- b$state$attempts
   tried <- length(attempts)

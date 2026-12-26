@@ -314,8 +314,9 @@ curl_pools$made <- 0
 curl_pools$freed <- 0
 
 # The most pools held at one time: 100, the most a batch uses at once, and 50
-# that wait to be freed. That is some 600 files, where a process can often
-# open 1,024.
+# that wait to be freed. That is some 600 files, and 750 where libcurl keeps an
+# https connection open until its pool is freed, waiting for the peer to end the
+# TLS session. A process can often open 1,024.
 most_curl_pools <- 150
 
 count_curl_pool <- function(pool) {

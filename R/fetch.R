@@ -33,7 +33,9 @@ connected_cause <- function(error) {
 #' `Host` header and certificate verification stay bound to the hostname.
 #' Certificate verification is never weakened, no proxy is used whatever the
 #' environment says, redirects are not followed, and the request goes over
-#' HTTP/1.1 on a new connection that is closed when the fetch returns.
+#' HTTP/1.1 on a new connection that no other request uses. It is closed when the
+#' fetch returns, except that some versions of libcurl keep an `https` connection
+#' open until R's garbage collector runs.
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
@@ -42,7 +44,8 @@ connected_cause <- function(error) {
 #' an interrupt does, and closes the connection.
 #'
 #' The spent binding stays readable: its `state` records the response status,
-#' the `Location` field, the address the connection was pinned to, the
+#' the `Location` field and how many of them there were (`location_count`), the
+#' address the connection was pinned to, the
 #' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
 #' (`accept_encoding`), each address tried, when the fetch `started` and the
 #' seconds its chain has used (`elapsed`): in lookups and fetches,
@@ -61,6 +64,8 @@ connected_cause <- function(error) {
 #' address; if it cannot, the fetch fails as `"pin-mismatch"` without trying
 #' another address. An attempt that ran out of time before libcurl began to
 #' connect has nothing to confirm, and counts as a connection that timed out.
+#' From version 8.21 on, libcurl no longer says enough to tell that apart, and
+#' such a fetch fails as `"pin-mismatch"` too.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a
@@ -124,7 +129,9 @@ connected_cause <- function(error) {
 #'   kept byte for byte and marked `"bytes"`) and `body` (the decoded
 #'   body, a raw vector; `rawToChar(response$body)` reads text). Its
 #'   `print()` and `format()` show only the status, the media type and the
-#'   body size, never the body or another header value.
+#'   body size, never the body or another header value. In a list column of a
+#'   data frame, base R prints the fields of a response, a refusal or a failure
+#'   itself and withholds nothing.
 #'
 #'   Under a policy with `truncate_body = TRUE`, a response also carries
 #'   `truncated`, `TRUE` when `body` holds only the first
@@ -146,6 +153,10 @@ connected_cause <- function(error) {
 #'   decoded body bytes read when it passed the limit. So a `404` with a large
 #'   body stays distinguishable from a large `200`. A compressed body stopped
 #'   for its size on the wire (`"compressed-bytes"`) carries the status alone.
+#'
+#'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
+#'   two `Location` fields that differ. The failure names no status;
+#'   `binding$state$status` has it.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
 #'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
@@ -188,21 +199,22 @@ ssrf_fetch <- function(binding) {
   fetch_entry(binding, NULL)
 }
 
-fetch_entry <- function(binding, obs, private = NULL) {
+# `fn` is the exported function an error names.
+fetch_entry <- function(binding, obs, private = NULL, fn = "ssrf_fetch") {
   # Before `binding` is evaluated: preparing it is part of the call.
   called <- now()
   if (!inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
       "`binding` must be a binding returned by ssrf_prepare_hop().",
-      fn = "ssrf_fetch"
+      fn = fn
     )
   }
   if (!isTRUE(binding$state$fetchable)) {
     abort_ssrfr(
       "spent_binding",
       "This binding was already fetched; prepare the hop again.",
-      fn = "ssrf_fetch"
+      fn = fn
     )
   }
   spend_binding(binding)

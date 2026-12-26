@@ -97,7 +97,7 @@ ssrf_prepare_hop_diagnostic <- function(
 ssrf_fetch_diagnostic <- function(binding) {
   obs <- new_observations()
   obs$attempts <- list()
-  value <- fetch_entry(binding, obs)
+  value <- fetch_entry(binding, obs, fn = "ssrf_fetch_diagnostic")
   private_pair(value, obs)
 }
 

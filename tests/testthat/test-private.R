@@ -237,6 +237,22 @@ test_that("invalid options do not spend a binding or reveal input", {
   expect_error(ssrf_fetch_private(b), class = "ssrfr_error_spent_binding")
 })
 
+test_that("an error about the binding names the function that was called", {
+  spent <- ssrf_prepare_hop("https://8.8.8.8/", ssrf_policy(), list())
+  set_state(spent, fetchable = FALSE)
+  called <- list(
+    ssrf_fetch = ssrf_fetch,
+    ssrf_fetch_private = ssrf_fetch_private,
+    ssrf_fetch_diagnostic = ssrf_fetch_diagnostic
+  )
+  for (name in names(called)) {
+    for (binding in list("no binding", spent)) {
+      error <- expect_error(called[[name]](binding), class = "ssrfr_error")
+      expect_identical(deparse(conditionCall(error)), paste0(name, "()"))
+    }
+  }
+})
+
 test_that("sensitive content is isolated from serialized ordinary data", {
   marker <- basename(tempfile("private-only-"))
   secret <- charToRaw(marker)

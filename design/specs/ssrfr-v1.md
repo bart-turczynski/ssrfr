@@ -324,8 +324,11 @@ with `ssrf_extract_sensitive()` (§6.10). *Amended 2026-12-18.*
 **Security identity** — what was authorized:
 
 - the canonical origin: scheme, hostname, port, **excluding userinfo**
-  (INV-8 requires credentials to be droppable, so they MUST NOT be capturable in
-  a binding)
+  (INV-8 requires credentials to be droppable, so they MUST NOT be part of the
+  origin). A binding does hold the credentials of its request: its headers and,
+  under `allow_userinfo = TRUE`, the userinfo in `binding$url`, which printing
+  withholds (*clarified 2026-12-26*, #58; was "MUST NOT be capturable in a
+  binding")
 - the policy and hop context under which evaluation occurred
 - the validated address set, and the selected pinned address
 - the TLS verification settings, which MUST remain bound to the hostname (INV-9)
@@ -462,7 +465,8 @@ body is also non-carryable across origins in v1. Transport-controlled routing an
 framing fields MUST NOT be accepted as caller-supplied headers at all, matched
 case-insensitively: `Host`, `Connection`, `Proxy-Connection`, `Keep-Alive`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length`,
-`Accept-Encoding` (the transport sets it, to what §5.3 accepts) and
+`Accept-Encoding` (the transport sets it, to what §5.3 accepts),
+`User-Agent` (the policy sets it, §5.3; *listed 2026-12-26*, #58) and
 `Expect` (the transport suppresses it: under `100-continue` a `417` makes libcurl
 send the request a second time, against §2.5), plus any name beginning with `:`
 (HTTP/2 and HTTP/3 pseudo-headers). *Amended 2026-09-26* (`Expect` added;
@@ -581,7 +585,9 @@ and carries no ability to open a connection.
 - **A wall-clock expiry SHOULD be set, with a short default.** This is
   **correctness, not security**: a stale binding still pins to an address that was
   validated, so using one late is not a bypass. It is a surprise, because the
-  host's DNS answer may legitimately have moved since.
+  host's DNS answer may legitimately have moved since. v1 sets none (*recorded
+  2026-12-26*, #58): the application calls both `prepare` and the fetch, so it
+  decides how old a binding may get, and the help says that one does not expire.
 
 **What a spent binding records for its hop record.** **[ratified]** This
 paragraph is the whole of the 2026-11-17 amendment to §2.5; the list above
@@ -1543,8 +1549,9 @@ runtime. `robotstxtr` and `sitemapr` publish the inherited values in their
 reference documentation, so renaming breaks them (S6).
 
 **Versioning mechanism.** Each closed code domain (reason codes,
-operational causes, misuse condition classes (§6.6), the provider-endpoint table
-and the metadata hostname list)
+operational causes, misuse condition classes (§6.6), the provider-endpoint table,
+the metadata hostname list and the metadata request markers (§2.3; *listed
+2026-12-26*, #58))
 carries a version stamp, and a
 test pins the set of keys to the stamp in both directions: a code added without a
 bump fails, and a bump that leaves the pinned set stale fails. The package version
@@ -1733,7 +1740,9 @@ Every other attempt without evidence is `pin-mismatch`. One that lacks only
 libcurl's word about the pinned address may have spent its time on a lookup of
 libcurl's own, under a pin that did not hold (INV-5). One that lacks only an
 unset timer may have dialed a peer that its trace names in words `ssrfr` does
-not know. *Amended 2026-12-25* (#33).
+not know. *Amended 2026-12-25* (#33). libcurl 8.21.0 and later no longer say in the
+trace that they took the pinned address, so with them such an attempt is
+`pin-mismatch` (*noted 2026-12-26*, #55).
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -2771,6 +2780,10 @@ From 2026-09-30 they are also logged here:
   because libcurl quotes a server's bytes in it, is judged by its trace like any
   other: `protocol-error`, where it was `pin-mismatch` with the check
   `no-transfer`.
+- **2026-12-26** (#55, #58). Clarifications that change no behavior: §2.3 (a
+  binding holds its request's credentials, the origin none; `User-Agent` is
+  transport-owned), §2.5 (a binding has no expiry), §6.1 (six versioned domains),
+  §6.6 (libcurl 8.21.0 and later), INV-10 (settings that move no connection).
 - **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
   fewer than two slashes names no host, so no numeric spelling is looked for in it.
 
@@ -3109,6 +3122,12 @@ which the proxy enforces destination policy and `ssrfr`'s claim narrows to
 match, is deferred beyond v1. *Amended 2026-09-24* (was "unless the caller
 explicitly opts in"). *Amended 2026-09-25* (was "resolves the hostname after
 `ssrfr` validated it"; ADR 0006).
+
+Ambient settings that move no connection are left alone (*clarified 2026-12-26*,
+#58): which certificates to trust (`CURL_CA_BUNDLE`, OpenSSL's `SSL_CERT_FILE`),
+which TLS library to use (`CURL_SSL_BACKEND`) and a file to log TLS session keys to
+(`SSLKEYLOGFILE`). Whoever can set them controls the process, and an organization
+needs the first for its own certificates. `SECURITY.md` names them.
 
 **Rationale.** A proxy moves the connection off the pinned path. The TCP peer
 becomes the proxy, which reaches the destination from its own network, where

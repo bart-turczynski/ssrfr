@@ -50,7 +50,8 @@ that points to \code{allow_provider_endpoints}.}
 \item{allow_userinfo}{Whether a URL may carry embedded credentials
 (\verb{user:password@}). \code{TRUE} or \code{FALSE}.}
 
-\item{max_redirects}{Redirects a chain may follow. \code{0} refuses any redirect.}
+\item{max_redirects}{Redirects a chain may follow. \code{0} refuses every \verb{3xx}
+response, one that is no redirect too, such as a \code{304}.}
 
 \item{connect_timeout}{Seconds allowed for each connection attempt.}
 
@@ -129,10 +130,31 @@ Ranges are CIDR blocks read by \code{raddr}, such as \code{"10.0.0.0/8"} or
 \code{"2001:db8::/32"}. A single address is a \verb{/32} or \verb{/128}, and a block with
 host bits set is an error.
 
-Every limit is finite and may be raised without a ceiling. \code{0} means zero,
-never unlimited, and only \code{max_redirects} accepts it, meaning "refuse any
-redirect".
+Every limit is finite, and \code{ssrfr} sets no ceiling on it. \code{0} means zero,
+never unlimited, and only \code{max_redirects} accepts it. libcurl has ceilings of
+its own for a response header: 100 KB for one line and, in recent versions,
+300 KB and 5,000 fields in all. Beyond them a fetch fails as
+\code{"protocol-error"}, however high \code{max_header_bytes} and \code{max_header_fields}
+are.
+
+\code{NULL} for \code{deny_hosts}, \code{allow_hosts}, \code{deny_ranges}, \code{allow_ranges} or
+\code{allow_provider_endpoints} means none, as \code{character()} does. To change a
+policy, build a new one. One edited by hand, as with \code{\link[utils:modifyList]{utils::modifyList()}}, is
+not checked again, and a rule put into it may match nothing.
 }
+\section{What the address check cannot see}{
+
+An \code{IPv6} address may carry an \code{IPv4} address, and \code{ssrfr} checks both. It
+knows the forms that show in the address itself, such as \verb{64:ff9b::/96} for
+NAT64. A network operator can choose another prefix for NAT64, which looks like
+any other address. If your network has one, name it in \code{deny_ranges}.
+
+An ISATAP address that carries the address of a provider endpoint, such as
+\verb{2600::5efe:a83f:8110} for \verb{168.63.129.16}, is not refused as one. A connection
+to it does not reach that endpoint; its packets would go there inside a tunnel,
+for a host that unpacks them.
+}
+
 \examples{
 ssrf_policy()
 

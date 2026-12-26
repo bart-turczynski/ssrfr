@@ -155,7 +155,9 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'       `?<query withheld>`.}
 #'     \item{`scheme`, `host`, `port`}{The scheme, host and effective port
 #'       libcurl reads, or `NA` when the URL did not parse that far.}
-#'     \item{`userinfo`}{Whether the URL carries credentials.}
+#'     \item{`userinfo`}{Whether the URL carries credentials. `FALSE` too when
+#'       the URL is refused before they are read, as `"parse"` or for its scheme:
+#'       `ftp://user:password@files.example/` has `FALSE`.}
 #'     \item{`host_kind`}{`"name"`, `"ipv4"` or `"ipv6"`, or `NA`.}
 #'     \item{`address`}{For an address literal, `raddr`'s facts about it:
 #'       its canonical text, reachability, category, embedded addresses and

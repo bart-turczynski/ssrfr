@@ -50,9 +50,9 @@
 #' open connection and returns no outcomes, and every binding stays spent.
 #'
 #' @section Open files:
-#' Each hop being fetched needs about four open files, fewer on some systems.
+#' Each hop being fetched needs about five open files, fewer on some systems.
 #' Hops that have ended keep theirs until R's garbage collector runs; `ssrfr`
-#' runs it when needed, so that the hops of a long list hold about 600 files at
+#' runs it when needed, so that the hops of a long list hold about 750 files at
 #' the most. A process may open only so many (`ulimit -n`). When they run out,
 #' libcurl cannot connect, and the hop fails as `"pin-mismatch"` with
 #' `detail$check` `"absent"`, the same outcome as a connection that could not

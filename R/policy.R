@@ -27,9 +27,28 @@
 #' `"2001:db8::/32"`. A single address is a `/32` or `/128`, and a block with
 #' host bits set is an error.
 #'
-#' Every limit is finite and may be raised without a ceiling. `0` means zero,
-#' never unlimited, and only `max_redirects` accepts it, meaning "refuse any
-#' redirect".
+#' Every limit is finite, and `ssrfr` sets no ceiling on it. `0` means zero,
+#' never unlimited, and only `max_redirects` accepts it. libcurl has ceilings of
+#' its own for a response header: 100 KB for one line and, in recent versions,
+#' 300 KB and 5,000 fields in all. Beyond them a fetch fails as
+#' `"protocol-error"`, however high `max_header_bytes` and `max_header_fields`
+#' are.
+#'
+#' `NULL` for `deny_hosts`, `allow_hosts`, `deny_ranges`, `allow_ranges` or
+#' `allow_provider_endpoints` means none, as `character()` does. To change a
+#' policy, build a new one. One edited by hand, as with [utils::modifyList()], is
+#' not checked again, and a rule put into it may match nothing.
+#'
+#' @section What the address check cannot see:
+#' An `IPv6` address may carry an `IPv4` address, and `ssrfr` checks both. It
+#' knows the forms that show in the address itself, such as `64:ff9b::/96` for
+#' NAT64. A network operator can choose another prefix for NAT64, which looks like
+#' any other address. If your network has one, name it in `deny_ranges`.
+#'
+#' An ISATAP address that carries the address of a provider endpoint, such as
+#' `2600::5efe:a83f:8110` for `168.63.129.16`, is not refused as one. A connection
+#' to it does not reach that endpoint; its packets would go there inside a tunnel,
+#' for a host that unpacks them.
 #'
 #' @param allow_schemes Schemes a URL may use, a subset of `"http"` and
 #'   `"https"`.
@@ -48,7 +67,8 @@
 #'   that points to `allow_provider_endpoints`.
 #' @param allow_userinfo Whether a URL may carry embedded credentials
 #'   (`user:password@`). `TRUE` or `FALSE`.
-#' @param max_redirects Redirects a chain may follow. `0` refuses any redirect.
+#' @param max_redirects Redirects a chain may follow. `0` refuses every `3xx`
+#'   response, one that is no redirect too, such as a `304`.
 #' @param connect_timeout Seconds allowed for each connection attempt.
 #' @param total_timeout Seconds allowed for the whole redirect chain. A name
 #'   lookup is not cut short: the time is checked when it returns, and again

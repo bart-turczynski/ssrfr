@@ -23,7 +23,9 @@ trailer fields of a chunked body; a value that is not valid UTF-8 is
 kept byte for byte and marked \code{"bytes"}) and \code{body} (the decoded
 body, a raw vector; \code{rawToChar(response$body)} reads text). Its
 \code{print()} and \code{format()} show only the status, the media type and the
-body size, never the body or another header value.
+body size, never the body or another header value. In a list column of a
+data frame, base R prints the fields of a response, a refusal or a failure
+itself and withholds nothing.
 
 Under a policy with \code{truncate_body = TRUE}, a response also carries
 \code{truncated}, \code{TRUE} when \code{body} holds only the first
@@ -46,6 +48,10 @@ decoded body bytes read when it passed the limit. So a \code{404} with a large
 body stays distinguishable from a large \code{200}. A compressed body stopped
 for its size on the wire (\code{"compressed-bytes"}) carries the status alone.
 
+A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
+two \code{Location} fields that differ. The failure names no status;
+\code{binding$state$status} has it.
+
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
 that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
 the body is not at fault: R could not open the connections \code{ssrfr}
@@ -65,7 +71,9 @@ again: the connection is pinned to the validated address while TLS, the
 \code{Host} header and certificate verification stay bound to the hostname.
 Certificate verification is never weakened, no proxy is used whatever the
 environment says, redirects are not followed, and the request goes over
-HTTP/1.1 on a new connection that is closed when the fetch returns.
+HTTP/1.1 on a new connection that no other request uses. It is closed when the
+fetch returns, except that some versions of libcurl keep an \code{https} connection
+open until R's garbage collector runs.
 }
 \details{
 A binding is single-use. \code{ssrf_fetch()} spends it on entry, so a second
@@ -75,7 +83,8 @@ limit the caller set with \code{\link[=setTimeLimit]{setTimeLimit()}} ends the c
 an interrupt does, and closes the connection.
 
 The spent binding stays readable: its \code{state} records the response status,
-the \code{Location} field, the address the connection was pinned to, the
+the \code{Location} field and how many of them there were (\code{location_count}), the
+address the connection was pinned to, the
 \code{Accept-Encoding} value \code{ssrfr} asked libcurl to send on that connection
 (\code{accept_encoding}), each address tried, when the fetch \code{started} and the
 seconds its chain has used (\code{elapsed}): in lookups and fetches,
@@ -94,6 +103,8 @@ confirms from libcurl's trace that the connection went to the pinned
 address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
 another address. An attempt that ran out of time before libcurl began to
 connect has nothing to confirm, and counts as a connection that timed out.
+From version 8.21 on, libcurl no longer says enough to tell that apart, and
+such a fetch fails as \code{"pin-mismatch"} too.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a

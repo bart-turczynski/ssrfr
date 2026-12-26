@@ -83,7 +83,8 @@ look_at_limits <- function() {
 #'     named list of strings. Names must be HTTP tokens and values carry no
 #'     CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
 #'     the encoding it is marked with ([Encoding()]), the session's when it has
-#'     no mark; one marked `"bytes"` is sent as it is.
+#'     no mark; one marked `"bytes"` is sent as it is. A value of only spaces or
+#'     tabs is sent as an empty one.
 #'     Fields the transport owns (`Host`, `Connection`,
 #'     `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`,
 #'     `Trailer`, `Upgrade`, `Content-Length`, `Accept-Encoding`, `Expect`
@@ -93,7 +94,7 @@ look_at_limits <- function() {
 #'     endpoint.}
 #'   \item{`body`}{The request body: a raw vector or a single string, sent as
 #'     its UTF-8 bytes, or as the bytes it has when they are not valid text.
-#'     `NULL` (the default) sends none.}
+#'     `NULL` (the default) sends none. A body with `HEAD` is an error.}
 #'   \item{`carry`}{Names of fields in `headers` the application asserts
 #'     carry no credential, so a redirect to another origin may keep them.
 #'     Every other field and the body are treated as secret.
@@ -149,8 +150,11 @@ look_at_limits <- function() {
 #'
 #' The binding is single-use: [ssrf_fetch()] spends it on entry. It prints
 #' without userinfo, header values or the body, the query of its URL shown as
-#' `?<query withheld>` (`$url` keeps it). It holds the policy by value, so a
-#' later change to the policy object does not reach it.
+#' `?<query withheld>` (`$url` keeps it). The binding itself does hold them, so a
+#' copy saved with [saveRDS()] has the request's credentials in it. It holds the
+#' policy by value, so a later change to the policy object does not reach it. It
+#' does not expire: however late it is fetched, the connection goes to an address
+#' checked when it was prepared.
 #'
 #' @section Memory in a long session:
 #' `rurl`, which parses the URLs, remembers up to 100,000 of them until the

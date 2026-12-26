@@ -313,7 +313,7 @@ test_that("limits and the request plan reach the options", {
     policy,
     request = list(
       method = "PATCH",
-      headers = c(`X-A` = "1", `X-Empty` = ""),
+      headers = c(`X-A` = "1", `X-Empty` = "", `X-Blank` = " \t "),
       body = "payload"
     )
   )
@@ -330,7 +330,7 @@ test_that("limits and the request plan reach the options", {
   # Fields libcurl would add on its own are suppressed (§2.3).
   expect_identical(
     opts$httpheader,
-    c("X-A: 1", "X-Empty;", "Accept:", "Content-Type:", "Expect:")
+    c("X-A: 1", "X-Empty;", "X-Blank;", "Accept:", "Content-Type:", "Expect:")
   )
   # The connect timeout never exceeds what is left of the total.
   opts <- transport_options(b, "93.184.216.34", 0.5, caps_modern)

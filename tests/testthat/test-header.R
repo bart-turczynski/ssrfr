@@ -477,6 +477,68 @@ test_that("a NUL byte or a line that is no field leaves no fields to read", {
   }
 })
 
+# RFC 9110 §5.5, RFC 9112 §5.2 and §6.3 (ssrfr#60): what libcurl refuses only in
+# later versions.
+test_that("a CR inside a line, or a folded framing field, leaves no fields", {
+  fields <- function(...) {
+    header_fields(header_of(wire("HTTP/1.1 200 OK\r\n", ..., "\r\n")))
+  }
+  expect_null(fields("X: a\rSet-Cookie: b=c\r\n"))
+  expect_null(fields("X: a\r\r\n"))
+  expect_null(fields("X\r: a\r\n"))
+  expect_null(fields("Transfer-Encoding:\r\n chunked\r\n"))
+  expect_null(fields("Transfer-Encoding: chunked\r\n , gzip\r\n"))
+  expect_null(fields("content-length: 1\r\n\t0\r\n"))
+  # A line may end in LF alone, and a header on its way may end in a CR.
+  expect_identical(fields("X: a\n"), c(x = "a"))
+  growing <- header_of(wire("HTTP/1.1 200 OK\r\nX: a\r"))
+  expect_identical(header_fields(growing), c(x = "a"))
+  # Any other folded field is one value, with no space at either end.
+  expect_identical(
+    fields("Content-Type:\r\n text/html\r\n", "X: a\r\n\t b \r\n \r\n"),
+    c(`content-type` = "text/html", x = "a b")
+  )
+})
+
+test_that("a Content-Length is sound when it is one number", {
+  sound <- function(...) {
+    header_length_sound(c(
+      x = "5abc",
+      stats::setNames(
+        c(...),
+        rep("content-length", length(c(...)))
+      )
+    ))
+  }
+  expect_true(sound())
+  for (values in list("0", "5", "05", "5, 5", "5,05 ,\t5", c("5", "5"))) {
+    expect_true(sound(values), label = toString(values))
+  }
+  # Too large for any number R has, and still one number.
+  expect_true(sound(strrep("9", 40)))
+  bad <- list(
+    "",
+    "5abc",
+    "0x5",
+    "-5",
+    "+5",
+    "1 0",
+    "5.0",
+    "5,",
+    ",5",
+    "5,,5",
+    "5;5",
+    "5, 10",
+    "5 5",
+    c("10", "5"),
+    c("5", ""),
+    "\u0665"
+  )
+  for (values in bad) {
+    expect_false(sound(values), label = toString(values))
+  }
+})
+
 test_that("a reported status agrees, disagrees or is missing", {
   expect_true(status_agrees(302L, 302))
   expect_false(status_agrees(302L, 200L))

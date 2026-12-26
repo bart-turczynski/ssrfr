@@ -154,6 +154,11 @@ connected_cause <- function(error) {
 #'   body stays distinguishable from a large `200`. A compressed body stopped
 #'   for its size on the wire (`"compressed-bytes"`) carries the status alone.
 #'
+#'   A `"protocol-error"` whose `detail$check` is `"header"` is a response whose
+#'   header is not valid HTTP. So is one that does not say plainly where its body
+#'   ends, with `Content-Length` values that differ or are no number, since a
+#'   body cut short could then look whole.
+#'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
 #'   two `Location` fields that differ. The failure names no status;
 #'   `binding$state$status` has it.
@@ -964,6 +969,11 @@ attempt_address_response <- function(seen, transfer, binding) {
   }
   headers <- parsed$headers
   status <- as.integer(transfer$status)
+  # A response that never has a body needs no length (RFC 9112 §6.3).
+  bodiless <- binding$request$method == "HEAD" || status %in% c(204L, 304L)
+  if (!bodiless && !header_length_sound(headers)) {
+    return(attempt_address_ended("protocol-error", 12L, "header"))
+  }
   locations <- header_locations(headers)
   # §2.3, §6.6: more than one Location field line. The binding records the
   # status and the count, and no target.

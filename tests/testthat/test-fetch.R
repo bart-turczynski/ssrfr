@@ -367,6 +367,55 @@ test_that("a trailer field never joins the header", {
   expect_null(b$state$location)
 })
 
+# §6.6 (ssrfr#60): with every version of libcurl, a header that leaves the end of
+# the body open is no response, so a body cut short never looks whole.
+test_that("a response that does not say where it ends is a protocol error", {
+  skip_on_cran()
+  mock_answers("127.0.0.1")
+  answer <- function(head, body = "helloworld", method = "GET") {
+    server <- local_raw_server(wire(
+      "HTTP/1.1 ",
+      head,
+      "\r\nConnection: close\r\n\r\n",
+      body
+    ))
+    guarded_get(
+      pinned_url(server$port),
+      loopback_policy(server$port),
+      request = list(method = method)
+    )
+  }
+  refused <- c(
+    "200 OK\r\nContent-Length: 10\r\nContent-Length: 5",
+    "200 OK\r\nContent-Length: 5, 10",
+    "200 OK\r\nContent-Length: 5abc",
+    "200 OK\r\nContent-Length: 0x5",
+    "404 Not Found\r\nContent-Length: 1 0",
+    "200 OK\r\nX: a\rSet-Cookie: b=c"
+  )
+  for (head in refused) {
+    r <- answer(head)
+    expect_s3_class(r, "ssrfr_failure")
+    expect_identical(r$cause, "protocol-error", label = head)
+    expect_null(r$detail$status, label = head)
+  }
+  r <- answer(
+    "200 OK\r\nTransfer-Encoding:\r\n chunked",
+    "5\r\nhello\r\n0\r\n\r\n"
+  )
+  expect_identical(r$cause, "protocol-error")
+  # The same number twice is one length.
+  r <- answer("200 OK\r\nContent-Length: 10, 10\r\nContent-Length: 10")
+  expect_identical(body_text(r), "helloworld")
+  # A response with no body by rule has no end to miss.
+  for (head in c("204 No Content", "304 Not Modified")) {
+    r <- answer(paste0(head, "\r\nContent-Length: 5, 10"), "")
+    expect_s3_class(r, "ssrfr_response")
+  }
+  r <- answer("200 OK\r\nContent-Length: 5abc", "", method = "HEAD")
+  expect_s3_class(r, "ssrfr_response")
+})
+
 # The status libcurl reports and the status line of the header block ssrfr
 # reads must be one response's; when they differ, neither is recorded
 # (§2.3: the status is transport-observed).

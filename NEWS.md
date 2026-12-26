@@ -15,6 +15,7 @@
 * A name with thousands of addresses no longer holds `ssrf_prepare_hop()` past `total_timeout`: a hop whose time runs out while they are checked fails as `"timeout"` (#53).
 * An `https` address that accepts the connection but never answers the TLS handshake no longer ends the fetch with most libcurl versions: the next address is tried (#51).
 * A `Transfer-Encoding` with a stray byte now fails as `"protocol-error"` with every libcurl, not as `"pin-mismatch"` (#54).
+* A response with contradicting `Content-Length` values, or a carriage return inside a header value, now fails as `"protocol-error"` with every libcurl; its body could be cut short unnoticed (#60).
 * A redirect to a path written with its scheme, such as `https:/2024/05/post`, is no longer refused as a numeric host (#57).
 * A hostname rule with an encoded star, such as `"%2A.corp"`, is now an error like `"*.corp"`; it was accepted and matched no host (#56).
 * An argument that carries a name or a class, such as `cfg["method"]`, is read as the plain value: a `POST` was sent again after a `302`, and `layer` could be ignored (#50).

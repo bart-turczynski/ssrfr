@@ -1727,7 +1727,7 @@ A separate closed enum, `kebab-case`:
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
-| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3) |
+| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number or names two, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
 
 An attempt without peer evidence ends as a connect timeout only when all of this
 holds: libcurl reports a timeout; its timers `namelookup`, `connect` and
@@ -2780,6 +2780,9 @@ From 2026-09-30 they are also logged here:
   because libcurl quotes a server's bytes in it, is judged by its trace like any
   other: `protocol-error`, where it was `pin-mismatch` with the check
   `no-transfer`.
+- **2026-12-26** (#60). §6.6: names the malformed headers that are a
+  `protocol-error` whatever the version of libcurl. Before 8.17.0 to 8.21.0, by
+  the case, it let them through, and a body cut at one of two lengths looked whole.
 - **2026-12-26** (#55, #58). Clarifications that change no behavior: §2.3 (a
   binding holds its request's credentials, the origin none; `User-Agent` is
   transport-owned), §2.5 (a binding has no expiry), §6.1 (six versioned domains),

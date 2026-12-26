@@ -206,12 +206,16 @@ stop_no_reader <- function(message) {
   ))
 }
 
+# Closes both connections, the second one also when closing the first fails
+# because something else has closed it.
 close_unpacker <- function(unpacker) {
-  for (name in c("con", "held")) {
-    if (!is.null(unpacker[[name]])) {
-      close(unpacker[[name]])
-      unpacker[[name]] <- NULL
-    }
+  held <- unpacker$held
+  con <- unpacker$con
+  unpacker$held <- NULL
+  unpacker$con <- NULL
+  on.exit(if (!is.null(held)) close(held))
+  if (!is.null(con)) {
+    close(con)
   }
 }
 

@@ -1177,14 +1177,26 @@ test_that("a body too large on the wire stays so when its time runs out", {
   }
 })
 
+test_that("a reader closes what it holds when half of it is closed", {
+  before <- open_connections()
+  unpacker <- new_unpacker(gzip_bytes(raw(1000)))
+  close(unpacker$con)
+  expect_error(close_unpacker(unpacker))
+  expect_identical(open_connections(), before)
+})
+
 test_that("a reader that can't be closed leaves no transfer open", {
   mock_answers("127.0.0.1")
+  clock <- local_step_clock()
   fake <- local_fake_transfer(function(opts, i) {
-    coded_script(gzip_bytes(raw(655361)), waits = if (i == 1L) 0L else 1000L)
+    coded_script(gzip_bytes(raw(655361)), waits = if (i == 1L) 1L else 1000L)
   })
   drop <- close_unpacker
   local_mocked_bindings(
-    unpacker_read = function(...) stop("a defect"),
+    unpacker_read = function(...) {
+      clock$at <- 5
+      stop("a defect")
+    },
     close_unpacker = function(unpacker) {
       drop(unpacker)
       stop("already closed")
@@ -1195,8 +1207,9 @@ test_that("a reader that can't be closed leaves no transfer open", {
   try(try(ssrf_fetch_batch(hops, 3), silent = TRUE), silent = TRUE)
   expect_identical(fake$most_open, 3L)
   expect_identical(fake$open, integer())
+  # Every clock was stopped, too.
   for (hop in hops) {
-    expect_true(is.finite(hop$state$elapsed))
+    expect_identical(hop$state$elapsed, 5)
   }
 })
 

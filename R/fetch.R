@@ -162,9 +162,9 @@ connected_cause <- function(error) {
 #'   `Content-Length` values differ, are no number or are too large, or a
 #'   `Content-Length` or `Transfer-Encoding` goes on in a second line. From
 #'   version 8.18 on, libcurl joins such lines, and only the joined value counts.
-#'   What libcurl itself refuses ends the same way, with `detail$check`
-#'   `"transport"`; from version 8.17 on, that includes a response to a `HEAD`
-#'   whose `Content-Length` is no number or says two things.
+#'   What libcurl itself refuses is a `"protocol-error"` too, with
+#'   `detail$check` `"transport"`. Newer versions refuse more: from 8.17 on, a
+#'   `200` to a `HEAD` whose `Content-Length` is `5abc` or `5, 10`, for example.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
 #'   two `Location` fields that differ. The failure names no status;

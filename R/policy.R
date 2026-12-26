@@ -19,9 +19,10 @@
 #' exactly, unless it begins with `.`, in which case it matches every proper
 #' subdomain and not the bare name: `".corp"` matches `api.corp`, not `corp`.
 #' No other wildcard exists. An address literal is not a hostname rule; write
-#' it as a range. A rule with an empty label (`"a..b"`), an `xn--` label that is
-#' not a genuine A-label, or a character that no hostname has, however it is
-#' written (`"com%2cru"`), is an error. The policy stores the normalized rules.
+#' it as a range. A rule with an empty label (`"a..b"`) or an `xn--` label that
+#' is not a genuine A-label is an error. So is one whose normalized form has
+#' anything but letters, digits, `-`, `_` and `.` in it, such as `"com%2cru"`,
+#' which is `com,ru`. The policy stores the normalized rules.
 #'
 #' Ranges are CIDR blocks read by `raddr`, such as `"10.0.0.0/8"` or
 #' `"2001:db8::/32"`. A single address is a `/32` or `/128`, and a block with

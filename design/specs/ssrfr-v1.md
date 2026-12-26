@@ -692,9 +692,10 @@ any redirect and passes it in a later batch.
   outcomes. Every binding stays spent. **[proposed]** *2026-12-26* (#64): Two
   kinds of R error are exceptions. Each ends the hop whose transfer it came
   from, and the other hops go on. One in a callback that libcurl calls ends its
-  hop as `protocol-error` with the check `callback-error`, or, when it cost the
-  trace that shows the peer, as `pin-mismatch` with the check that §6.6 and
-  INV-5 give (`trace-error`, or `absent`). One elsewhere in the transfer step
+  hop as `protocol-error` with the check `callback-error`, unless a limit was
+  reached before it, which then decides; when it cost the trace that shows the
+  peer, it ends its hop as `pin-mismatch` with the check that §6.6 and INV-5
+  give (`trace-error`, or `absent`). One elsewhere in the transfer step
   ends its hop as `pin-mismatch` with the check `no-transfer`.
 - **Memory.** Every body is held until the call returns. The help page says so
   and advises modest batches.
@@ -1745,10 +1746,10 @@ A separate closed enum, `kebab-case`:
 for the header as libcurl hands it over, and two cases depend on its version.
 From 8.18.0 on, libcurl joins the lines of a folded field and reads the body by
 the whole value, so a folded `Content-Length` or `Transfer-Encoding` is judged by
-its joined value; before that, it is malformed. `ssrfr` itself refuses no
-`HEAD`, 204 or 304 for its `Content-Length`, but a refusal of libcurl's stands:
-from 8.17.0 on, it refuses a response to a `HEAD` whose `Content-Length` is no
-number or names two.
+its joined value; before that, it is malformed. `ssrfr` itself refuses no 204 or
+304 and no response to a `HEAD` for its `Content-Length`, but a refusal of
+libcurl's stands, and which values it refuses there differs: from 8.17.0 on, it
+no longer takes a 200 to a `HEAD` that says `5abc` or `5, 10`, for example.
 
 An attempt without peer evidence ends as a connect timeout only when all of this
 holds: libcurl reports a timeout; its timers `namelookup`, `connect` and

@@ -1624,6 +1624,89 @@ test_that("a failing transport wrapper fails closed, never an R error", {
   }
 })
 
+# libcurl 8.14.0 and later quote a server's bytes in what they say of a
+# failure. Where those are not text, curl can't put its message together and
+# raises an error of its own, once the transfer is over (ssrfr#54). The trace
+# still tells where the connection went, so the fetch fails as it would with
+# readable bytes, in a session of either kind. Older ones quote nothing: some
+# fail the transfer, and others hand it over for ssrfr to fail.
+test_that("a transfer whose error curl cannot word is judged by its trace", {
+  skip_if_not_installed("withr")
+  answer <- function(coding) {
+    c(
+      wire("HTTP/1.1 200 OK\r\nTransfer-Encoding: "),
+      coding,
+      wire("\r\nConnection: close\r\n\r\nhello")
+    )
+  }
+  codings <- list(
+    text = charToRaw("foo"),
+    invalid = as.raw(c(0x61, 0xff, 0x62))
+  )
+  mock_answers("127.0.0.1")
+  fails_plainly <- function(session) {
+    for (name in names(codings)) {
+      label <- paste(name, session)
+      server <- local_raw_server(answer(codings[[name]]))
+      r <- guarded_get(pinned_url(server$port), loopback_policy(server$port))
+      expect_s3_class(r, "ssrfr_failure")
+      expect_identical(r$cause, "protocol-error", label = label)
+      expect_match(rawToChar(server$request()), "^GET / HTTP/1.1\r\n")
+    }
+  }
+  fails_plainly("in this session")
+  withr::local_locale(LC_CTYPE = "C")
+  fails_plainly("in a C session")
+})
+
+# The same with curl's error scripted, which any libcurl then gives. A transfer
+# that is over is judged by its trace and its timers. One that is not over
+# leaves no result, and its handle is closed.
+test_that("an error of curl's own ends a transfer only when it is over", {
+  mock_answers("127.0.0.1")
+  run <- curl::multi_run
+  for (over in c(TRUE, FALSE)) {
+    local({
+      server <- local_raw_server(function(con) {
+        writeBin(charToRaw("HTTP/1.1 200 OK\r\n"), con)
+        flush(con)
+        readBin(con, raw(), 1L)
+      })
+      seen <- new.env(parent = emptyenv())
+      local_mocked_bindings(
+        multi_run = function(..., pool) {
+          run(..., pool = pool)
+          seen$pool <- pool
+          if (length(server$request())) {
+            if (over) {
+              lapply(curl::multi_list(pool), curl::multi_cancel)
+            }
+            stop("invalid multibyte string, element 1")
+          }
+        },
+        .package = "curl"
+      )
+      r <- guarded_get(pinned_url(server$port), loopback_policy(server$port))
+      expect_s3_class(r, "ssrfr_failure")
+      cause <- if (over) "protocol-error" else "pin-mismatch"
+      expect_identical(r$cause, cause, label = over)
+      if (!over) {
+        expect_identical(r$detail$check, "no-transfer")
+      }
+      expect_length(curl::multi_list(seen$pool), 0L)
+    })
+  }
+})
+
+# Without a connection in the trace, that error leaves the pin unconfirmed.
+test_that("an error of curl's own confirms no pin", {
+  local_fake_transfer(transfer_script(error = "curl_error", trace = list()))
+  mock_answers("127.0.0.1")
+  r <- guarded_get(paste0("http://", pinned_host, "/"), loopback_policy())
+  expect_s3_class(r, "ssrfr_failure")
+  expect_identical(r$cause, "pin-mismatch")
+})
+
 # r-binding.md §7: an interrupt mid-transfer leaves the binding spent and no
 # handle open. A raw server sends a header and one chunk, then waits; once
 # the chunk is out, a second process interrupts this one. The server then

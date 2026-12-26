@@ -560,6 +560,7 @@ test_that("one file calls the dependencies", {
     "dep_nslookup",
     "dep_curl_transfer",
     "dep_curl_transfer_pause",
+    "dep_curl_transfer_unworded",
     "dep_curl_version",
     "dep_curl_options"
   )

@@ -257,7 +257,10 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   round <- function() {
     events <- outcome$events
     suspendInterrupts({
-      curl::multi_run(timeout = 0, pool = pool)
+      catch_error(
+        curl::multi_run(timeout = 0, pool = pool),
+        function(cnd) dep_curl_transfer_unworded(outcome, pool, cnd)
+      )
       if (outcome$stopped) {
         curl::multi_cancel(handle)
       }
@@ -277,6 +280,23 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
     close = close,
     message = function() dep_curl_transfer_message(outcome$fail)
   )
+}
+
+# What to make of `cnd`, an error that curl::multi_run() raised itself. curl
+# takes a failed transfer out of the pool and then builds the text it hands to
+# `fail`. libcurl 8.14.0 and later quote a server's bytes in theirs, and curl
+# stops at bytes that are not text in a UTF-8 session (ssrfr#54). Such a
+# transfer has ended and left its trace and timers, so only the kind of its
+# failure is lost: `fail` becomes curl's own class for a code it has no name
+# for, with no text. A transfer still in the pool has not ended, and the error
+# goes on, to leave no result.
+dep_curl_transfer_unworded <- function(outcome, pool, cnd) {
+  if (length(curl::multi_list(pool))) {
+    stop(cnd)
+  }
+  if (is.null(outcome$fail)) {
+    outcome$fail <- structure(list(), class = "curl_error")
+  }
 }
 
 # How many pools R has not freed yet. A transfer that has ended has no

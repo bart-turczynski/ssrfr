@@ -2767,6 +2767,10 @@ From 2026-09-30 they are also logged here:
   `connect_timeout` is a connect timeout with every libcurl, so the next address
   is tried. Most versions report the TCP connection as made, and the fetch ended
   there as `timeout` with the limit `total_timeout`.
+- **2026-12-26** (#54). §6.6: a transfer whose error text curl cannot put together,
+  because libcurl quotes a server's bytes in it, is judged by its trace like any
+  other: `protocol-error`, where it was `pin-mismatch` with the check
+  `no-transfer`.
 - **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
   fewer than two slashes names no host, so no numeric spelling is looked for in it.
 

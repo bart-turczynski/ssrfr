@@ -117,8 +117,7 @@ helper_hello <- function() {
 helper_serve <- function(transfers, ask) {
   id <- as.character(ask$id)
   if (ask$what == "open") {
-    # Without a transfer each of its rounds fails.
-    transfers[[id]] <- NULL
+    # If this fails, there is no transfer, and so each of its rounds fails.
     transfers[[id]] <- helper_serve_open(ask$opts)
     return(NULL)
   }
@@ -213,9 +212,16 @@ helper_record <- function() {
 # Runs one round and answers with its `events`, the seconds until the `wait`
 # is over, NA once the transfer has ended, and libcurl's `result` so far. The
 # header is left out of that when it has not grown.
+#
+# A transfer that has ended is closed at once. When that fails, so does the
+# round, and the transfer is not read, as in the session (service_fetch(),
+# R/engine.R). So this session needn't wait for it when it lets go of one.
 helper_serve_round <- function(open) {
   wait <- open$transfer$round()
   result <- open$transfer$result()
+  if (is.na(wait)) {
+    open$transfer$close()
+  }
   if (length(result$headers) == open$headers) {
     result["headers"] <- list(NULL)
   } else {
@@ -326,6 +332,7 @@ helper_start <- function() {
   helper$lost <- FALSE
   helper$retired <- FALSE
   sound <- FALSE
+  started <- proc.time()[["elapsed"]]
   on.exit(if (!sound) helper_kill(helper))
   suspendInterrupts({
     helper$process <- processx::process$new(
@@ -338,9 +345,8 @@ helper_start <- function() {
       windows_hide_window = TRUE
     )
   })
-  hello <- helper_new_ask(helper, 0)
+  hello <- helper_new_ask(helper, 0, "hello")
   suspendInterrupts(helper_write(helper, helper_frame(helper_code())))
-  started <- proc.time()[["elapsed"]]
   while (!hello$done) {
     if (proc.time()[["elapsed"]] - started > helper_start_limit) {
       stop("the helper process did not start in time")
@@ -374,8 +380,9 @@ helper_kill <- function(helper) {
   invisible()
 }
 
-helper_new_ask <- function(helper, number) {
+helper_new_ask <- function(helper, number, what) {
   ask <- new.env(parent = emptyenv())
+  ask$what <- what
   ask$done <- FALSE
   ask$answer <- NULL
   helper$asks[[as.character(number)]] <- ask
@@ -387,7 +394,7 @@ helper_new_ask <- function(helper, number) {
 helper_ask <- function(helper, id, what, ...) {
   helper$asked <- helper$asked + 1
   number <- helper$asked
-  ask <- if (what != "open") helper_new_ask(helper, number)
+  ask <- if (what != "open") helper_new_ask(helper, number, what)
   message <- list(number = number, id = id, what = what, ...)
   helper_write(helper, helper_frame(message))
   ask
@@ -462,6 +469,10 @@ helper_deliver <- function(helper) {
       rm(list = number, envir = helper$asks)
       ask$answer <- message$answer
       ask$done <- TRUE
+      # A transfer that couldn't be closed may be open still.
+      if (ask$what == "close" && !isTRUE(ask$answer)) {
+        helper$retired <- TRUE
+      }
     }
   }
 }
@@ -494,15 +505,15 @@ helpers$ready <- NULL
 helpers$idle <- NULL
 helpers$others <- list()
 
-# Whether a transfer of `url` can be opened: it needs no helper, or one is
-# ready, started now if need be. The engine calls this before a fetch's clock
-# starts, so no hop pays for a start. A run that couldn't get a helper doesn't
-# try again for its other hops.
+# Whether a transfer of `url` can be opened: it needs no helper, or there is a
+# list of trusted certificates and one is ready, started now if need be. The
+# engine calls this before a fetch's clock starts, so no hop pays for a start.
+# A run that couldn't get a helper doesn't try again for its other hops.
 helper_ready <- function(url) {
   if (!needs_helper(url)) {
     return(TRUE)
   }
-  if (isFALSE(helpers$ready)) {
+  if (isFALSE(helpers$ready) || !has_ca_file()) {
     return(FALSE)
   }
   if (is.null(helpers$ready) || !helper_usable(helpers$ready)) {
@@ -560,21 +571,42 @@ helper_begin_run <- function() {
   outer
 }
 
-# Ends a run. Its helper is kept if every transfer in it came to its end;
-# otherwise it is ended, and with it whatever it had open.
+# Whether the helper has answered every question, or does so within
+# `helper_grace` seconds. What it is still asked at the end of a run is to close
+# the transfers that this session stopped.
+helper_settles <- function(helper) {
+  started <- proc.time()[["elapsed"]]
+  while (length(ls(helper$asks))) {
+    if (proc.time()[["elapsed"]] - started > helper_grace) {
+      return(FALSE)
+    }
+    helper_exchange(helper, 20L)
+  }
+  TRUE
+}
+
+# Ends a run. Its helper is kept if every transfer in it came to its end and is
+# closed; otherwise it is ended, and with it whatever it had open.
 helper_end_run <- function(outer, whole) {
   helper <- helpers$ready
   helpers$ready <- outer
   if (!is.environment(helper)) {
     return(invisible())
   }
-  if (
-    whole && helper_usable(helper) && helper$live == 0L && is.null(helpers$idle)
-  ) {
-    helpers$idle <- helper
-  } else {
-    helper_kill(helper)
-  }
+  keep <- FALSE
+  on.exit(if (!keep) helper_kill(helper))
+  suspendInterrupts({
+    keep <- whole &&
+      helper$live == 0L &&
+      is.null(helpers$idle) &&
+      helper_usable(helper) &&
+      isTRUE(dep_call(helper_settles, helper, valid = isTRUE)) &&
+      helper_usable(helper)
+    if (keep) {
+      helpers$idle <- helper
+    }
+  })
+  invisible()
 }
 
 # --- this session's side: one transfer ----------------------------------------
@@ -595,6 +627,13 @@ standard_ca_file <- function() {
   }
 }
 
+# Whether there is a file to name. A file that CURL_CA_BUNDLE names and that
+# isn't there is for libcurl to refuse, as on Linux.
+has_ca_file <- function() {
+  file <- standard_ca_file()
+  nzchar(Sys.getenv("CURL_CA_BUNDLE")) || is.null(file) || file.exists(file)
+}
+
 # `opts` with the CA file by its whole path, since the helper may be in another
 # folder: the one CURL_CA_BUNDLE names, as R's curl reads it, or the standard
 # one. On Windows R's curl would add the certificate stores when that variable
@@ -607,9 +646,6 @@ helper_options <- function(opts) {
   }
   if (is.null(opts$cainfo)) {
     opts$cainfo <- standard_ca_file()
-    if (!is.null(opts$cainfo) && !file.exists(opts$cainfo)) {
-      stop("there is no list of certificate authorities")
-    }
   }
   if (!is.null(opts$cainfo)) {
     opts$cainfo <- normalizePath(opts$cainfo, "/", mustWork = FALSE)
@@ -676,13 +712,11 @@ helper_transfer <- function(opts, on_body, debug, progress) {
       return(invisible())
     }
     state$closed <- TRUE
+    # Without waiting for it, which would hold up the hops beside it: one that
+    # ended is closed already, and helper_end_run() waits for the others.
     suspendInterrupts({
       if (!helper$lost) {
-        ask <- helper_ask(helper, id, "close")
-        # One that is late with a round would be late with this.
-        if (!helper$retired) {
-          helper_await(helper, ask)
-        }
+        helper_ask(helper, id, "close")
       }
       helper$live <- helper$live - 1L
       if ((helper$lost || helper$retired) && helper$live == 0L) {
@@ -708,7 +742,9 @@ helper_transfer <- function(opts, on_body, debug, progress) {
 # dep_curl_transfer_callbacks(), as libcurl would have called them, and builds
 # the transfer's result. `cut` says that a delivery ended the transfer, as the
 # write callback does in dep_curl_transfer_here(): what the helper read after
-# it is not looked at, and the result is that of a failed write.
+# it is not looked at, and the result is that of a failed write. `overdue` says
+# that this session gave the transfer up. That counts as a timeout, but it is no
+# error of libcurl's (private_error(), R/private.R).
 helper_player <- function(outcome, on_body, debug, progress) {
   seen <- new.env(parent = emptyenv())
   seen$headers <- raw()
@@ -782,6 +818,7 @@ helper_player <- function(outcome, on_body, debug, progress) {
         last$error
       }
       list(
+        overdue = overdue,
         aborted = outcome$stopped,
         failed = union(outcome$failed, last$failed),
         error = error,

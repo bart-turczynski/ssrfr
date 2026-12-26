@@ -192,12 +192,14 @@ every \code{https} fetch on macOS and Windows fails as \code{"tls-failed"} until
 \section{The helper process on macOS and Windows}{
 
 On macOS and Windows, \code{https} connections are made in a second R process,
-which starts with the first one and stays until the R session ends. It only
+which starts with the first one and is kept for the next. It ends with the R
+session at the latest, and after a call that was cut short. It only
 connects: what may be fetched, how much of it and for how long is decided in
-your session. What the two exchange goes through pipes, never through a file.
-It starts in a fraction of a second, which counts towards no time limit.
-When it can't be started, the fetch fails as \code{"pin-mismatch"} with the
-\code{detail$check} \code{"no-helper"}, and nothing has been sent.
+your session. What the two exchange goes through pipes, never through a
+file. It starts in a fraction of a second, which counts towards neither
+\code{connect_timeout} nor \code{total_timeout}. When it can't be started, the fetch
+fails as \code{"pin-mismatch"} with the \code{detail$check} \code{"no-helper"}, and nothing
+has been sent.
 }
 
 \section{Testing against a local server}{

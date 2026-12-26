@@ -18,6 +18,33 @@ local_no_helper <- function(env = parent.frame()) {
   )
 }
 
+# A helper of the test's own, whose transfers are opened by `serve_open`, sent
+# to it in place of helper_serve_open(). None is left for the next test.
+local_own_helper <- function(serve_open, env = parent.frame()) {
+  drop <- function() {
+    if (!is.null(helpers$idle)) {
+      helper_kill(helpers$idle)
+      helpers$idle <- NULL
+    }
+  }
+  drop()
+  withr::defer(drop(), envir = env)
+  local_mocked_bindings(
+    helper_serve_open = serve_open,
+    .package = "ssrfr",
+    .env = env
+  )
+}
+
+# A raw server's response that has sent 5,000 bytes and goes on, so that only a
+# limit can end the transfer.
+unfinished <- function(con) {
+  head <- "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n"
+  writeBin(charToRaw(paste0(head, strrep("x", 5000))), con)
+  flush(con)
+  Sys.sleep(5)
+}
+
 # The process id of the helper kept for the next call.
 idle_pid <- function() {
   if (is.null(helpers$idle)) NA else helpers$idle$process$get_pid()
@@ -261,11 +288,26 @@ test_that("a CA file is found whatever folder either process is in", {
   withr::local_envvar(CURL_CA_BUNDLE = test_path("certs", "alpha.crt"))
   expect_identical(helper_options(list())$cainfo, other)
   withr::local_envvar(CURL_CA_BUNDLE = NA)
-  # No list, no fetch.
-  local_mocked_bindings(standard_ca_file = function() tempfile())
-  expect_error(helper_options(list()), "no list of certificate authorities")
   local_mocked_bindings(standard_ca_file = function() NULL)
   expect_null(helper_options(list())$cainfo)
+})
+
+test_that("without a list of trusted certificates nothing is fetched", {
+  local_helper()
+  mock_answers("127.0.0.1")
+  listener <- local_listener()
+  local_mocked_bindings(
+    standard_ca_file = function() tempfile(),
+    helper_start = function() stop("not needed")
+  )
+  withr::local_envvar(CURL_CA_BUNDLE = NA)
+  r <- guarded_get(pinned_url(listener$port), loopback_policy(listener$port))
+  expect_identical(r$cause, "pin-mismatch")
+  expect_identical(r$detail, list(step = 10L, check = "no-helper"))
+  expect_false(connection_arrives(listener$socket, 0.5))
+  # A file the user named is libcurl's to read, or to refuse.
+  withr::local_envvar(CURL_CA_BUNDLE = tempfile())
+  expect_true(has_ca_file())
 })
 
 test_that("macOS and Windows have a list of trusted certificates to name", {
@@ -419,9 +461,15 @@ test_that("a helper that doesn't answer ends the fetch in time", {
     }
     transfer
   })
-  took <- system.time(r <- ssrf_fetch(b))[["elapsed"]]
+  took <- system.time(
+    captured <- ssrf_fetch_private(b, errors = TRUE)
+  )[["elapsed"]]
+  r <- captured$diagnostic$value
   expect_gte(rounds$count, 5L)
   expect_identical(r$cause, "timeout")
+  # libcurl reported no error of its own.
+  errors <- ssrf_extract_sensitive(captured, "errors")
+  expect_length(errors$attempts, 0L)
   expect_gt(took, 0.9)
   expect_lt(took, 3)
   expect_null(helpers$idle)
@@ -503,4 +551,210 @@ test_that("a hop of a batch doesn't wait for another in the helper", {
   expect_identical(results[[1L]]$cause, "timeout")
   expect_identical(body_text(results[[2L]]), "ok")
   expect_lt(hops[[2L]]$state$elapsed, 1.5)
+})
+
+# §2.7: the hop beside it runs in this session, so only waiting for the helper
+# could hold it up.
+test_that("a transfer that is slow to close holds up no other hop", {
+  skip_on_cran()
+  mock_answers("127.0.0.1")
+  local_own_helper(function(opts) {
+    open <- helper_record()
+    open$transfer <- dep_curl_transfer_here(
+      opts,
+      open$on_body,
+      open$debug,
+      open$progress
+    )
+    close <- open$transfer$close
+    open$transfer$close <- function() {
+      close()
+      Sys.sleep(2)
+    }
+    open
+  })
+  stopped <- local_raw_server(unfinished)
+  beside <- local_raw_server(function(con) {
+    Sys.sleep(0.4)
+    writeBin(
+      charToRaw("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"),
+      con
+    )
+  })
+  local_mocked_bindings(needs_helper = function(url) {
+    grepl(stopped$port, url, fixed = TRUE)
+  })
+  hops <- list(
+    ssrf_prepare_hop(
+      pinned_url(stopped$port),
+      loopback_policy(stopped$port, max_response_size = 1000),
+      request = list()
+    ),
+    ssrf_prepare_hop(
+      pinned_url(beside$port),
+      loopback_policy(beside$port),
+      request = list()
+    )
+  )
+  took <- system.time(results <- ssrf_fetch_batch(hops, 2))[["elapsed"]]
+  expect_identical(results[[1L]]$cause, "response-too-large")
+  expect_identical(body_text(results[[2L]]), "ok")
+  expect_lt(hops[[2L]]$state$elapsed, 0.9)
+  expect_lt(took, 1.9)
+  # It had not closed the transfer when the call ended, so it is not kept.
+  expect_null(helpers$idle)
+})
+
+test_that("a transfer that can't be closed is not read, nor its helper kept", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  local_own_helper(function(opts) {
+    open <- helper_record()
+    open$transfer <- dep_curl_transfer_here(
+      opts,
+      open$on_body,
+      open$debug,
+      open$progress
+    )
+    open$transfer$close <- function() stop("not closed")
+    open
+  })
+  get <- function(response, ...) {
+    server <- local_raw_server(response)
+    guarded_get(pinned_url(server$port), loopback_policy(server$port, ...))
+  }
+  whole <- get(wire("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"))
+  expect_identical(whole$cause, "pin-mismatch")
+  expect_identical(whole$detail$check, "no-transfer")
+  expect_null(helpers$idle)
+  # This session stopped this one, so its outcome is known.
+  stopped <- get(unfinished, max_response_size = 1000)
+  expect_identical(stopped$cause, "response-too-large")
+  expect_null(helpers$idle)
+})
+
+test_that("the helper ends even when this session can't clean up", {
+  skip_on_cran()
+  local_helper()
+  mock_answers("127.0.0.1")
+  port <- free_port()
+  b <- ssrf_prepare_hop(
+    pinned_url(port),
+    loopback_policy(port),
+    request = list()
+  )
+  used <- new.env()
+  local_mocked_bindings(
+    service_fetch = function(...) {
+      used$helper <- helpers$ready
+      stop("cut short")
+    },
+    abandon_fetches = function(...) stop("not cleaned up")
+  )
+  # The second error comes while R leaves the call because of the first.
+  tryCatch(
+    tryCatch(run_fetches(list(new_fetch(b))), error = identity),
+    error = identity
+  )
+  expect_type(used$helper, "environment")
+  expect_null(helpers$ready)
+  expect_null(helpers$idle)
+  expect_false(used$helper$process$is_alive())
+})
+
+test_that("a transfer that can't be opened leaves nothing in the helper", {
+  local_mocked_bindings(helper_serve_open = function(opts) stop("not opened"))
+  transfers <- new.env(parent = emptyenv())
+  ask <- function(what) list(id = 1, what = what, opts = list())
+  expect_error(helper_serve(transfers, ask("open")), "not opened")
+  expect_error(helper_serve(transfers, ask("round")))
+  expect_true(helper_serve(transfers, ask("close")))
+  expect_length(ls(transfers), 0L)
+})
+
+test_that("the limit on a helper's start counts all of it", {
+  skip_on_cran()
+  code <- helper_code
+  local_mocked_bindings(
+    helper_start_limit = 0.5,
+    helper_code = function() {
+      Sys.sleep(0.6)
+      code()
+    }
+  )
+  expect_error(helper_start(), "did not start in time")
+})
+
+# helper_record() leaves these calls out of what it sends.
+test_that("the debug callback does nothing with what the helper leaves out", {
+  seen <- attempt_address_seen()
+  before <- as.list(seen)
+  debug <- attempt_address_debug(seen)
+  for (type in c(1L, 3L, 5L, 6L)) {
+    debug(type, charToRaw("Connected to a (127.0.0.1) port 1"))
+  }
+  expect_identical(as.list(seen), before)
+})
+
+# §14.1: a helper that did not answer in time ends with the last hop open in
+# it, whose own time is the limit.
+test_that("a late helper has an end, and gives nothing to a later hop", {
+  skip_on_cran()
+  skip_on_os("windows")
+  local_helper()
+  mock_answers("127.0.0.1")
+  used <- new.env()
+  used$helpers <- list()
+  open <- helper_transfer
+  local_mocked_bindings(helper_transfer = function(...) {
+    transfer <- open(...)
+    mine <- helpers$ready
+    if (!any(vapply(used$helpers, identical, NA, mine))) {
+      used$helpers <- c(used$helpers, list(mine))
+    }
+    round <- transfer$round
+    rounds <- new.env()
+    rounds$count <- 0L
+    transfer$round <- function() {
+      rounds$count <- rounds$count + 1L
+      if (identical(mine, used$helpers[[1L]]) && rounds$count == 50L) {
+        tools::pskill(mine$process$get_pid(), tools::SIGSTOP)
+      }
+      round()
+    }
+    transfer
+  })
+  answer <- function(con) {
+    Sys.sleep(0.7)
+    writeBin(
+      charToRaw("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nlate"),
+      con
+    )
+  }
+  first <- local_raw_server(answer)
+  second <- local_raw_server(answer)
+  third <- local_raw_server(wire(
+    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+  ))
+  hop <- function(server, seconds) {
+    ssrf_prepare_hop(
+      pinned_url(server$port),
+      loopback_policy(server$port, total_timeout = seconds),
+      request = list()
+    )
+  }
+  hops <- list(hop(first, 1), hop(second, 2), hop(third, 5))
+  # The third starts when the first has ended, while the second is still open.
+  took <- system.time(results <- ssrf_fetch_batch(hops, 2))[["elapsed"]]
+  for (r in results[1:2]) {
+    expect_s3_class(r, "ssrfr_failure")
+    expect_identical(r$cause, "timeout")
+  }
+  expect_identical(body_text(results[[3L]]), "ok")
+  # The second hop's own time, the grace and the start of the other helper.
+  expect_lt(took, 4)
+  expect_length(used$helpers, 2L)
+  expect_false(used$helpers[[1L]]$process$is_alive())
+  expect_identical(helpers$idle, used$helpers[[2L]])
 })

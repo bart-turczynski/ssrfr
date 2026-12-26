@@ -11,8 +11,8 @@ reconciliation.
 ## CRAN release checklist
 
 Follow these steps in order for every CRAN release. `X.Y.Z` is the release
-version. Before step 1, every `Imports` floor in `DESCRIPTION` (`curl`, `raddr`,
-`rurl`) must already be on CRAN.
+version. Before step 1, every `Imports` floor in `DESCRIPTION` (`curl`, `processx`,
+`raddr`, `rurl`) must already be on CRAN.
 
 Steps 1 and 2 change files the tarball carries. Land them on `main` through a
 merge request before step 4, so the tarball you check and the tarball you

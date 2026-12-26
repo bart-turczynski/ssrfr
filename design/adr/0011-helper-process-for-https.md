@@ -38,12 +38,14 @@ are recorded on the issue.
    asking users to make them, which a package can't rely on.
 2. **Only the transport wrapper moves.** `dep_curl_transfer_here()` runs there as it
    is. `helper_transfer()` has the same interface and plays what libcurl's
-   callbacks were given through the same callbacks in the user's session. Every
-   limit, the pin check and the clock stay there. The engine knows of the helper
+   callbacks were given through the same callbacks in the user's session, leaving
+   out the calls with which they do nothing. Every limit, the pin check and the clock stay there. The engine knows of the helper
    only that it has to be ready before a hop's clock starts.
 3. **One round of libcurl for each question.** The session can stop between two
    rounds, as it does without a helper, and a batch asks for all its hops without
-   waiting for one.
+   waiting for one. The helper closes a transfer in the round it ended in. One that
+   the session stops is closed while the others go on, and the session makes sure
+   of it at the end of the call.
 4. **`processx` starts it and supplies the pipes,** as a hard dependency. The
    helper's standard input and output carry everything, as raw bytes.
 5. **The helper gets its code from the session,** as serialized functions. It loads

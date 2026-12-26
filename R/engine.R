@@ -105,10 +105,11 @@ run_fetches <- function(
   run <- new_run(alone, called)
   outer <- helper_begin_run()
   whole <- FALSE
-  on.exit({
-    abandon_fetches(fetches, run)
-    helper_end_run(outer, whole)
-  })
+  # The helper goes even when closing something of this session's fails.
+  on.exit(tryCatch(
+    abandon_fetches(fetches, run),
+    finally = helper_end_run(outer, whole)
+  ))
   # Now rather than at the first https hop, which would hold up those that run
   # by then.
   for (fetch in fetches) {

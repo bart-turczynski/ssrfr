@@ -1779,12 +1779,12 @@ gives libcurl no socket, as for an IPv6 address on a kernel without IPv6, becaus
 libcurl then names no address in its trace. No other address is tried after it
 (*noted 2026-12-26*, #61).
 
-*Added 2026-12-26* (#59): Two checks of `pin-mismatch` say that there was
-nothing to judge. `no-transfer`: the transfer could not be opened, run or
-read, the end of its helper process included. `no-helper`: the hop needs a helper
-process (§14.1) and none could be started, or the one that started would not
-check certificates as it has to. Then nothing was sent and no address was tried,
-so the failure has the `step` 10 and no `attempts`.
+*Added 2026-12-26* (#59): Two checks of `pin-mismatch` say that there was nothing
+to judge. `no-transfer`: the transfer could not be opened, run or read, the end of
+its helper process included. `no-helper`: the hop needs a helper process (§14.1)
+and none could be started, the one that started would not check certificates as it
+has to, or there is no list of trusted certificates. Then nothing was sent and no
+address was tried, so the failure has the `step` 10 and no `attempts`.
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -2285,8 +2285,9 @@ class: `curl_error_` and at most 64 lowercase letters, digits and underscores,
 else unavailable. `message` is the text curl reported with it, as an
 attribute-free raw vector of at most 1024 bytes, with `source_bytes`,
 `kept_bytes` and `capped`. Never decode it. An attempt a callback of `ssrfr`
-stopped has no row, since curl's error then describes the stop. Keep at most 64
-rows, chosen as in §6.9, and report how many were left out. In a row, `NA` marks
+stopped has no row, since curl's error then describes the stop, nor has one whose
+helper process did not answer in time (§14.1; *added 2026-12-26*, #59). Keep at
+most 64 rows, chosen as in §6.9, and report how many were left out. In a row, `NA` marks
 what is unavailable; an unavailable message is `NULL`, an empty one `raw(0)`. No
 such attempt at all gives `not-applicable`.
 
@@ -3360,12 +3361,12 @@ there, and sets them for a process of its own.
 - **Only connecting moves.** The caller's session prepares the hop, builds the
   options with the pin, holds the clock, counts bytes, reads the header and the
   trace, and decides. The helper runs one round of libcurl at a time, when asked,
-  and answers with what libcurl's callbacks were given in it. The session puts
-  that through the same callbacks in the same order. A limit is therefore reached
-  at the same byte, and INV-5's peer check reads the same evidence. When the
-  session stops a transfer, the helper may have read the rest of that round. A
-  round brought at most 180 KB where measured, and 45 KB in a batch. That is
-  thrown away.
+  and answers with what libcurl's callbacks were given in it, but for calls with
+  which `ssrfr`'s callbacks do nothing. The session puts that through the same
+  callbacks in the same order. A limit is therefore reached at the same byte, and
+  INV-5's peer check reads the same evidence. When the session stops a transfer,
+  the helper may have read the rest of that round. A round brought at most 180 KB
+  where measured, and 45 KB in a batch. That is thrown away.
 - **No way around it.** A hop that needs the helper MUST NOT be fetched without
   one. If none can be started, or the one that started uses another TLS library
   than it should, the hop fails (`no-helper`, §6.6). One call of a fetching
@@ -3389,11 +3390,13 @@ there, and sets them for a process of its own.
   when the trace had confirmed the peer by then, and `pin-mismatch` otherwise, as
   for any attempt without evidence (INV-5).
 - **How long it lives.** One helper serves one call at a time, all hops of a batch
-  included, and is kept for the next call. A call that ends early, by an interrupt,
-  a time limit of the caller's or an R error, ends its helper, and with it every
-  connection. So does a helper that did not answer in time. A helper that was
-  started with other values of `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR`
-  or `SSLKEYLOGFILE` than the session has now is replaced. A forked process starts
+  included, and is kept for the next call. A call that ends early, by an
+  interrupt, a time limit of the caller's or an R error, ends its helper, and with
+  it every connection. A helper that did not answer in time, or could not close a
+  transfer, takes no other transfer. It ends with the last hop that is open in it,
+  so that none of them is cut short by another (§2.7). A helper that was started
+  with other values of `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` or
+  `SSLKEYLOGFILE` than the session has now is replaced. A forked process starts
   its own. The last one ends with the session.
 - **When it ends by itself,** each hop whose transfer was open in it fails as
   `pin-mismatch` with the check `no-transfer`. Later hops of the call get a new

@@ -18,6 +18,7 @@
 * A response with a contradicting, folded or too large `Content-Length`, or a carriage return inside a header value, now fails as `"protocol-error"` with every libcurl; its body could be cut short unnoticed (#60).
 * A redirect to a path written with its scheme, such as `https:/2024/05/post`, is no longer refused as a numeric host (#57).
 * A hostname rule with an encoded star, such as `"%2A.corp"`, is now an error like `"*.corp"`; it was accepted and matched no host (#56).
+* A hostname rule with any other character that no hostname has, such as `"com%2cru"`, is now an error too (#62).
 * A method, a `layer` or another string that carries a name or a class, such as `cfg["method"]`, is read as the plain value: a `POST` was sent again after a `302` (#50).
 * A header value of only spaces or tabs is sent as an empty field; it was left out of the request (#58).
 * A header value that is not valid text raises `ssrfr_error_invalid_request`; one marked `"bytes"` is sent as it is (#45).

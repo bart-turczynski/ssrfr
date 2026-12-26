@@ -19,9 +19,9 @@
 #' exactly, unless it begins with `.`, in which case it matches every proper
 #' subdomain and not the bare name: `".corp"` matches `api.corp`, not `corp`.
 #' No other wildcard exists. An address literal is not a hostname rule; write
-#' it as a range. A rule with an empty label (`"a..b"`), or an `xn--` label
-#' that is not a genuine A-label, is an error. The policy stores the normalized
-#' rules.
+#' it as a range. A rule with an empty label (`"a..b"`), an `xn--` label that is
+#' not a genuine A-label, or a character that no hostname has, however it is
+#' written (`"com%2cru"`), is an error. The policy stores the normalized rules.
 #'
 #' Ranges are CIDR blocks read by `raddr`, such as `"10.0.0.0/8"` or
 #' `"2001:db8::/32"`. A single address is a `/32` or `/128`, and a block with
@@ -371,6 +371,11 @@ normalize_host_rule <- function(rule, label) {
   no_star(normalized)
   if (!nzchar(normalized) || grepl("[^\\x21-\\x7e]", normalized, perl = TRUE)) {
     invalid("it has no IDNA A-label form.")
+  }
+  # What WHATWG admits in a host is wider than what a name can have, and an
+  # encoded or fullwidth separator is one only now. `_` is in real names.
+  if (grepl("[^a-z0-9._-]", normalized, perl = TRUE)) {
+    invalid("it has a character that no hostname has.")
   }
   # Both the name as written and its normalized A-label: IDNA mapping drops
   # ignored code points, so `a.<U+00AD>.b` becomes `a..b` and a first label of

@@ -1430,7 +1430,8 @@ position.
 matches nothing is a fail-open for a deny list and a false refusal for an allow
 list. Building a policy MUST raise an operational error for an entry that is
 empty, carries leading or trailing whitespace, joins several values in one string
-(`"com, ru"`), is not text (§3.1), is not a valid hostname rule under §5.0's
+(`"com, ru"`, or `"com%2cru"`, which is `com,ru` once it is read; *clarified
+2026-12-26*, #62), is not text (§3.1), is not a valid hostname rule under §5.0's
 normalization, or is a range `raddr` cannot parse. `linklint` shipped all three of
 the first failures with exit status 0 before fixing them **[sourced]** (`linklint`
 commits `e632d78`, `12f56ab`, `2ac85ff`).

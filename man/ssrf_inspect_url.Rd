@@ -38,16 +38,20 @@ both.}
 \item{\code{step}}{The step of a guarded hop that reported \code{code} or
 \code{cause}, from 1 (parse) to 7 (resolution) and 8 (address
 classification), or \code{NA}.}
-\item{\code{detail}}{Operator detail for \code{code} or \code{cause}: the gate and
-precedence tier, the address category, embedding kind or
-provider-endpoint kind behind a code, or which resolution failure.}
+\item{\code{detail}}{Operator detail for \code{code} or \code{cause}: the address
+category, embedding kind or provider-endpoint kind behind a code, or
+which resolution failure. \code{gate} names the check that refused and
+\code{tier} its rank, a lower one winning, as \code{ssrfr}'s design
+specification numbers them.}
 \item{\code{layer}}{\code{"L0"} or \code{"L1"}, the layer inspected.}
 \item{\code{url}}{The URL for display, as \code{rurl} writes it, without
 userinfo. The inspection prints it with its query as
 \verb{?<query withheld>}.}
 \item{\code{scheme}, \code{host}, \code{port}}{The scheme, host and effective port
 libcurl reads, or \code{NA} when the URL did not parse that far.}
-\item{\code{userinfo}}{Whether the URL carries credentials.}
+\item{\code{userinfo}}{Whether the URL carries credentials. \code{FALSE} too when
+the URL is refused before they are read, as \code{"parse"} or for its
+scheme: \verb{ftp://user:password@files.example/} has \code{FALSE}.}
 \item{\code{host_kind}}{\code{"name"}, \code{"ipv4"} or \code{"ipv6"}, or \code{NA}.}
 \item{\code{address}}{For an address literal, \code{raddr}'s facts about it:
 its canonical text, reachability, category, embedded addresses and
@@ -70,7 +74,9 @@ it: \code{ssrfr} checks \code{good.example} and hands curl a rewritten URL that
 names only that host. \code{FALSE} says that \code{rurl} reports no such thing,
 not that every program reads the same host. \code{NA} is not known: the URL
 did not parse, or the installed \code{rurl} can't tell, as version 3.1
-can't.}
+can't. A \code{url} that names no host although it has a scheme, such as
+\verb{https:/a/b} with an \code{https} \code{base}, is judged by the URL it resolves
+to.}
 }
 }
 \description{
@@ -107,10 +113,12 @@ asks the system resolver, once, for every address of a name that passed
 the earlier checks, and classifies each one with its embedded addresses.
 The name is looked up as absolute, with a trailing root dot, so no DNS
 search domain is appended: \verb{http://intranet/} is never looked up as
-\code{intranet.corp.example}. One refused address refuses the whole set. A
+\code{intranet.corp.example}. On Linux, a name that only the hosts file has is not
+found this way. One refused address refuses the whole set. A
 resolver error, an empty answer or an answer that is not an address is
 the operational cause \code{"unresolvable"}. An address host, or a URL an
-earlier check refuses, is never resolved.
+earlier check refuses, is never resolved. The policy's \code{total_timeout} does
+not apply: an answer with thousands of addresses takes half a minute.
 
 \code{rurl} remembers the URLs it parsed. To inspect many in one session, see
 "Memory in a long session" in \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}}.
@@ -124,8 +132,9 @@ ssrf_inspect_url("http://[::ffff:169.254.169.254]/")$code
 ssrf_inspect_url("https://example.com/")
 
 # Lint a policy: does it reopen what it should, and nothing more?
-policy <- ssrf_policy(allow_ranges = "10.0.0.0/8", deny_hosts = ".corp")
-ssrf_inspect_url("http://10.1.2.3/", policy)$code
+policy <- ssrf_policy(allow_ranges = "10.0.0.5/32", deny_hosts = ".corp")
+ssrf_inspect_url("http://10.0.0.5/", policy)$code
+ssrf_inspect_url("http://10.0.0.6/", policy)$code
 ssrf_inspect_url("http://api.corp/", policy)$code
 
 # A redirect's Location, resolved against the previous hop.

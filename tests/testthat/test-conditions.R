@@ -84,5 +84,8 @@ test_that("no condition shows the query of a URL its call was given", {
 
 test_that("an unknown kind is refused", {
   expect_error(new_ssrfr_error("invalid_url", "message"), "unknown")
-  expect_error(new_ssrfr_error(c("invalid_policy", "invalid_from"), "m"))
+  expect_error(
+    new_ssrfr_error(c("invalid_policy", "invalid_from"), "m"),
+    "unknown"
+  )
 })

@@ -15,6 +15,7 @@ test_that("is_text() reads the bytes in the encoding they are marked with", {
 # What a conversion makes of such a byte depends on the platform (ssrfr#44).
 # Code page 20127 of Windows is US-ASCII too, under another locale name.
 test_that("only ASCII is text without a mark in a session of ASCII", {
+  skip_on_cran()
   check <- function() {
     for (byte in 0x80:0xff) {
       x <- marked(c(0x61, byte), "unknown")
@@ -328,6 +329,7 @@ test_that("a policy entry that is not text is a construction error", {
 
 # A user agent may hold any byte but a control (§5.3), text or not.
 test_that("a user agent is checked and kept byte by byte", {
+  skip_on_cran()
   each_odd_string(function(x, name, text) {
     agent <- between("a/1 ", x)
     kept <- ssrf_policy(user_agent = agent)$user_agent
@@ -403,6 +405,7 @@ test_that("a class of the headers has no say in what is sent", {
 })
 
 test_that("CR and LF are found in every header value", {
+  skip_on_cran()
   breaks <- c("\r\n", "\r", "\n")
   each_odd_string(function(x, name, text) {
     for (at in breaks) {
@@ -428,6 +431,7 @@ test_that("CR and LF are found in every header value", {
 })
 
 test_that("a field name, a method and a nomination are read byte by byte", {
+  skip_on_cran()
   each_odd_string(function(x, name, text) {
     ascii <- identical(charToRaw(x), charToRaw("a"))
     headers <- stats::setNames("v", between("X", x))

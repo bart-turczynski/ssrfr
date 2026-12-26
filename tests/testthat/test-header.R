@@ -143,6 +143,7 @@ test_that("the header buffer is segmented in linear time", {
 # the lines classified, where segmenting each growth whole costs sixty-four.
 # The work is counted, not timed, so the ratio holds on any runner.
 test_that("a header trickled a line at a time is segmented in linear work", {
+  skip_on_cran()
   work <- new.env(parent = emptyenv())
   read_lines <- header_lines
   classify <- classify_lines
@@ -351,6 +352,7 @@ test_that("an empty line after the final block is no field", {
 # mid-block, each growth measures, segments and parses as one reading of the
 # same bytes; and so does a buffer that does not extend the one before.
 test_that("a header measured as it grows reads as the whole measured once", {
+  skip_on_cran()
   reading <- function(header) {
     list(
       size = header_size(header),
@@ -472,6 +474,68 @@ test_that("a NUL byte or a line that is no field leaves no fields to read", {
     expect_identical(header_final(header), list(status = 302L, ended = FALSE))
     expect_null(header_fields(header))
     expect_null(refused_location_status(header))
+  }
+})
+
+# RFC 9110 §5.5, RFC 9112 §5.2 and §6.3 (ssrfr#60): what libcurl refuses only in
+# later versions.
+test_that("a CR inside a line, or a folded framing field, leaves no fields", {
+  fields <- function(...) {
+    header_fields(header_of(wire("HTTP/1.1 200 OK\r\n", ..., "\r\n")))
+  }
+  expect_null(fields("X: a\rSet-Cookie: b=c\r\n"))
+  expect_null(fields("X: a\r\r\n"))
+  expect_null(fields("X\r: a\r\n"))
+  expect_null(fields("Transfer-Encoding:\r\n chunked\r\n"))
+  expect_null(fields("Transfer-Encoding: chunked\r\n , gzip\r\n"))
+  expect_null(fields("content-length: 1\r\n\t0\r\n"))
+  # A line may end in LF alone, and a header on its way may end in a CR.
+  expect_identical(fields("X: a\n"), c(x = "a"))
+  growing <- header_of(wire("HTTP/1.1 200 OK\r\nX: a\r"))
+  expect_identical(header_fields(growing), c(x = "a"))
+  # Any other folded field is one value, with no space at either end.
+  expect_identical(
+    fields("Content-Type:\r\n text/html\r\n", "X: a\r\n\t b \r\n \r\n"),
+    c(`content-type` = "text/html", x = "a b")
+  )
+})
+
+test_that("a Content-Length is sound when it is one number", {
+  sound <- function(...) {
+    values <- c(character(), ...)
+    names(values) <- rep("content-length", length(values))
+    header_length_sound(c(x = "5abc", values))
+  }
+  expect_true(sound())
+  for (values in list("0", "5", "05", "5, 5", "5,05 ,\t5", c("5", "5"))) {
+    expect_true(sound(values), label = toString(values))
+  }
+  # libcurl holds a number below 2^63, which has 19 digits.
+  expect_true(sound(strrep("9", 18)))
+  expect_true(sound(paste0(strrep("0", 30), "5")))
+  for (large in c("9223372036854775808", strrep("9", 40))) {
+    expect_false(sound(large), label = large)
+  }
+  bad <- list(
+    "",
+    "5abc",
+    "0x5",
+    "-5",
+    "+5",
+    "1 0",
+    "5.0",
+    "5,",
+    ",5",
+    "5,,5",
+    "5;5",
+    "5, 10",
+    "5 5",
+    c("10", "5"),
+    c("5", ""),
+    "\u0665"
+  )
+  for (values in bad) {
+    expect_false(sound(values), label = toString(values))
   }
 })
 

@@ -191,9 +191,14 @@ format.ssrfr_outcome <- function(x, ...) {
 #' A refusal (class `ssrfr_refusal`) carries `code`, a reason code from
 #' `ssrf_vocabulary("reason_codes")`; an operational failure (class
 #' `ssrfr_failure`) carries `cause`, from `ssrf_vocabulary("causes")`. Both
-#' also carry `hop`, `host`, `address`, `url` (a display form with any userinfo
-#' redacted) and `detail`. Their `print()` and `format()` methods show no
-#' userinfo, query text, request header value, body or proxy value.
+#' also carry `hop`, `host`, `address`, `url` and `detail`. Their `print()` and
+#' `format()` methods show no userinfo, query text, request header value, body
+#' or proxy value.
+#'
+#' `url` is text for people, not a URL to use again. Userinfo is redacted in it,
+#' but the query and the fragment are there. It can end in `  [host: xn--...]`,
+#' the host as libcurl gets it, and for a URL that can't be parsed it is
+#' `<withheld: not a parseable URL>`.
 #'
 #' @param x A refusal or an operational failure.
 #'

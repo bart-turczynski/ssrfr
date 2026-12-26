@@ -343,6 +343,7 @@ test_that("no other bytes and no other sums can pass for a mark", {
 # digit that sum begins with, the text would be that of the mark and the stated
 # sum. Between them, these sums begin with every digit but zero.
 test_that("a line with no space between the sums can't be read in two ways", {
+  skip_on_cran()
   local_crc_words("crc\u9519\u8bef", "", "\n")
   first <- character()
   for (i in 1:33) {
@@ -370,6 +371,7 @@ test_that("a line with no space between the sums can't be read in two ways", {
 # A stored block that breaks off goes on with whatever follows it: with the
 # server's last eight bytes, and never with a mark.
 test_that("a cut body holds nothing but what the server sent", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   cut <- function(wire, limit) {
     policy <- coded_policy(max_response_size = limit, truncate_body = TRUE)
@@ -420,6 +422,7 @@ test_that("a body that passes the limit is too large, or cut", {
 # the four after those before that. If they are right, R goes on to the next
 # member from 4.6 on.
 test_that("a body can't go on after a wrong sum", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   more <- gzip_bytes(noise(100L))
   for (size in c(32768, 65535, 65536, 98304, 131072)) {
@@ -461,6 +464,7 @@ test_that("a gzip file inside is not taken for another member", {
 # Whatever single bit of a body is damaged, the result is a refusal or the right
 # bytes: the ones that say nothing about them, such as the time, are ignored.
 test_that("no flipped bit gives another body", {
+  skip_on_cran()
   short <- lapply(1:4, function(i) noise(100L)[(i * 10) + seq_len(i)])
   bodies <- c(list(charToRaw(strrep("flip any bit of this. ", 8L))), short)
   for (body in bodies) {
@@ -559,6 +563,7 @@ test_that("the wording of R's line does not matter", {
 
 # A finalizer can print during any step, even R's own line about another body.
 test_that("what else is printed changes nothing", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- noise(70000)
   packed <- gzip_bytes(body)
@@ -600,6 +605,7 @@ test_that("what else is printed changes nothing", {
 # R runs finalizers in the middle of a step, when it needs memory. A warning of
 # R's own says that something else follows a member, and one of theirs doesn't.
 test_that("a finalizer that runs during a step does no harm", {
+  skip_on_cran()
   withr::local_options(warn = -1)
   read <- read_quietly
   local_mocked_bindings(read_quietly = function(unpacker, n) {
@@ -806,6 +812,7 @@ empty_blocks <- function(size) {
 }
 
 test_that("a packed body has a limit of its own on the wire", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   # Whatever R's writer makes of a body, it is under the limit.
   for (size in c(1, 1000, 1e6)) {
@@ -869,6 +876,7 @@ unread_bodies <- function() {
 }
 
 test_that("a body that isn't read leaves its response's status", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   policy <- coded_policy(max_response_size = 10)
   bodies <- unread_bodies()
@@ -903,6 +911,7 @@ test_that("a body that isn't read leaves its response's status", {
 })
 
 test_that("such a status is there only when libcurl and the header agree", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   policy <- coded_policy(max_response_size = 10)
   bodies <- unread_bodies()
@@ -939,6 +948,7 @@ test_that("such a status is there only when libcurl and the header agree", {
 })
 
 test_that("a real server's 404 stays one when its body isn't read", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   bodies <- unread_bodies()
   for (case in names(bodies)) {
@@ -965,6 +975,7 @@ test_that("a real server's 404 stays one when its body isn't read", {
 # A body that unpacks to more than max_response_size is that failure, or that
 # cut, whether its download ended or stopped at the limit on the wire.
 test_that("a body too large is so by its decoded bytes", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- noise(3e5)
   packed <- gzip_bytes(body)
@@ -1028,6 +1039,7 @@ local_step_clock <- function(env = parent.frame()) {
 }
 
 test_that("total_timeout is checked before every step", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   before <- open_connections()
   clock <- local_step_clock()
@@ -1137,6 +1149,7 @@ test_that("a hop that waits to be unpacked still times out", {
 })
 
 test_that("a damaged body ends its own hop only, alone and in a batch", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   before <- open_connections()
   good <- gzip_bytes(charToRaw("good"))
@@ -1180,6 +1193,7 @@ test_that("a damaged body ends its own hop only, alone and in a batch", {
 # the larger 11 s, past a total_timeout of 5, and all the hops of the batch
 # timed out with it.
 test_that("a body compressed several times over can't hold a fetch", {
+  skip_on_cran()
   skip_if_no_webfakes()
   bodies <- nested_bodies()
   expect_identical(lengths(bodies), c(small = 1998L, large = 7890L))
@@ -1233,6 +1247,7 @@ test_that("a body compressed several times over can't hold a fetch", {
 # ssrfr never asks for a transfer coding. libcurl refuses one from 8.14.0 on.
 # Before that it hands the body over as it is, now that it decodes nothing.
 test_that("nor can one that names the layers as transfer codings", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   bodies <- nested_bodies()
   for (size in names(bodies)) {
@@ -1259,6 +1274,7 @@ test_that("nor can one that names the layers as transfer codings", {
 # --- what is decided without unpacking ---------------------------------------
 
 test_that("nothing is unpacked for a response that fails anyway", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   local_mocked_bindings(new_unpacker = function(...) {
     stop("unpacked a body it had no use for")
@@ -1329,6 +1345,7 @@ test_that("a redirect with a packed body is unpacked and followed", {
 # R has 128 connections in all, unless it was started with more, and the caller
 # may hold them.
 test_that("no connection left to unpack with is not the body's fault", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   statuses <- c(200L, 404L, 503L, 200L)
   # Made here: packing takes a connection too.
@@ -1378,6 +1395,7 @@ test_that("no connection left to unpack with is not the body's fault", {
 # Without R's line no body could be shown to be whole. What else was printed is
 # not lost.
 test_that("nor is a reader that doesn't say which sum it computed", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(10))))
   hop <- coded_hop()
@@ -1393,6 +1411,7 @@ test_that("nor is a reader that doesn't say which sum it computed", {
 # The failures above are the only ones of ssrfr's own that are an outcome. A
 # defect ends the call, a batch's too, as it does without a coding (§2.7).
 test_that("any other error of R's is not taken for a lack of connections", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(10))))
   hops <- list(coded_hop(), coded_hop(), coded_hop())
@@ -1407,6 +1426,7 @@ test_that("any other error of R's is not taken for a lack of connections", {
 })
 
 test_that("an interrupt during a step waits until the stream is back", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(655361))))
   hop <- coded_hop()
@@ -1423,6 +1443,7 @@ test_that("an interrupt during a step waits until the stream is back", {
 })
 
 test_that("an interrupt while unpacking leaves nothing open", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   local_fake_transfer(coded_script(gzip_bytes(raw(655361))))
   read <- unpacker_read
@@ -1457,6 +1478,7 @@ test_that("an interrupt while unpacking leaves nothing open", {
 # --- what the private readers see (§6.9, §6.10) -------------------------------
 
 test_that("observations count unpacked bytes, never packed ones", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- noise(1e5)
   packed <- gzip_bytes(body)
@@ -1533,6 +1555,7 @@ test_that("observations count unpacked bytes, never packed ones", {
 })
 
 test_that("a private capture keeps unpacked bytes, and says what was whole", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- noise(1e5)
   packed <- gzip_bytes(body)

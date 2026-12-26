@@ -23,7 +23,9 @@ trailer fields of a chunked body; a value that is not valid UTF-8 is
 kept byte for byte and marked \code{"bytes"}) and \code{body} (the decoded
 body, a raw vector; \code{rawToChar(response$body)} reads text). Its
 \code{print()} and \code{format()} show only the status, the media type and the
-body size, never the body or another header value.
+body size, never the body or another header value. In a list column of a
+data frame, base R prints the fields of a response, a refusal or a failure
+itself and withholds nothing.
 
 Under a policy with \code{truncate_body = TRUE}, a response also carries
 \code{truncated}, \code{TRUE} when \code{body} holds only the first
@@ -38,13 +40,25 @@ A failure carries \code{cause}, from \code{ssrf_vocabulary("causes")}:
 \code{"connect-failed"}, \code{"timeout"}, \code{"tls-failed"}, \code{"pin-mismatch"},
 \code{"response-too-large"} or \code{"protocol-error"}. Its \code{detail} lists each
 address tried and how the attempt ended, and names the limit that was
-reached. A \code{"response-too-large"} failure whose \code{detail$check} is
-\code{"decoded-bytes"} (the body exceeded \code{max_response_size}) also carries
-\code{detail$status}, the final response's status, which
-\code{binding$state$status} records too, and \code{detail$observed_bytes}, the
-decoded body bytes read when it passed the limit. So a \code{404} with a large
-body stays distinguishable from a large \code{200}. A compressed body stopped
-for its size on the wire (\code{"compressed-bytes"}) carries the status alone.
+reached; when every address failed or ran into \code{connect_timeout},
+\code{detail$check} is \code{"failover-exhausted"} and no limit is named. A
+\code{"response-too-large"} failure whose \code{detail$check} is \code{"decoded-bytes"}
+(the body exceeded \code{max_response_size}) also carries \code{detail$status}, the
+final response's status, which \code{binding$state$status} records too, and
+\code{detail$observed_bytes}, the decoded body bytes read when it passed the
+limit. So a \code{404} with a large body stays distinguishable from a large
+\code{200}. A compressed body stopped for its size on the wire
+(\code{"compressed-bytes"}) carries the status alone.
+
+A \code{"protocol-error"} whose \code{detail$check} is \code{"header"} is a response whose
+header is not valid HTTP. So is one that does not say plainly where its
+body ends, since a body cut short could then look whole: its
+\code{Content-Length} values differ, are no number or are too large, or a
+\code{Content-Length} or \code{Transfer-Encoding} goes on in a second line.
+
+A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
+two \code{Location} fields that differ. The failure names no status;
+\code{binding$state$status} has it.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
 that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
@@ -65,7 +79,9 @@ again: the connection is pinned to the validated address while TLS, the
 \code{Host} header and certificate verification stay bound to the hostname.
 Certificate verification is never weakened, no proxy is used whatever the
 environment says, redirects are not followed, and the request goes over
-HTTP/1.1 on a new connection that is closed when the fetch returns.
+HTTP/1.1 on a new connection that no other request uses. It is closed when
+the fetch returns, except that some versions of libcurl keep an \code{https}
+connection open until R's garbage collector runs.
 }
 \details{
 A binding is single-use. \code{ssrf_fetch()} spends it on entry, so a second
@@ -75,7 +91,8 @@ limit the caller set with \code{\link[=setTimeLimit]{setTimeLimit()}} ends the c
 an interrupt does, and closes the connection.
 
 The spent binding stays readable: its \code{state} records the response status,
-the \code{Location} field, the address the connection was pinned to, the
+the \code{Location} field and how many of them there were (\code{location_count}), the
+address the connection was pinned to, the
 \code{Accept-Encoding} value \code{ssrfr} asked libcurl to send on that connection
 (\code{accept_encoding}), each address tried, when the fetch \code{started} and the
 seconds its chain has used (\code{elapsed}): in lookups and fetches,
@@ -83,8 +100,9 @@ seconds its chain has used (\code{elapsed}): in lookups and fetches,
 from the call that fetched the binding, so it is near 0 unless the hop was
 prepared inside that call or waited in \code{\link[=ssrf_fetch_batch]{ssrf_fetch_batch()}}, and \code{NULL}
 before. A recorded status alone does not mean the fetch succeeded: a
-\code{"redirect-limit"} refusal and a body that \code{ssrfr} gave up on record one
-too.
+\code{"redirect-limit"} refusal records one too, and so does a body that was too
+large or could not be unpacked. A fetch that ran out of time records one only
+when the whole response had arrived by then.
 
 When a name resolved to several addresses, they are tried in the order
 the resolver returned them, moving on only when a connection could not be
@@ -93,6 +111,8 @@ confirms from libcurl's trace that the connection went to the pinned
 address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
 another address. An attempt that ran out of time before libcurl began to
 connect has nothing to confirm, and counts as a connection that timed out.
+From version 8.21 on, libcurl no longer says enough to tell that apart, and
+such a fetch fails as \code{"pin-mismatch"} too.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a
@@ -144,12 +164,12 @@ policy out of production code.
 }
 
 \examples{
+\dontrun{
 binding <- ssrf_prepare_hop(
-  "https://93.184.216.34/",
+  "https://example.com/",
   ssrf_policy(),
   request = list()
 )
-\dontrun{
 response <- ssrf_fetch(binding)
 response
 response$status

@@ -117,6 +117,7 @@ compare_transfers <- function(port, script, answers = list()) {
 }
 
 test_that("the fake transfer returns and calls what the wrapper does", {
+  skip_on_cran()
   head <- wire(
     "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
   )
@@ -198,12 +199,14 @@ test_that("the fake transfer returns and calls what the wrapper does", {
 })
 
 test_that("the fake transfer fails to connect as the wrapper does", {
+  skip_on_cran()
   got <- compare_transfers(free_port(), unconnected_script())
   expect_identical(got$fake, got$real)
   expect_identical(got$real$result$error, "curl_error_couldnt_connect")
 })
 
 test_that("the fake transfer dials the address its options pin", {
+  skip_on_cran()
   opts <- function(url, address) {
     host <- curl::curl_parse_url(url)$host
     list(url = url, connect_to = pin_entry(host, address))

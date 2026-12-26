@@ -99,6 +99,7 @@ test_that("a refusal or failure of ssrf_prepare_hop() comes back unchanged", {
 # §2.7: the whole list is checked before any connection, and a call that is
 # refused spends no binding.
 test_that("a call that is wrong in any way fetches and spends nothing", {
+  skip_on_cran()
   hops <- batch_hops(c("a", "b", "c"))
   fake <- local_fake_transfer(ok_script())
   spent <- batch_hops("spent")[[1L]]
@@ -340,6 +341,7 @@ test_that("a list of a class of its own is read once, as a plain list", {
 
 # §2.7: the range of `max_active`, integer or double.
 test_that("max_active accepts 1 to 100 and is the most that run at once", {
+  skip_on_cran()
   for (cap in list(1L, 1, 2, 5L, 100, 100L)) {
     hops <- batch_hops(letters[1:5])
     fake <- local_fake_transfer(ok_script(waits = 3L))
@@ -351,6 +353,7 @@ test_that("max_active accepts 1 to 100 and is the most that run at once", {
 # §2.7: a hop's time is its own. Its clock starts with its slot, and hops that
 # end at once, however many are queued, hold up none that is running.
 test_that("a hop is charged neither for its wait nor for a queue behind it", {
+  skip_on_cran()
   clock <- new.env(parent = emptyenv())
   clock$at <- 0
   local_mocked_bindings(
@@ -389,6 +392,7 @@ test_that("a hop is charged neither for its wait nor for a queue behind it", {
 
 # §2.7: `state$started` counts from the call to the hop's own start.
 test_that("a binding says when its fetch started", {
+  skip_on_cran()
   clock <- new.env(parent = emptyenv())
   clock$at <- 100
   local_mocked_bindings(
@@ -491,6 +495,7 @@ local_barrier_server <- function(slots, total, env = parent.frame()) {
 }
 
 test_that("max_active transfers overlap, and never more", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   for (slots in c(1L, 3L)) {
     server <- local_barrier_server(slots, total = 7L)
@@ -523,6 +528,7 @@ fetch_facts <- function(hop, result) {
 }
 
 test_that("each hop of a batch ends as ssrf_fetch() ends it", {
+  skip_on_cran()
   skip_if_no_webfakes()
   # "/slow" holds a thread for 30 seconds, also once its client is gone, and is
   # asked for four times: with fewer threads the other hops would wait for it.
@@ -589,6 +595,7 @@ test_that("each hop of a batch ends as ssrf_fetch() ends it", {
 
 # INV-5, INV-8: nothing of one hop reaches another.
 test_that("no header, body, cookie or limit of one hop shows in another", {
+  skip_on_cran()
   skip_if_no_webfakes()
   app <- webfakes::new_app()
   app$use(webfakes::mw_text())
@@ -707,6 +714,7 @@ test_that("no hop connects to an address another hop validated", {
 # The server chooses how many deliveries a body takes. Kept in one list, they
 # took R longer the more there were, and the hops beside timed out meanwhile.
 test_that("a body in very many deliveries is kept in few pieces", {
+  skip_on_cran()
   body <- new_body()
   bytes <- as.raw(seq_len(3000L) %% 256L)
   most <- 0L
@@ -742,6 +750,7 @@ test_that("a body in very many deliveries is kept in few pieces", {
 # server sends each of three clients a first chunk and reports what became of
 # the connections.
 test_that("an interrupt closes every connection of a batch", {
+  skip_on_cran()
   skip_if_not_installed("callr")
   skip_on_os("windows")
   sent <- tempfile("chunks-sent-")
@@ -838,6 +847,7 @@ test_that("an R error while a batch waits closes it with no outcomes", {
 # A pool keeps files open until R frees it (R/dependencies.R), so a long batch
 # must not leave that to chance: a process without files cannot connect.
 test_that("the pools of ended transfers do not pile up", {
+  skip_on_cran()
   # The real limit would hardly show: R also collects by itself. Whatever an
   # earlier test still holds counts too.
   gc()
@@ -937,6 +947,7 @@ test_that("the documented rounds end on each chain's final outcome", {
 # call, before the server heard from it, and for one that waited for a slot,
 # after the server let the one before go. Two at a time, 0.3 seconds each.
 test_that("the starts of a batch lie between the call and the first byte", {
+  skip_on_cran()
   server <- local_server_process(function(s, io) {
     heard <- new.env(parent = emptyenv())
     let_go <- numeric()

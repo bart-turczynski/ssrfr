@@ -300,6 +300,13 @@ test_that("a hop carries exactly the pinned libcurl options", {
   expect_identical(setopt[[2L]]$noprogress, 0L)
 })
 
+# A limit in seconds may be larger than libcurl's milliseconds can hold.
+test_that("a timeout is at least 1 ms and at most what an integer holds", {
+  expect_identical(as_timeout_ms(1e-9), 1L)
+  expect_identical(as_timeout_ms(1.5), 1500L)
+  expect_identical(as_timeout_ms(1e10), .Machine$integer.max)
+})
+
 test_that("limits and the request plan reach the options", {
   local_mocked_bindings(dep_nslookup = function(query) "93.184.216.34")
   policy <- ssrf_policy(
@@ -313,7 +320,7 @@ test_that("limits and the request plan reach the options", {
     policy,
     request = list(
       method = "PATCH",
-      headers = c(`X-A` = "1", `X-Empty` = ""),
+      headers = c(`X-A` = "1", `X-Empty` = "", `X-Blank` = " \t "),
       body = "payload"
     )
   )
@@ -330,7 +337,7 @@ test_that("limits and the request plan reach the options", {
   # Fields libcurl would add on its own are suppressed (§2.3).
   expect_identical(
     opts$httpheader,
-    c("X-A: 1", "X-Empty;", "Accept:", "Content-Type:", "Expect:")
+    c("X-A: 1", "X-Empty;", "X-Blank;", "Accept:", "Content-Type:", "Expect:")
   )
   # The connect timeout never exceeds what is left of the total.
   opts <- transport_options(b, "93.184.216.34", 0.5, caps_modern)

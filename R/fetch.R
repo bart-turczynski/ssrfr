@@ -33,7 +33,9 @@ connected_cause <- function(error) {
 #' `Host` header and certificate verification stay bound to the hostname.
 #' Certificate verification is never weakened, no proxy is used whatever the
 #' environment says, redirects are not followed, and the request goes over
-#' HTTP/1.1 on a new connection that is closed when the fetch returns.
+#' HTTP/1.1 on a new connection that no other request uses. It is closed when
+#' the fetch returns, except that some versions of libcurl keep an `https`
+#' connection open until R's garbage collector runs.
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
@@ -42,7 +44,8 @@ connected_cause <- function(error) {
 #' an interrupt does, and closes the connection.
 #'
 #' The spent binding stays readable: its `state` records the response status,
-#' the `Location` field, the address the connection was pinned to, the
+#' the `Location` field and how many of them there were (`location_count`), the
+#' address the connection was pinned to, the
 #' `Accept-Encoding` value `ssrfr` asked libcurl to send on that connection
 #' (`accept_encoding`), each address tried, when the fetch `started` and the
 #' seconds its chain has used (`elapsed`): in lookups and fetches,
@@ -50,8 +53,9 @@ connected_cause <- function(error) {
 #' from the call that fetched the binding, so it is near 0 unless the hop was
 #' prepared inside that call or waited in [ssrf_fetch_batch()], and `NULL`
 #' before. A recorded status alone does not mean the fetch succeeded: a
-#' `"redirect-limit"` refusal and a body that `ssrfr` gave up on record one
-#' too.
+#' `"redirect-limit"` refusal records one too, and so does a body that was too
+#' large or could not be unpacked. A fetch that ran out of time records one only
+#' when the whole response had arrived by then.
 #'
 #' When a name resolved to several addresses, they are tried in the order
 #' the resolver returned them, moving on only when a connection could not be
@@ -60,6 +64,8 @@ connected_cause <- function(error) {
 #' address; if it cannot, the fetch fails as `"pin-mismatch"` without trying
 #' another address. An attempt that ran out of time before libcurl began to
 #' connect has nothing to confirm, and counts as a connection that timed out.
+#' From version 8.21 on, libcurl no longer says enough to tell that apart, and
+#' such a fetch fails as `"pin-mismatch"` too.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a
@@ -123,7 +129,9 @@ connected_cause <- function(error) {
 #'   kept byte for byte and marked `"bytes"`) and `body` (the decoded
 #'   body, a raw vector; `rawToChar(response$body)` reads text). Its
 #'   `print()` and `format()` show only the status, the media type and the
-#'   body size, never the body or another header value.
+#'   body size, never the body or another header value. In a list column of a
+#'   data frame, base R prints the fields of a response, a refusal or a failure
+#'   itself and withholds nothing.
 #'
 #'   Under a policy with `truncate_body = TRUE`, a response also carries
 #'   `truncated`, `TRUE` when `body` holds only the first
@@ -138,13 +146,25 @@ connected_cause <- function(error) {
 #'   `"connect-failed"`, `"timeout"`, `"tls-failed"`, `"pin-mismatch"`,
 #'   `"response-too-large"` or `"protocol-error"`. Its `detail` lists each
 #'   address tried and how the attempt ended, and names the limit that was
-#'   reached. A `"response-too-large"` failure whose `detail$check` is
-#'   `"decoded-bytes"` (the body exceeded `max_response_size`) also carries
-#'   `detail$status`, the final response's status, which
-#'   `binding$state$status` records too, and `detail$observed_bytes`, the
-#'   decoded body bytes read when it passed the limit. So a `404` with a large
-#'   body stays distinguishable from a large `200`. A compressed body stopped
-#'   for its size on the wire (`"compressed-bytes"`) carries the status alone.
+#'   reached; when every address failed or ran into `connect_timeout`,
+#'   `detail$check` is `"failover-exhausted"` and no limit is named. A
+#'   `"response-too-large"` failure whose `detail$check` is `"decoded-bytes"`
+#'   (the body exceeded `max_response_size`) also carries `detail$status`, the
+#'   final response's status, which `binding$state$status` records too, and
+#'   `detail$observed_bytes`, the decoded body bytes read when it passed the
+#'   limit. So a `404` with a large body stays distinguishable from a large
+#'   `200`. A compressed body stopped for its size on the wire
+#'   (`"compressed-bytes"`) carries the status alone.
+#'
+#'   A `"protocol-error"` whose `detail$check` is `"header"` is a response whose
+#'   header is not valid HTTP. So is one that does not say plainly where its
+#'   body ends, since a body cut short could then look whole: its
+#'   `Content-Length` values differ, are no number or are too large, or a
+#'   `Content-Length` or `Transfer-Encoding` goes on in a second line.
+#'
+#'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
+#'   two `Location` fields that differ. The failure names no status;
+#'   `binding$state$status` has it.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
 #'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
@@ -162,12 +182,12 @@ connected_cause <- function(error) {
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.
 #'
 #' @examples
+#' \dontrun{
 #' binding <- ssrf_prepare_hop(
-#'   "https://93.184.216.34/",
+#'   "https://example.com/",
 #'   ssrf_policy(),
 #'   request = list()
 #' )
-#' \dontrun{
 #' response <- ssrf_fetch(binding)
 #' response
 #' response$status
@@ -187,21 +207,22 @@ ssrf_fetch <- function(binding) {
   fetch_entry(binding, NULL)
 }
 
-fetch_entry <- function(binding, obs, private = NULL) {
+# `fn` is the exported function an error names.
+fetch_entry <- function(binding, obs, private = NULL, fn = "ssrf_fetch") {
   # Before `binding` is evaluated: preparing it is part of the call.
   called <- now()
   if (!inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
       "`binding` must be a binding returned by ssrf_prepare_hop().",
-      fn = "ssrf_fetch"
+      fn = fn
     )
   }
   if (!isTRUE(binding$state$fetchable)) {
     abort_ssrfr(
       "spent_binding",
       "This binding was already fetched; prepare the hop again.",
-      fn = "ssrf_fetch"
+      fn = fn
     )
   }
   spend_binding(binding)
@@ -455,7 +476,8 @@ body_measured <- function(chunks) {
 
 # --- the callbacks ------------------------------------------------------------
 
-# What the callbacks of one attempt record, before any has run. `body` is the
+# What the callbacks of one attempt record, before any has run. `sent` says that
+# the trace showed a byte of the request leaving. `body` is the
 # decoded body, and `packed`, NULL for a body with no coding, the bytes of one
 # that has any, as the server sent them. `plain` says that the header was read
 # and names none, and `unpacked` that all of `packed` was unpacked and found
@@ -464,6 +486,7 @@ attempt_address_seen <- function() {
   seen <- new.env(parent = emptyenv())
   seen$trace <- character()
   seen$taken <- character()
+  seen$sent <- FALSE
   seen$header <- new_header()
   seen$body <- new_body()
   seen$packed <- NULL
@@ -507,11 +530,14 @@ attempt_address_header_check <- function(seen, policy, binding) {
 # The debug callback, which keeps the trace's `Trying` and `Connected to`
 # lines, and those that say what libcurl took in place of the host
 # (pin_taken()). Only type 0 is libcurl's own text; headers and data have
-# others. Every text match here is byte by byte: a trace line may carry
-# obs-text, and a failed translation would warn with the line's bytes
-# (INV-12).
+# others, 2 and 4 when they are the request's. Every text match here is byte by
+# byte: a trace line may carry obs-text, and a failed translation would warn
+# with the line's bytes (INV-12).
 attempt_address_debug <- function(seen) {
   function(type, msg) {
+    if (type %in% c(2L, 4L)) {
+      seen$sent <- TRUE
+    }
     if (type == 0L) {
       text <- tryCatch(rawToChar(msg), error = function(e) "")
       lines <- strsplit(text, "\n", fixed = TRUE, useBytes = TRUE)[[1L]]
@@ -762,17 +788,33 @@ attempt_address_never_began <- function(seen, transfer, address) {
 # the limit reached (`seen$abort`) or the callback's failure
 # (`transfer$failed`), which attempt_address_recorded() reads.
 attempt_address_unconnected <- function(seen, transfer) {
-  connected <- transfer$connect > 0 ||
-    any(startsWith(seen$trace, "Connected to "))
-  if (!transfer$aborted && !is.null(transfer$error) && !connected) {
-    timed_out <- transfer$error == "curl_error_operation_timedout"
-    return(new_account(
-      if (timed_out) "connect-timeout" else "connect-failed",
-      10L,
-      pin = if (length(seen$trace)) "match" else "absent"
-    ))
+  if (transfer$aborted || is.null(transfer$error)) {
+    return(NULL)
   }
-  NULL
+  timed_out <- transfer$error == "curl_error_operation_timedout"
+  opened <- transfer$connect > 0 ||
+    any(startsWith(seen$trace, "Connected to "))
+  if (opened && !(timed_out && attempt_address_unsent(seen, transfer))) {
+    return(NULL)
+  }
+  new_account(
+    if (timed_out) "connect-timeout" else "connect-failed",
+    10L,
+    pin = if (length(seen$trace)) "match" else "absent"
+  )
+}
+
+# Whether nothing of the request left on a connection that was opened, so that
+# another address may still be tried (§2.5). A peer can accept the connection
+# and then not answer the TLS handshake. libcurl gives that up at the connect
+# timeout, and most versions report the connection as made (ssrfr#51). libcurl
+# sets `pretransfer` before it sends a request and traces what it has sent;
+# both have to say that it sent nothing, and no byte of a response may be there.
+attempt_address_unsent <- function(seen, transfer) {
+  isTRUE(attempt_times(transfer)[["pretransfer"]] == 0) &&
+    !seen$sent &&
+    !length(transfer$headers) &&
+    !seen$body_started
 }
 
 # The account of a connected attempt that failed with `cause`; `...` are
@@ -930,6 +972,11 @@ attempt_address_response <- function(seen, transfer, binding) {
   }
   headers <- parsed$headers
   status <- as.integer(transfer$status)
+  # A response that never has a body needs no length (RFC 9112 §6.3).
+  bodiless <- binding$request$method == "HEAD" || status %in% c(204L, 304L)
+  if (!bodiless && !header_length_sound(headers)) {
+    return(attempt_address_ended("protocol-error", 12L, "header"))
+  }
   locations <- header_locations(headers)
   # §2.3, §6.6: more than one Location field line. The binding records the
   # status and the count, and no target.
@@ -1107,6 +1154,13 @@ format.ssrfr_response <- function(x, ...) {
     "<ssrfr_response>",
     paste0("  status: ", x$status),
     paste0("  type: ", if (is.na(type)) "none" else type),
-    paste0("  body: ", length(x$body), " bytes (read it with $body)")
+    paste0(
+      "  body: ",
+      if (isTRUE(x$truncated)) "the first ",
+      length(x$body),
+      " bytes",
+      if (isTRUE(x$truncated)) " of a larger one",
+      " (read it with $body)"
+    )
   )
 }

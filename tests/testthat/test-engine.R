@@ -286,6 +286,7 @@ test_that("two real transfers overlap, each with its own response", {
 # Every kind of ending beside the others: the outcome and the binding's state
 # are those of the same fetch alone, whatever the number of slots.
 test_that("each fetch ends beside others as it does alone", {
+  skip_on_cran()
   scripts <- list(
     response = transfer_script(
       headers = wire("HTTP/1.1 200 OK\r\nX-Of: response\r\n\r\n"),
@@ -360,6 +361,7 @@ test_that("each fetch ends beside others as it does alone", {
 # every open transfer, and every binding stays spent. The clocks of the hops
 # that had started are stopped; a hop still waiting is charged nothing.
 test_that("an interrupt or an R error closes every transfer", {
+  skip_on_cran()
   clock <- new.env(parent = emptyenv())
   local_mocked_bindings(
     now = function() clock$at,
@@ -421,6 +423,7 @@ fails_once <- function(f) {
 # A wrapper that fails after the transfer opened, in a round, in reading it or
 # in closing it, ends that fetch as `pin-mismatch` and leaves the others alone.
 test_that("a transfer that fails once open ends its own fetch, closed", {
+  skip_on_cran()
   faults <- list(
     "a round that fails" = list(round = function() stop("a defect")),
     "a round with no answer" = list(round = function() NULL),

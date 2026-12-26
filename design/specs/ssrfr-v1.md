@@ -154,8 +154,10 @@ for their vendored matchers, which would keep an L0 check running as a gate
 | **L2** guarded | DNS + TCP | a refusal or a binding (§2) | the connection went to an address that was validated |
 
 *Clarified 2026-09-24:* "every address this host resolved to" means every
-address the single resolver call returned. That set is shaped by the hosts file,
-the name-service configuration and address-selection filtering; `ssrfr` does not
+address the single resolver call returned. That set is shaped by the hosts file
+(not on Linux, where the root dot of an absolute name keeps it from matching;
+*noted 2026-12-26*, #58), the name-service configuration and address-selection
+filtering; `ssrfr` does not
 claim it is every record the zone publishes (INV-4).
 
 The layers MUST be exposed as distinct layers. Collapsing them is
@@ -324,8 +326,11 @@ with `ssrf_extract_sensitive()` (§6.10). *Amended 2026-12-18.*
 **Security identity** — what was authorized:
 
 - the canonical origin: scheme, hostname, port, **excluding userinfo**
-  (INV-8 requires credentials to be droppable, so they MUST NOT be capturable in
-  a binding)
+  (INV-8 requires credentials to be droppable, so they MUST NOT be part of the
+  origin). A binding does hold the credentials of its request: its headers and,
+  under `allow_userinfo = TRUE`, the userinfo in `binding$url`, which printing
+  withholds (*clarified 2026-12-26*, #58; was "MUST NOT be capturable in a
+  binding")
 - the policy and hop context under which evaluation occurred
 - the validated address set, and the selected pinned address
 - the TLS verification settings, which MUST remain bound to the hostname (INV-9)
@@ -398,9 +403,10 @@ whose response is not a followed redirect is an operational error.
 
 A recorded status does not by itself mean a successful response. A binding
 also records the status of a fetch that ended without one: a 3xx refused as
-`redirect-limit` (§12 step 13), and a body that passed a size limit or could not
-be unpacked (§6.6). Success is recorded separately, and only a binding that
-records it is accepted as `from`, so neither of these is, whatever its status.
+`redirect-limit` (§12 step 13), a body that passed a size limit or could not
+be unpacked (§6.6), and a response whose time ran out only at the last look at
+the clock. Success is recorded separately, and only a binding that records it is
+accepted as `from`, so none of these is, whatever its status.
 *Amended 2026-10-21* (`SSRF-hotiouqk`) *and 2026-12-25* (#40). A 2xx body that §5.3's `truncate_body` returns
 cut at the limit is a response, and its binding records success; a 2xx is
 never a followed redirect, so it is not accepted as `from` either. *Amended
@@ -461,7 +467,8 @@ body is also non-carryable across origins in v1. Transport-controlled routing an
 framing fields MUST NOT be accepted as caller-supplied headers at all, matched
 case-insensitively: `Host`, `Connection`, `Proxy-Connection`, `Keep-Alive`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length`,
-`Accept-Encoding` (the transport sets it, to what §5.3 accepts) and
+`Accept-Encoding` (the transport sets it, to what §5.3 accepts),
+`User-Agent` (the policy sets it, §5.3; *listed 2026-12-26*, #58) and
 `Expect` (the transport suppresses it: under `100-continue` a `417` makes libcurl
 send the request a second time, against §2.5), plus any name beginning with `:`
 (HTTP/2 and HTTP/3 pseudo-headers). *Amended 2026-09-26* (`Expect` added;
@@ -537,7 +544,13 @@ and carries no ability to open a connection.
   `connect_to` does not fail over (`r-binding.md` §4.3). Callers never observe it
   as a second use. Failover advances only after an attempt that
   ended before a connection was established, so no request byte reached any
-  peer; an elapsed `connect_timeout` is such an attempt. Every other outcome ends
+  peer; an elapsed `connect_timeout` is such an attempt. A connection is
+  established once its TLS handshake is done, so a peer that accepts and then
+  leaves the handshake unanswered is no obstacle to the next address. libcurl
+  says so in different words by version, so `ssrfr` takes an attempt that timed
+  out on an open connection for such a one only when libcurl's `pretransfer`
+  timer is 0, its trace shows no byte of the request and no byte of a response
+  arrived (*clarified 2026-12-26*, #51). Every other outcome ends
   the fetch with its own cause (§6.6). `pin-mismatch` is never followed by
   another attempt: it means the pin did not hold, and a further attempt would
   open a further unvalidated connection. Attempts follow the order the resolver
@@ -574,7 +587,9 @@ and carries no ability to open a connection.
 - **A wall-clock expiry SHOULD be set, with a short default.** This is
   **correctness, not security**: a stale binding still pins to an address that was
   validated, so using one late is not a bypass. It is a surprise, because the
-  host's DNS answer may legitimately have moved since.
+  host's DNS answer may legitimately have moved since. v1 sets none (*recorded
+  2026-12-26*, #58): the application calls both `prepare` and the fetch, so it
+  decides how old a binding may get, and the help says that one does not expire.
 
 **What a spent binding records for its hop record.** **[ratified]** This
 paragraph is the whole of the 2026-11-17 amendment to §2.5; the list above
@@ -977,7 +992,7 @@ differently and MUST be separately testable.
 | 1b. Indeterminate reachability | address | `raddr` fact | reachability is `NA` for a non-multicast outer address or for any embedding | 1 |
 | 1c. Embedded reachability | address | `raddr` fact | any row of `addr_embeddings(addr)` is `FALSE` | 1 |
 | 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table | 4, reopened only by `allow_provider_endpoints` (§5.0) |
-| 3. Range rules | address | caller policy | matches `deny_ranges` | 2 |
+| 3. Range rules | address | caller policy | the address, or an address embedded in it, matches `deny_ranges` | 2 |
 | 4. Hostname rules | hostname | caller policy | matches `deny_hosts` | 2 |
 | 5. Metadata hostnames | hostname | built-in `ssrfr` data | matches the built-in metadata hostname list | 4 |
 
@@ -1000,7 +1015,10 @@ operator's network-specific prefix (RFC 6052 §2.2) is invisible in the address,
 so an address under one is graded as its outer address only. `raddr` can read an
 address under a prefix the caller asserts, but v1 exposes no policy field for it.
 `ssrfr`'s embedding guarantee is limited to recognized prefixes and MUST be
-documented that way.
+documented that way. In the local-use range `64:ff9b:1::/48` `raddr` reads the
+layout of a 48-bit prefix only. The range is refused by default; for an operator
+who uses a longer prefix there and opens the range, the embedded address is misread,
+which MUST be documented too (*noted 2026-12-26*, #58).
 
 **Multicast (gate 1a).** The outer `multicast` category determines the
 tier-4 refusal independently of global reachability. For `224.0.0.1` and
@@ -1020,10 +1038,11 @@ each row cites current vendor documentation and a kind (`instance-metadata` or
 documentation was retrieved and quotes, verbatim, the vendor sentence that names
 the address. Both kinds report the one public code `cloud-metadata`
 (§6.5); the kind is operator detail. `linklint`'s ten-row table
-(`packages/core/src/data/cloud-metadata.ts`) is the starting point, plus four
+(`packages/core/src/data/cloud-metadata.ts`) is the starting point, plus five
 `instance-metadata` rows it lacks: Scaleway's `169.254.42.42` and `fd00:42::42`,
-and Linode's `fd00:a9fe:a9fe::1` and `fe80::a9fe:a9fe`. Gate 1a already refuses
-all four; the rows give them the `cloud-metadata` code and §5.0's narrowing,
+Linode's `fd00:a9fe:a9fe::1` and `fe80::a9fe:a9fe`, and `fd00:c1::a9fe:a9fe`,
+where Oracle Cloud listens on network cards with IPv6 only. Gate 1a already
+refuses all five; the rows give them the `cloud-metadata` code and §5.0's narrowing,
 under which only `allow_provider_endpoints` reopens them (*amended
 2026-11-16*, was an exact `allow_ranges` entry, `SSRF-ntxhdswq`). *Ratified 2026-09-25* (`SSRF-qttneqxp`). Ownership:
 `ssrfr`, per `raddr`'s architecture and the §4 amendment.
@@ -1037,6 +1056,15 @@ Gate 2 does not read the 6to4, Teredo and ISATAP rows: their embedded address is
 tunnel underlay, not a destination (INV-13, corollary), so
 `2002:a9fe:a9fe::1` refuses as `6to4`, not `cloud-metadata`. *Amended
 2026-09-25* (was "every row"; `SSRF-qttneqxp`).
+
+Gate 3 reads the address and every row of `addr_embeddings(addr)`, of any kind,
+as gate 1c does, and refuses as `range-denied` when any of them lies in a deny
+range (INV-13, INV-14). A tunnel's underlay counts here, unlike in gate 2:
+the packets go to an address the caller denied. 6to4 and Teredo never get this
+far, because tier 1 refuses them. An IPv6 deny range matches the outer address
+only, so it says nothing about the IPv4 address on its own. An operator's own
+NAT64 prefix stays a residual here too: to close it, the operator denies that
+prefix. *Amended 2026-12-26*.
 
 **ISATAP-wrapped provider endpoints are a documented residual.** An ISATAP
 address under a global prefix whose locator is WireServer `168.63.129.16`, such
@@ -1086,7 +1114,7 @@ dimension.
 | Tier | Address dimension | Hostname dimension |
 |---|---|---|
 | **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2) | — |
-| **2. Caller deny** | `deny_ranges` | `deny_hosts` |
+| **2. Caller deny** | `deny_ranges`, for the address and for any address embedded in it (§5, gate 3) | `deny_hosts` |
 | **3. Caller allow** | `allow_ranges` — overrides tier 4 for the matched addresses only | `allow_hosts` — overrides tier 4 for the matched name only |
 | **4. Built-in** | `addr_global_reachability()` is `FALSE`; multicast | the built-in metadata hostname list |
 
@@ -1132,8 +1160,12 @@ This section is the only statement of precedence. §5.3 and INV-14 refer to it.
   wrapped inside that prefix, including `64:ff9b::a9fe:a9fe` → `169.254.169.254`:
   the `pydantic-ai` NAT64 chain INV-13 cites, reopened by configuration. The
   converse is an accepted v1 limit: `allow_ranges = "10.0.0.0/8"` does not
-  authorize the NAT64 or 6to4 form of `10.0.0.5`; the caller must use the direct
-  address. The rule requires `raddr` to report that a `FALSE` came from an
+  authorize the NAT64 or 6to4 form of `10.0.0.5`, nor any other form in §6.5's
+  list of embedding kinds; the caller must use the direct address. So a deny range
+  is read against the address and all it embeds, and an allow range against the
+  address alone: `allow_ranges = "::ffff:0:0/96"` admits the IPv4-mapped form of
+  an address the built-in rules admit, and of no other, and a deny range on that
+  address still refuses it. *Clarified 2026-12-26*. The rule requires `raddr` to report that a `FALSE` came from an
   embedding. **[verified]** 2026-09-24: `addr_embeddings()` returns each
   embedding's kind and extracted address, and `addr_global_reachability()` grades
   each row (evidence script, block 1). `raddr`'s classify *codes* attribute only
@@ -1412,7 +1444,11 @@ may raise any of them without a ceiling; there is no non-overridable hard cap an
 no "unlimited" sentinel. `0` means zero, never unlimited: only `max_redirects`
 accepts it, and it refuses any 3xx. `total_timeout` covers decoding: elapsed time
 is re-checked after resolution, before each step of unpacking, and once the body
-is whole. `max_response_size` counts decoded bytes. No surveyed library ships a
+is whole. It covers a long answer too (*added 2026-12-26*, #53): from the 65th
+address on, elapsed time is checked before each address is read or classified. A
+hop whose time runs out there fails as `timeout` and uses none of the addresses
+(INV-4), unless one already classified is refused. L1 inspection has no time
+limit. `max_response_size` counts decoded bytes. No surveyed library ships a
 non-overridable ceiling, and "0 = unlimited" is a foot-gun several of them do
 ship.
 
@@ -1424,7 +1460,7 @@ most one delivery is held beyond it (libcurl delivers at most
 fails as `response-too-large` (§6.6), so none of it is returned, unless
 `truncate_body` applies (below). There is no
 limit on the number of resolved addresses: INV-4 forbids truncating the set, and
-failover over it is bounded by `total_timeout`.
+checking it and failover over it are bounded by `total_timeout`.
 
 **One layer of gzip, which `ssrfr` unpacks.** The transport asks for `gzip` and
 hands every body over as the server sent it (`r-binding.md` §5). The
@@ -1518,8 +1554,9 @@ runtime. `robotstxtr` and `sitemapr` publish the inherited values in their
 reference documentation, so renaming breaks them (S6).
 
 **Versioning mechanism.** Each closed code domain (reason codes,
-operational causes, misuse condition classes (§6.6), the provider-endpoint table
-and the metadata hostname list)
+operational causes, misuse condition classes (§6.6), the provider-endpoint table,
+the metadata hostname list and the metadata request markers (§2.3; *listed
+2026-12-26*, #58))
 carries a version stamp, and a
 test pins the set of keys to the stamp in both directions: a code added without a
 bump fails, and a bump that leaves the pinned set stale fails. The package version
@@ -1695,7 +1732,7 @@ A separate closed enum, `kebab-case`:
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
-| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3) |
+| `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number, names two or has more than 18 digits, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
 
 An attempt without peer evidence ends as a connect timeout only when all of this
 holds: libcurl reports a timeout; its timers `namelookup`, `connect` and
@@ -1708,7 +1745,12 @@ Every other attempt without evidence is `pin-mismatch`. One that lacks only
 libcurl's word about the pinned address may have spent its time on a lookup of
 libcurl's own, under a pin that did not hold (INV-5). One that lacks only an
 unset timer may have dialed a peer that its trace names in words `ssrfr` does
-not know. *Amended 2026-12-25* (#33).
+not know. *Amended 2026-12-25* (#33). libcurl 8.21.0 and later no longer say in the
+trace that they took the pinned address, so with them such an attempt is
+`pin-mismatch` (*noted 2026-12-26*, #55). So is an attempt for which the system
+gives libcurl no socket, as for an IPv6 address on a kernel without IPv6, because
+libcurl then names no address in its trace. No other address is tried after it
+(*noted 2026-12-26*, #61).
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -1832,7 +1874,7 @@ of a field in a record built without a binding.
 | Field | Type | Value | Without a binding |
 |---|---|---|---|
 | `hop` | integer | the hop index, 1 for the first hop | the outcome's `hop` |
-| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the outcome's `url`; `NA_character_` when the outcome withheld it |
+| `url` | string | the hop's URL as scheme, host, port and path, rendered from `rurl`'s parse of the binding's `url`: never userinfo or fragment, and the query, after a `?`, only under `record_query = "include_sensitive"`; `NA_character_` when `rurl` cannot parse it | the same, from the URL the binding would have held, which the outcome keeps beside its own `url` (below); `NA_character_` when `rurl` reads no scheme and host in it, or it is not text |
 | `origin` | list | `scheme` (string), `host` (string), `port` (integer) of the binding's origin (§2.3) | `list(scheme = NA_character_, host = <the outcome's host>, port = NA_integer_)`, the host as the refusal or failure names it (§6.2), itself `NA_character_` when it names none |
 | `address` | string | the address the refusal or failure names (§6.2), such as the address refused or the one last attempted; `NA_character_` when it names none, and for a response | the same |
 | `pin_used` | string | the address the fetch connected to (`state$pin_used`); `NA_character_` when no connection opened | `NA_character_` |
@@ -1845,6 +1887,17 @@ of a field in a record built without a binding.
 | `cause` | string | the failure's cause (§6.6); `NA_character_` otherwise | the same |
 | `check` | string | the outcome's `detail$check` when it is a string; `NA_character_` otherwise | the same |
 | `accept_encoding` | string | the `Accept-Encoding` value the transport asked libcurl to send for the hop's request (`state$accept_encoding`), kept once its connection opened, below; `NA_character_` exactly when `pin_used` is. *Added 2026-12-01* (`SSRF-odvnbocc`) | `NA_character_` |
+
+A refusal's or failure's own `url` is a display form, with percent-escapes
+decoded and the A-label of an internationalized host added as a hint, so the
+hop's URL cannot be read back from it. Every outcome `ssrf_prepare_hop()`
+returns therefore carries, as its attribute `record_url`, the string a record
+under `"include_sensitive"` shows: no userinfo and no fragment, and the query,
+which `url` holds too. Two calls with one URL give the same record URL,
+whether the hop was bound or not. A hop refused before its URL was resolved, as
+one over `max_url_length` is, has the URL it received, or `NA_character_` when that
+names no host by itself. *Amended 2026-12-26* (was: read from the
+outcome's `url`, which lost the URL of a refused hop with such a host; #48).
 
 There is no `Location` field. A followed redirect's target is the next hop's
 `url`, resolved once, by `ssrf_prepare_hop()` (§3.2), so the record needs no
@@ -2714,6 +2767,39 @@ From 2026-09-30 they are also logged here:
 - **2026-12-25** (#37). §4.2: an inspection reports whether another program can
   read another host in the URL, a new field `host_depends_on_parser`. No verdict,
   reason code, cause, check or misuse class changes.
+- **2026-12-26** (#48). §6.8: the record of a hop that `ssrf_prepare_hop()`
+  refused or failed names the URL a binding would have held. It was read from the
+  outcome's display form before, which gives `NA` or a false path for an
+  internationalized host, depending on `rurl`.
+  The outcome carries that URL in an attribute, `record_url`; its fields are
+  unchanged. No reason code, cause, check or misuse class changes.
+- **2026-12-26** (#49). §5 gate 3 and §5.0 say in full which address forms a deny
+  range and an allow range are read against. No reason code, cause, check or
+  misuse class changes.
+- **2026-12-26** (#52). §5 gate 2: the provider-endpoint table is at version 2.
+- **2026-12-26** (#53). §5.3: `total_timeout` also bounds the checking of an
+  answer with very many addresses, which took 7 ms each. The cause, the check and
+  the limit are those of a lookup that took all the time. A refused address among
+  the first 64 still refuses the hop.
+- **2026-12-26** (#51). §2.5: a TLS handshake that is not answered within
+  `connect_timeout` is a connect timeout with every libcurl, so the next address
+  is tried. Most versions report the TCP connection as made, and the fetch ended
+  there as `timeout` with the limit `total_timeout`.
+- **2026-12-26** (#54). §6.6: a transfer whose error text curl cannot put together,
+  because libcurl quotes a server's bytes in it, is judged by its trace like any
+  other: `protocol-error`, where it was `pin-mismatch` with the check
+  `no-transfer`.
+- **2026-12-26** (#60). §6.6: names the malformed headers that are a
+  `protocol-error` whatever the version of libcurl. Older versions, before 8.17.0
+  for some of them and before 8.21.0 for others, let them through, and a body cut at
+  one of two lengths looked whole.
+- **2026-12-26** (#55, #58, #61). Clarifications that change no behavior: §1 (the
+  hosts file), §5 (the local-use NAT64 range), §2.3 (a
+  binding holds its request's credentials, the origin none; `User-Agent` is
+  transport-owned), §2.5 (a binding has no expiry), §6.1 (six versioned domains),
+  §6.6 (libcurl 8.21.0 and later; a system without IPv6), INV-10 (settings that move no connection).
+- **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
+  fewer than two slashes names no host, so no numeric spelling is looked for in it.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -2805,9 +2891,11 @@ are ordering errors.
                     unless the policy sets allow_downgrade (§5.3)
  4. USERINFO        reject embedded credentials unless explicitly allowed
  5. PORT            allowlist (default 80, 443)
- 6. HOST POLICY     a non-canonical numeric host spelling refuses as
-                    `numeric-literal` (ADR 0001 §2.4); then the hostname
-                    dimension of §5.0                                    (INV-14)
+ 6. HOST POLICY     a non-canonical numeric host spelling in the string
+                    received refuses as `numeric-literal` (ADR 0001
+                    §2.4), unless that string repeats its base's scheme
+                    and names no host; then the hostname dimension of
+                    §5.0                                                 (INV-14)
  7. RESOLVE         exactly once; keep every address the call returns    (INV-4, INV-5)
  8. CLASSIFY        every address and each of its embeddings (§5);
                     refuse wholesale on any failure                      (INV-4)
@@ -3050,6 +3138,12 @@ which the proxy enforces destination policy and `ssrfr`'s claim narrows to
 match, is deferred beyond v1. *Amended 2026-09-24* (was "unless the caller
 explicitly opts in"). *Amended 2026-09-25* (was "resolves the hostname after
 `ssrfr` validated it"; ADR 0006).
+
+Ambient settings that move no connection are left alone (*clarified 2026-12-26*,
+#58): which certificates to trust (`CURL_CA_BUNDLE`, OpenSSL's `SSL_CERT_FILE`),
+which TLS library to use (`CURL_SSL_BACKEND`) and a file to log TLS session keys to
+(`SSLKEYLOGFILE`). Whoever can set them controls the process, and an organization
+needs the first for its own certificates. `SECURITY.md` names them.
 
 **Rationale.** A proxy moves the connection off the pinned path. The TCP peer
 becomes the proxy, which reaches the destination from its own network, where

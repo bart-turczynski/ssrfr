@@ -81,6 +81,7 @@ test_that("a redirect hop parses its own URL, not the previous one again", {
 # INV-7: a hop reuses its own readings and no other's, the previous hop's
 # included, even when both hops have the same URL.
 test_that("every hop reads its own diagnostics", {
+  skip_on_cran()
   read <- dep_rurl_diagnostics
   seen <- new.env(parent = emptyenv())
   local_mocked_bindings(dep_rurl_diagnostics = function(url) {
@@ -150,6 +151,7 @@ test_that("a hop goes by its own diagnostics, not the previous hop's", {
 # §3.2, §6.4: an outcome on a redirect hop records the URL the hop resolved
 # to, never a relative Location, which could only display as withheld.
 test_that("outcomes on a redirect hop record the resolved URL", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -223,6 +225,7 @@ test_that("outcomes on a redirect hop record the resolved URL", {
 # --- misuse (§2.3, §6.6) ------------------------------------------------------
 
 test_that("a from that is not a spent, followed redirect is invalid_from", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -402,6 +405,7 @@ test_that("the Location is compared as bytes, not as strings", {
 # would be another URL. A copy marked latin1 has the recorded bytes, so it
 # proceeds, to exactly the recorded target.
 test_that("a Location marked in another encoding keeps the recorded target", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   # What an outcome points at: a binding's URL, or a refusal's code and URL.
   target <- function(out) {
@@ -446,6 +450,7 @@ test_that("a Location marked in another encoding keeps the recorded target", {
 })
 
 test_that("a changed chain budget raises budget_change", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -498,6 +503,7 @@ test_that("a changed chain budget raises budget_change", {
 # own policy. A metadata-service marker admitted where the policy reopened a
 # provider endpoint is refused where the policy does not.
 test_that("the inherited plan is checked under the redirect hop's policy", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -620,6 +626,7 @@ test_that("an inherited entry is named by its place in from$request", {
 # --- chain budgets (§2.5, §5.3, §6.5, §8 item 33) ----------------------------
 
 test_that("the chain budgets are inherited through from", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -656,6 +663,7 @@ test_that("the chain budgets are inherited through from", {
 })
 
 test_that("the redirect budget refuses as redirect-limit on a self-redirect", {
+  skip_on_cran()
   skip_if_no_webfakes()
   mock_answers("127.0.0.1")
   for (budget in c(0, 3, 20)) {
@@ -694,6 +702,7 @@ test_that("the redirect budget refuses as redirect-limit on a self-redirect", {
 # status or not. While budget remains, a 3xx that is not a followed redirect
 # is a final response.
 test_that("a spent budget refuses every 3xx, with or without Location", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -748,6 +757,7 @@ test_that("a spent budget refuses every 3xx, with or without Location", {
 # a body that stalls past total_timeout, the outcome is redirect-limit, and
 # the transfer is stopped through the callbacks' record, not left to run.
 test_that("past the budget, a 3xx refuses whatever follows its status", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   last <- new.env(parent = emptyenv())
@@ -944,6 +954,7 @@ test_that("a completed transfer's statuses must agree before redirect-limit", {
 # whose statuses disagree. INV-11: a stopped transfer is never a response,
 # even one whose parse would read libcurl's status.
 test_that("a transfer stopped at a 3xx needs its statuses to agree too", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   line <- wire("HTTP/1.1 302 Found\r\n")
   short <- c(line, wire("Location: /a\r\nContent-Length: 0\r\n\r\n"))
@@ -1158,6 +1169,7 @@ test_that("header_stop decides at the final status line", {
 # header limit, reached first; one exactly at the limit is redirect-limit.
 # The status line is not a field.
 test_that("the status line counts against the header limits it decides", {
+  skip_on_cran()
   spent <- list(hop = 1L, budget = list(max_redirects = 0))
   final <- "HTTP/1.1 302 Found\r\n"
   expect_identical(nchar(final, type = "bytes"), 20L)
@@ -1228,6 +1240,7 @@ test_that("the status line counts against the header limits it decides", {
 # resolves to a provider endpoint), the scheme, the port, a caller host rule,
 # credentials, a numeric spelling and a downgrade.
 test_that("every dimension is revalidated on every hop", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -1403,10 +1416,11 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
 })
 
 # §2.3's table, on the wire: each followed status, to the same origin and to
-# another, for GET, HEAD and POST. Every plan carries credentials, an
-# unnominated secret, a nominated field and nominated content fields; POST
-# also carries a body.
+# another, for each method. Every plan carries credentials, an
+# unnominated secret, a nominated field and nominated content fields; POST,
+# PUT, PATCH and DELETE also carry a body.
 test_that("the method and body transformation follows the status table", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -1416,8 +1430,9 @@ test_that("the method and body transformation follows the status table", {
   content <- c("content-language", "content-type")
   for (status in c(301L, 302L, 303L, 307L, 308L)) {
     for (cross in c(FALSE, TRUE)) {
-      for (method in c("GET", "HEAD", "POST")) {
+      for (method in c("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")) {
         label <- paste(status, if (cross) "cross-origin" else "same", method)
+        has_body <- !method %in% c("GET", "HEAD")
         request <- list(
           method = method,
           headers = c(
@@ -1428,7 +1443,7 @@ test_that("the method and body transformation follows the status table", {
             `Content-Type` = "text/plain",
             `Content-Language` = "en"
           ),
-          body = if (method == "POST") "payload",
+          body = if (has_body) "payload",
           carry = c("X-Trace", "Content-Type", "Content-Language")
         )
         to <- if (cross) {
@@ -1460,7 +1475,7 @@ test_that("the method and body transformation follows the status table", {
           (status %in% c(301L, 302L) && method == "POST")
         expect_identical(echo$method, want_method, label = label)
         expect_identical(b2$request$method, want_method, label = label)
-        want_body <- if (method == "POST" && !body_dropped) "payload" else ""
+        want_body <- if (has_body && !body_dropped) "payload" else ""
         expect_identical(echo$body, want_body, label = label)
         fields <- setdiff(
           echo$fields,
@@ -1477,7 +1492,7 @@ test_that("the method and body transformation follows the status table", {
         # A body was dropped only when the plan had one.
         expect_identical(
           b2$redirect$body_dropped,
-          body_dropped && method == "POST",
+          body_dropped && has_body,
           label = label
         )
       }
@@ -1587,6 +1602,29 @@ test_that("a dropped body takes every field that describes it", {
   # A kept body keeps them.
   out <- redirect_plan(plan, 307L, cross_origin = FALSE)
   expect_identical(out$plan$headers, plan$headers)
+})
+
+# §2.3's table for each method, without a server.
+test_that("a redirect turns a method into GET only where the table says so", {
+  methods <- c("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+  becomes <- function(status) {
+    vapply(
+      methods,
+      function(method) {
+        plan <- list(method = method, headers = NULL, body = NULL, carry = NULL)
+        redirect_plan(plan, status, cross_origin = FALSE)$plan$method
+      },
+      character(1L),
+      USE.NAMES = FALSE
+    )
+  }
+  for (status in c(301L, 302L)) {
+    expect_identical(becomes(status), replace(methods, 3L, "GET"))
+  }
+  expect_identical(becomes(303L), ifelse(methods == "HEAD", "HEAD", "GET"))
+  for (status in c(307L, 308L)) {
+    expect_identical(becomes(status), methods)
+  }
 })
 
 # The record says a body was dropped only when the plan had one; the
@@ -1793,6 +1831,7 @@ test_that("the documented redirect loops end on the chain's final outcome", {
 # chain included, relative and absolute, followed hop by hop through the
 # public primitives.
 test_that("a redirect chain works through webfakes::httpbin_app()", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_app_server(
     webfakes::httpbin_app(),

@@ -67,7 +67,8 @@ look_at_limits <- function() {
 #' The URL is parsed as the transport will parse it, checked for its scheme,
 #' embedded credentials, port, host spelling and hostname rules, then, for a
 #' name, resolved exactly once, with a trailing root dot so no DNS search
-#' domain applies. Every address it resolves to is classified with the
+#' domain applies. On Linux, a name that only the hosts file has is not found
+#' this way. Every address it resolves to is classified with the
 #' addresses embedded in it, and one refused address refuses the whole set.
 #' A URL that passes becomes a binding pinned to those validated addresses:
 #' [ssrf_fetch()] connects only to them, never resolving the name again, so a
@@ -83,7 +84,8 @@ look_at_limits <- function() {
 #'     named list of strings. Names must be HTTP tokens and values carry no
 #'     CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
 #'     the encoding it is marked with ([Encoding()]), the session's when it has
-#'     no mark; one marked `"bytes"` is sent as it is.
+#'     no mark; one marked `"bytes"` is sent as it is. A value of only spaces or
+#'     tabs is sent as an empty one.
 #'     Fields the transport owns (`Host`, `Connection`,
 #'     `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`,
 #'     `Trailer`, `Upgrade`, `Content-Length`, `Accept-Encoding`, `Expect`
@@ -93,7 +95,7 @@ look_at_limits <- function() {
 #'     endpoint.}
 #'   \item{`body`}{The request body: a raw vector or a single string, sent as
 #'     its UTF-8 bytes, or as the bytes it has when they are not valid text.
-#'     `NULL` (the default) sends none.}
+#'     `NULL` (the default) sends none. A body with `HEAD` is an error.}
 #'   \item{`carry`}{Names of fields in `headers` the application asserts
 #'     carry no credential, so a redirect to another origin may keep them.
 #'     Every other field and the body are treated as secret.
@@ -149,8 +151,11 @@ look_at_limits <- function() {
 #'
 #' The binding is single-use: [ssrf_fetch()] spends it on entry. It prints
 #' without userinfo, header values or the body, the query of its URL shown as
-#' `?<query withheld>` (`$url` keeps it). It holds the policy by value, so a
-#' later change to the policy object does not reach it.
+#' `?<query withheld>` (`$url` keeps it). The binding itself does hold them, so
+#' a copy saved with [saveRDS()] has the request's credentials in it. It holds
+#' the policy by value, so a later change to the policy object does not reach
+#' it. It does not expire: however late it is fetched, the connection goes to an
+#' address checked when it was prepared.
 #'
 #' @section Memory in a long session:
 #' `rurl`, which parses the URLs, remembers up to 100,000 of them until the
@@ -171,7 +176,7 @@ look_at_limits <- function() {
 #'   `"parse"`.
 #' @param policy The policy to decide under, from [ssrf_policy()].
 #' @param request The request plan for a first hop, a list as described
-#'   above; `list()` for a plain `GET`. Exactly one of `request` and `from`
+#'   below; `list()` for a plain `GET`. Exactly one of `request` and `from`
 #'   is required.
 #' @param from The binding of the previous hop, for a redirect hop: fetched,
 #'   and holding a followed redirect. Its plan, origin, status and chain
@@ -288,6 +293,7 @@ prepare_entry <- function(url, policy, request, from) {
   if (!is_string(url)) {
     bad("`url` must be a single string.")
   }
+  url <- plain(url)
   if (missing(policy) || !inherits(policy, "ssrfr_policy")) {
     bad("`policy` must be a policy built by ssrf_policy().")
   }
@@ -348,7 +354,8 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
       plan <- inherited$plan
       redirect <- inherited$redirect
     }
-    checks <- check_hop(hop, policy)
+    late <- function() hop_time(from, started) >= policy$total_timeout
+    checks <- check_hop(hop, policy, late = late)
   }
   list(
     hop = hop,
@@ -359,6 +366,13 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
     started = started,
     from = from
   )
+}
+
+# The seconds of the chain's time used by now, for a hop whose preparation
+# began at `started`, after `from` on a redirect hop (§2.5).
+hop_time <- function(from, started) {
+  before <- if (is.null(from)) 0 else from$state$elapsed
+  before + elapsed_since(started)
 }
 
 # What ssrf_prepare_hop() returns for `prepared`, prepare_entry()'s list: the
@@ -374,22 +388,32 @@ prepare_outcome <- function(prepared) {
   # not a Location that may be relative, which would display as withheld.
   # Only a hop whose Location did not resolve records the Location.
   shown <- default_if_null(hop$url, hop$received)
+  sent <- default_if_null(
+    hop$wire,
+    default_if_null(
+      hop$url,
+      prepared_alone(
+        hop$received,
+        from
+      )
+    )
+  )
   finding <- default_if_null(hop$finding, checks$finding)
   if (!is.null(finding)) {
-    return(outcome_of(finding, hop_index, shown))
+    return(with_record_url(outcome_of(finding, hop_index, shown), sent))
   }
   # §2.5: the time the chain consumed before this call counts against
   # total_timeout. §5.3: elapsed time is re-checked after resolution.
-  before <- if (is.null(from)) 0 else from$state$elapsed
-  spent <- before + elapsed_since(prepared$started)
+  spent <- hop_time(from, prepared$started)
   if (spent >= policy$total_timeout) {
-    return(new_ssrf_failure(
+    failure <- new_ssrf_failure(
       "timeout",
       hop_index,
       host = hop$host,
       url = shown,
       detail = list(step = 7L, check = "total", limit = "total_timeout")
-    ))
+    )
+    return(with_record_url(failure, sent))
   }
   # §2.5: whether this hop is an https to http redirect that allow_downgrade
   # admitted; parse_hop() refused any other, so the schemes alone decide it.
@@ -406,6 +430,15 @@ prepare_outcome <- function(prepared) {
     prepared$redirect,
     downgrade
   )
+}
+
+# `received`, the URL of a hop that ended before it was resolved, or NULL when
+# it is no URL by itself: a path that repeats the scheme of `from`
+# (names_no_host()). record_url() reads the others, and knows a relative one.
+prepared_alone <- function(received, from) {
+  if (!names_no_host(received, from$origin$scheme)) {
+    received
+  }
 }
 
 # A finding of steps 1-8 as the outcome ssrf_prepare_hop() returns: a refusal
@@ -549,7 +582,9 @@ format.ssrfr_binding <- function(x, ...) {
     paste0("  pin: ", default_if_null(state$pin_used, x$pin)),
     format_ssrfr_binding_request(x$request),
     format_ssrfr_binding_redirect(x$redirect),
-    "  tls: certificate and hostname verified",
+    if (identical(origin$scheme, "https")) {
+      "  tls: certificate and hostname verified"
+    },
     if (!is.null(state$status)) paste0("  status: ", state$status),
     if (!is.null(state$outcome)) paste0("  outcome: ", state$outcome)
   )

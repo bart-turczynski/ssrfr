@@ -37,21 +37,28 @@ never a denylist.}
 \item{allow_hosts}{Hostname rules that override the built-in metadata
 hostname list for the matched name only.}
 
-\item{deny_ranges}{Address ranges that refuse an address.}
+\item{deny_ranges}{Address ranges that refuse an address, in any of the forms
+\code{ssrfr} knows (see "What the address check cannot see").}
 
 \item{allow_ranges}{Address ranges that override the determinate built-in
-address refusals for the matched addresses only. A range never reopens a
-provider endpoint, so a \verb{/32} or \verb{/128} entry equal to one is an error
-that points to \code{allow_provider_endpoints}.}
+address refusals for the matched addresses only. An \code{IPv4} range does not
+allow an \code{IPv6} address that carries one of its addresses, and no range
+allows an address in which \code{ssrfr} finds a refused one. A range never
+reopens a provider endpoint, so a \verb{/32} or \verb{/128} entry equal to one is an
+error that points to \code{allow_provider_endpoints}.}
 
 \item{allow_userinfo}{Whether a URL may carry embedded credentials
 (\verb{user:password@}). \code{TRUE} or \code{FALSE}.}
 
-\item{max_redirects}{Redirects a chain may follow. \code{0} refuses any redirect.}
+\item{max_redirects}{Redirects a chain may follow. \code{0} refuses every \verb{3xx}
+response, one that is no redirect too, such as a \code{304}.}
 
 \item{connect_timeout}{Seconds allowed for each connection attempt.}
 
-\item{total_timeout}{Seconds allowed for the whole redirect chain.}
+\item{total_timeout}{Seconds allowed for the whole redirect chain. A name
+lookup is not cut short: the time is checked when it returns, and again
+while the addresses of a very long answer are checked. Unpacking a
+body can run a little over it too (see \code{\link[=ssrf_fetch]{ssrf_fetch()}}).}
 
 \item{max_response_size}{Bytes of decoded response body allowed per hop. A
 compressed body may be a little larger than that on the wire.}
@@ -106,8 +113,9 @@ refuses more than it says.
 Allow fields are exceptions to the built-in refusals, not a destination
 allowlist: \code{allow_ranges} reopens addresses the built-in rules refuse,
 \code{allow_hosts} reopens names the built-in metadata hostname list refuses, and
-\code{allow_provider_endpoints} reopens cloud-metadata endpoints, which no range
-reopens. A caller deny rule always wins over a caller allow rule.
+\code{allow_provider_endpoints} reopens provider endpoints, the addresses of a
+cloud's metadata service, which no range reopens. A caller deny rule always
+wins over a caller allow rule.
 
 Hostname rules match the host's normalized form: IDNA A-label,
 ASCII-lowercased, one trailing root dot removed. A rule matches that name
@@ -122,15 +130,42 @@ Ranges are CIDR blocks read by \code{raddr}, such as \code{"10.0.0.0/8"} or
 \code{"2001:db8::/32"}. A single address is a \verb{/32} or \verb{/128}, and a block with
 host bits set is an error.
 
-Every limit is finite and may be raised without a ceiling. \code{0} means zero,
-never unlimited, and only \code{max_redirects} accepts it, meaning "refuse any
-redirect".
+Every limit is finite, and \code{ssrfr} sets no ceiling on it. \code{0} means zero,
+never unlimited, and only \code{max_redirects} accepts it. libcurl has ceilings of
+its own for a response header: 100 KB for one line and, in recent versions,
+300 KB and 5,000 fields in all. Beyond them a fetch fails as
+\code{"protocol-error"}, however high \code{max_header_bytes} and \code{max_header_fields}
+are.
+
+\code{NULL} for \code{deny_hosts}, \code{allow_hosts}, \code{deny_ranges}, \code{allow_ranges} or
+\code{allow_provider_endpoints} means none, as \code{character()} does. To change a
+policy, build a new one. One edited by hand, as with \code{\link[utils:modifyList]{utils::modifyList()}},
+is not checked again, and a rule put into it may match nothing.
 }
+\section{What the address check cannot see}{
+
+An \code{IPv6} address may carry an \code{IPv4} address, and \code{ssrfr} checks both. It
+knows the forms that show in the address itself, such as \verb{64:ff9b::/96} for
+NAT64. A network operator can choose another prefix for NAT64, which looks
+like any other address. If your network has one, name it in \code{deny_ranges}.
+
+The range \verb{64:ff9b:1::/48}, for NAT64 inside one network, is refused unless
+\code{allow_ranges} opens it. \code{ssrfr} reads the \code{IPv4} address in it as for a
+prefix of 48 bits. If your network uses a longer one, \code{ssrfr} reads the wrong
+address, and allowing this range can open every \code{IPv4} address behind it, one
+in \code{deny_ranges} too.
+
+An ISATAP address that carries the address of a provider endpoint, such as
+\verb{2600::5efe:a83f:8110} for \verb{168.63.129.16}, is not refused as one. A
+connection to it does not reach that endpoint; its packets would go there
+inside a tunnel, for a host that unpacks them.
+}
+
 \examples{
 ssrf_policy()
 
-# Reach an internal service by name: authorize its address range.
-ssrf_policy(allow_ranges = "10.0.0.0/8", deny_hosts = ".corp")
+# Reach one internal service: authorize its address, not the whole network.
+ssrf_policy(allow_ranges = "10.0.0.5/32", deny_hosts = ".corp")
 
 # A malformed entry is an error, not a rule that matches nothing.
 try(ssrf_policy(deny_hosts = "com, ru"))

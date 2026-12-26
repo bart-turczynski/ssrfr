@@ -30,6 +30,10 @@ test_that("the pin holds on explicit, default and non-default ports", {
     list(url = paste0("https://", pinned_host, ":443/"), port = 443L),
     list(url = paste0("http://", pinned_host, ":1/"), port = 1L)
   )
+  # Windows takes two seconds to say that nothing listens on a port.
+  if (on_cran()) {
+    cases <- cases[c(1L, 4L)]
+  }
   for (case in cases) {
     local({
       trace <- local_trace_recorder()
@@ -113,8 +117,10 @@ test_that("a missing trace or another peer is pin-mismatch", {
       expect_s3_class(r, "ssrfr_failure")
       expect_identical(r$cause, "pin-mismatch", label = check)
       expect_identical(r$detail$check, check)
-      # The response the server did send is discarded, not returned.
+      # The response the server did send is discarded, not returned, and no
+      # address is recorded as the one it came from.
       expect_null(b$state$status)
+      expect_null(b$state$pin_used)
     })
   }
 })
@@ -124,6 +130,7 @@ test_that("a missing trace or another peer is pin-mismatch", {
 # tried. The pause stands for a process that got no turn. It sits at the line
 # that says the pin was taken, when libcurl's clock runs and nothing was dialed.
 test_that("an attempt that ran out of time before connecting is a timeout", {
+  skip_on_cran()
   # ssrfr's own clock stands still, so a busy machine can't spend the budget on
   # the way; libcurl's runs.
   run <- new.env(parent = emptyenv())
@@ -162,7 +169,7 @@ test_that("an attempt that ran out of time before connecting is a timeout", {
   r <- ssrf_fetch(b)
   # Such a libcurl gives no evidence that it didn't dial: `pin-mismatch`, as the
   # scripted attempts below show.
-  skip_if(run$pause > 0, "this libcurl words its line about the pin otherwise")
+  skip_if(run$pause > 0, "this libcurl has no such line about the pin (#55)")
   skip_if(any(run$timers[[1L]] != 0), "this libcurl sets its timers early")
   attempts <- b$state$attempts
   tried <- length(attempts)
@@ -212,6 +219,7 @@ request_head <- function(server) {
 # Expect: 100-continue to a large body; none was in the plan, so none may
 # reach the wire.
 test_that("the transport sends no field the plan did not carry", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   ok <- wire(
     "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -361,6 +369,55 @@ test_that("a trailer field never joins the header", {
   expect_null(b$state$location)
 })
 
+# §6.6 (ssrfr#60): with every version of libcurl, a header that leaves the end
+# of the body open is no response, so a body cut short never looks whole.
+test_that("a response that does not say where it ends is a protocol error", {
+  skip_on_cran()
+  mock_answers("127.0.0.1")
+  answer <- function(head, body = "helloworld", method = "GET") {
+    server <- local_raw_server(wire(
+      "HTTP/1.1 ",
+      head,
+      "\r\nConnection: close\r\n\r\n",
+      body
+    ))
+    guarded_get(
+      pinned_url(server$port),
+      loopback_policy(server$port),
+      request = list(method = method)
+    )
+  }
+  refused <- c(
+    "200 OK\r\nContent-Length: 10\r\nContent-Length: 5",
+    "200 OK\r\nContent-Length: 5, 10",
+    "200 OK\r\nContent-Length: 5abc",
+    "200 OK\r\nContent-Length: 0x5",
+    "404 Not Found\r\nContent-Length: 1 0",
+    "200 OK\r\nX: a\rSet-Cookie: b=c"
+  )
+  for (head in refused) {
+    r <- answer(head)
+    expect_s3_class(r, "ssrfr_failure")
+    expect_identical(r$cause, "protocol-error", label = head)
+    expect_null(r$detail$status, label = head)
+  }
+  r <- answer(
+    "200 OK\r\nTransfer-Encoding:\r\n chunked",
+    "5\r\nhello\r\n0\r\n\r\n"
+  )
+  expect_identical(r$cause, "protocol-error")
+  # The same number twice is one length.
+  r <- answer("200 OK\r\nContent-Length: 10, 10\r\nContent-Length: 10")
+  expect_identical(body_text(r), "helloworld")
+  # A response with no body by rule has no end to miss.
+  for (head in c("204 No Content", "304 Not Modified")) {
+    r <- answer(paste0(head, "\r\nContent-Length: 5, 10"), "")
+    expect_s3_class(r, "ssrfr_response")
+  }
+  r <- answer("200 OK\r\nContent-Length: 5abc", "", method = "HEAD")
+  expect_s3_class(r, "ssrfr_response")
+})
+
 # The status libcurl reports and the status line of the header block ssrfr
 # reads must be one response's; when they differ, neither is recorded
 # (§2.3: the status is transport-observed).
@@ -449,6 +506,7 @@ test_that("a status line with a tab for its space is a protocol error", {
 # Location is counted: ssrfr read one line, and libcurl refused the second.
 # Anything less, and the transport error ends the fetch as before.
 test_that("libcurl's refusal of a second Location is the location check", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   redirect <- wire("HTTP/1.1 302 Found\r\nLocation: /a\r\n")
   fetch_with <- function(...) {
@@ -687,6 +745,119 @@ test_that("an attempt that never began fails over as a connect timeout", {
   )
 })
 
+# §2.5 (#51): a peer that accepts the connection and never answers the TLS
+# handshake. Most versions of libcurl report the connection as made then.
+unanswered_script <- function(...) {
+  transfer_script(
+    status = 0L,
+    error = "curl_error_operation_timedout",
+    times = c(pretransfer = 0),
+    ...
+  )
+}
+
+test_that("a handshake that is not answered fails over", {
+  tried <- local_fake_transfer(function(opts, i) {
+    if (i == 1L) {
+      unanswered_script()
+    } else {
+      transfer_script(
+        headers = wire("HTTP/1.1 204 No Content\r\n\r\n"),
+        status = 204L
+      )
+    }
+  })
+  out <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))
+  expect_identical(tried$addresses, c("192.0.2.1", "192.0.2.2"))
+  expect_s3_class(out$result, "ssrfr_response")
+  expect_identical(
+    out$binding$state$attempts,
+    c("192.0.2.1 connect-timeout", "192.0.2.2 connected")
+  )
+  # Every one of them: the limit that ran out is connect_timeout.
+  tried <- local_fake_transfer(unanswered_script())
+  r <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))$result
+  expect_identical(tried$addresses, c("192.0.2.1", "192.0.2.2"))
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$check, "failover-exhausted")
+  expect_identical(
+    r$detail$attempts,
+    c("192.0.2.1 connect-timeout", "192.0.2.2 connect-timeout")
+  )
+  # The pin is judged first.
+  tried <- local_fake_transfer(unanswered_script(address = "198.51.100.1"))
+  r <- failover_fetch(list("192.0.2.1" = 1, "192.0.2.2" = 1))$result
+  expect_identical(tried$addresses, "192.0.2.1")
+  expect_identical(r$cause, "pin-mismatch")
+})
+
+test_that("a request that may have left is never sent to another address", {
+  transfer <- list(
+    aborted = FALSE,
+    error = "curl_error_operation_timedout",
+    connect = 0.01,
+    headers = raw(),
+    times = c(namelookup = 0.001, connect = 0.01, pretransfer = 0)
+  )
+  ending <- function(change = list(), seen = list()) {
+    transfer[names(change)] <- change
+    record <- attempt_address_seen()
+    list2env(seen, record)
+    attempt_address_unconnected(record, transfer)$ending
+  }
+  expect_identical(ending(), "connect-timeout")
+  traced <- list(trace = "Connected to 192.0.2.1 (192.0.2.1) port 443")
+  expect_identical(ending(list(connect = 0), traced), "connect-timeout")
+
+  # Each sign alone is enough to end the fetch with this attempt.
+  times <- function(pretransfer) {
+    list(times = c(connect = 0.01, pretransfer = pretransfer))
+  }
+  expect_null(ending(times(0.02)))
+  expect_null(ending(times(NA_real_)))
+  expect_null(ending(list(times = c(connect = 0.01))))
+  expect_null(ending(list(headers = charToRaw("HTTP/1.1 "))))
+  expect_null(ending(seen = list(sent = TRUE)))
+  expect_null(ending(seen = list(body_started = TRUE)))
+  expect_null(ending(list(error = "curl_error_peer_failed_verification")))
+  expect_null(ending(list(aborted = TRUE)))
+
+  # The trace says so by the type of what it shows: 2 and 4 are the request's
+  # header and body.
+  for (type in 0:6) {
+    seen <- attempt_address_seen()
+    attempt_address_debug(seen)(type, charToRaw("GET / HTTP/1.1\r\n"))
+    expect_identical(seen$sent, type %in% c(2L, 4L), label = paste(type))
+  }
+})
+
+# A real handshake: the listener's system accepts, and nobody answers.
+test_that("libcurl's own stalled handshake fails over", {
+  skip_on_cran()
+  listener <- local_listener()
+  mock_answers(c("127.0.0.1", "127.0.0.1"))
+  url <- paste0("https://stalled.example:", listener$port, "/")
+  policy <- loopback_policy(listener$port, connect_timeout = 1)
+  request <- list(method = "POST", body = "once")
+  r <- ssrf_fetch(ssrf_prepare_hop(url, policy, request))
+  expect_s3_class(r, "ssrfr_failure")
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$check, "failover-exhausted")
+  expect_identical(r$detail$attempts, rep("127.0.0.1 connect-timeout", 2L))
+
+  # Without TLS the request leaves at once, so it is not sent again.
+  url <- sub("https", "http", url, fixed = TRUE)
+  policy <- loopback_policy(
+    listener$port,
+    connect_timeout = 1,
+    total_timeout = 2
+  )
+  r <- ssrf_fetch(ssrf_prepare_hop(url, policy, request))
+  expect_identical(r$cause, "timeout")
+  expect_identical(r$detail$limit, "total_timeout")
+  expect_identical(r$detail$attempts, "127.0.0.1 connected")
+})
+
 # §6.6: the time that ran out may be total_timeout's.
 test_that("an attempt that never began can use up total_timeout", {
   clock <- new.env(parent = emptyenv())
@@ -757,6 +928,7 @@ test_that("the private evidence says whether a peer was seen", {
 # Each condition of the exception broken alone: missing evidence on anything
 # that may have dialed a peer is a mismatch, and no other address is tried.
 test_that("any other attempt without peer evidence is pin-mismatch", {
+  skip_on_cran()
   head <- wire("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n")
   taken <- stalled_script()$trace
   cases <- list(
@@ -847,6 +1019,7 @@ test_that("an attempt that never began needs all of its evidence", {
 # ssrfr doesn't know. The listener takes the connection and never answers, so
 # over TLS the time to connect runs out in the handshake.
 test_that("a peer the trace names in other words is still a peer", {
+  skip_on_cran()
   seen <- new.env(parent = emptyenv())
   transfer <- dep_curl_transfer
   local_mocked_bindings(
@@ -983,7 +1156,7 @@ test_that("an empty delivery does not start the body", {
 
 test_that("failover reaches the listener after a dead address", {
   skip_if_no_webfakes()
-  skip_if_not(isTRUE(curl::curl_version()$ipv6), "libcurl has no IPv6")
+  skip_if_no_ipv6_socket()
   web <- local_test_server()
   port <- web$get_port()
   mock_answers(c("::1", "127.0.0.1"))
@@ -1038,6 +1211,7 @@ test_that("a spent total_timeout makes no attempt", {
 # transfer still ends, with no R error raised inside the callback, and the
 # failure says a callback failed rather than passing for a limit stop.
 test_that("an error in ssrfr's own callback fails closed and says so", {
+  skip_on_cran()
   skip_if_not_installed("withr")
   mock_answers("127.0.0.1")
   hook <- new.env(parent = emptyenv())
@@ -1195,6 +1369,7 @@ test_that("a progress callback that fails on its first call is named", {
 # `trace-error` when the trace matches but the trace callback failed. Which
 # callback cut the trace short is never inferred from the check.
 test_that("a pin-mismatch names every failed callback, in order", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   cases <- list(
     `other-address, none` = list(
@@ -1410,6 +1585,7 @@ test_that("an auth challenge never makes the request a second time", {
 # so a request sent again, on either, is counted. (A 401 challenge is the
 # test above.)
 test_that("a request reaches the server once, whatever the response", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- as.raw(rep(0x61, 1.5 * 2^20))
   cases <- list(
@@ -1499,11 +1675,95 @@ test_that("a failing transport wrapper fails closed, never an R error", {
   }
 })
 
+# libcurl 8.14.0 and later quote a server's bytes in what they say of a
+# failure. Where those are not text, curl can't put its message together and
+# raises an error of its own, once the transfer is over (ssrfr#54). The trace
+# still tells where the connection went, so the fetch fails as it would with
+# readable bytes, in a session of either kind. Older ones quote nothing: some
+# fail the transfer, and others hand it over for ssrfr to fail.
+test_that("a transfer whose error curl cannot word is judged by its trace", {
+  skip_if_not_installed("withr")
+  answer <- function(coding) {
+    c(
+      wire("HTTP/1.1 200 OK\r\nTransfer-Encoding: "),
+      coding,
+      wire("\r\nConnection: close\r\n\r\nhello")
+    )
+  }
+  codings <- list(
+    text = charToRaw("foo"),
+    invalid = as.raw(c(0x61, 0xff, 0x62))
+  )
+  mock_answers("127.0.0.1")
+  fails_plainly <- function(session) {
+    for (name in names(codings)) {
+      label <- paste(name, session)
+      server <- local_raw_server(answer(codings[[name]]))
+      r <- guarded_get(pinned_url(server$port), loopback_policy(server$port))
+      expect_s3_class(r, "ssrfr_failure")
+      expect_identical(r$cause, "protocol-error", label = label)
+      expect_match(rawToChar(server$request()), "^GET / HTTP/1.1\r\n")
+    }
+  }
+  fails_plainly("in this session")
+  withr::local_locale(LC_CTYPE = "C")
+  fails_plainly("in a C session")
+})
+
+# The same with curl's error scripted, which any libcurl then gives. A transfer
+# that is over is judged by its trace and its timers. One that is not over
+# leaves no result, and its handle is closed.
+test_that("an error of curl's own ends a transfer only when it is over", {
+  mock_answers("127.0.0.1")
+  run <- curl::multi_run
+  for (over in c(TRUE, FALSE)) {
+    local({
+      server <- local_raw_server(function(con) {
+        writeBin(charToRaw("HTTP/1.1 200 OK\r\n"), con)
+        flush(con)
+        readBin(con, raw(), 1L)
+      })
+      seen <- new.env(parent = emptyenv())
+      local_mocked_bindings(
+        multi_run = function(..., pool) {
+          run(..., pool = pool)
+          seen$pool <- pool
+          if (length(server$request())) {
+            if (over) {
+              lapply(curl::multi_list(pool), curl::multi_cancel)
+            }
+            stop("invalid multibyte string, element 1")
+          }
+        },
+        .package = "curl"
+      )
+      r <- guarded_get(pinned_url(server$port), loopback_policy(server$port))
+      expect_s3_class(r, "ssrfr_failure")
+      cause <- if (over) "protocol-error" else "pin-mismatch"
+      expect_identical(r$cause, cause, label = over)
+      if (!over) {
+        expect_identical(r$detail$check, "no-transfer")
+      }
+      expect_length(curl::multi_list(seen$pool), 0L)
+    })
+  }
+})
+
+# Without a connection in the trace, that error leaves the pin unconfirmed.
+test_that("an error of curl's own confirms no pin", {
+  local_fake_transfer(transfer_script(error = "curl_error", trace = list()))
+  mock_answers("127.0.0.1")
+  r <- guarded_get(paste0("http://", pinned_host, "/"), loopback_policy())
+  expect_s3_class(r, "ssrfr_failure")
+  expect_identical(r$cause, "pin-mismatch")
+})
+
 # r-binding.md §7: an interrupt mid-transfer leaves the binding spent and no
 # handle open. A raw server sends a header and one chunk, then waits; once
 # the chunk is out, a second process interrupts this one. The server then
 # reports whether the client closed the connection.
 test_that("an interrupt leaves the binding spent and no handle open", {
+  skip_on_cran()
   skip_if_not_installed("callr")
   skip_on_os("windows")
   port <- free_port()
@@ -1593,6 +1853,7 @@ test_that("an interrupt leaves the binding spent and no handle open", {
 # libcurl runs in C does: R acts on it only at curl's next interrupt check,
 # after ssrfr has decided to stop.
 test_that("a user interrupt pending when ssrfr stops at a limit propagates", {
+  skip_on_cran()
   skip_on_os("windows")
   mock_answers("127.0.0.1")
   server <- local_raw_server(stream_forever(
@@ -1631,6 +1892,7 @@ test_that("a user interrupt pending when ssrfr stops at a limit propagates", {
 # §2.5, §6.6: ssrfr never makes an interrupt of its own, so a limit stop is
 # always a failure object, never an R interrupt, however often it happens.
 test_that("a limit stop never surfaces as an interrupt", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   # A header that never ends: 100 fields and no empty line.
   server <- local_counting_server(wire(

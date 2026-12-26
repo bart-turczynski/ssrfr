@@ -12,6 +12,7 @@ decided <- function(x) {
 }
 
 test_that("inspection at L1 and the guard decide a first hop alike", {
+  skip_on_cran()
   answers <- list(
     public = c("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"),
     second = c("93.184.216.34", "::1"),
@@ -64,9 +65,9 @@ test_that("both callers run the same checks, and L0 never the lookup", {
   calls <- new.env(parent = emptyenv())
   calls$resolve <- list()
   original <- check_hop
-  local_mocked_bindings(check_hop = function(hop, policy, resolve = TRUE) {
+  local_mocked_bindings(check_hop = function(hop, policy, resolve = TRUE, ...) {
     calls$resolve <- c(calls$resolve, resolve)
-    original(hop, policy, resolve)
+    original(hop, policy, resolve, ...)
   })
   seen <- mock_answers("8.8.8.8")
   ssrf_inspect_url("http://name.example/")

@@ -132,9 +132,11 @@ request_options <- function(request, policy) {
 # The header lines the request is sent with: the plan's fields, then the
 # suppression of each field libcurl would add on its own.
 request_options_header_lines <- function(headers, body, method) {
+  # libcurl would drop a field whose value is only spaces and tabs. Such a value
+  # is an empty one (RFC 9110 §5.5), and "Name;" sends it.
   lines <- if (length(headers)) {
     ifelse(
-      nzchar(headers),
+      nzchar(trim_ows(headers)),
       paste0(names(headers), ": ", headers),
       paste0(names(headers), ";")
     )

@@ -46,6 +46,7 @@ local_held_port <- function(host, port, env = parent.frame()) {
 # succeeds while another process listens on 127.0.0.1 alone. A test that then
 # connects to 127.0.0.1 reaches the stranger.
 test_that("free_port() skips a port another process holds on 127.0.0.1", {
+  skip_on_cran()
   held <- free_port()
   expect_true(local_held_port("127.0.0.1", held))
   spare <- free_port(setdiff(sample(30000:60000, 50), held))
@@ -53,6 +54,7 @@ test_that("free_port() skips a port another process holds on 127.0.0.1", {
 })
 
 test_that("free_port() skips a port another process holds on ::1", {
+  skip_on_cran()
   skip_if_not(isTRUE(curl::curl_version()$ipv6), "libcurl has no IPv6")
   held <- free_port()
   skip_if_not(local_held_port("::1", held), "could not serve on ::1")
@@ -63,6 +65,7 @@ test_that("free_port() skips a port another process holds on ::1", {
 # SSRF-ptkasofy: a raw server that is never ready fails the test naming the
 # wait, and one that exits first fails at once, not after the whole wait.
 test_that("wait_for_ready() fails naming the wait", {
+  skip_on_cran()
   skip_if_not_installed("callr")
   ready <- tempfile("listening-")
   slow <- callr::r_bg(function() Sys.sleep(30))

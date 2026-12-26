@@ -115,17 +115,24 @@ header_size <- function(header, to_status = FALSE) {
 
 # The fields of the final block, ended or not: a character vector of values
 # named by the lowercase field name, in order. NULL when there is no final
-# status line, the buffer holds a NUL byte, or a line does not read as an HTTP
-# header line. Trailer fields are not header fields (RFC 9110 §6.5), so
-# neither a trailer `Location` nor a trailer line shaped like a status line
-# reaches the binding.
+# status line, the buffer holds a NUL byte or a CR that ends no line (RFC 9110
+# §5.5), or a line does not read as an HTTP header line. Trailer fields are not
+# header fields (RFC 9110 §6.5), so neither a trailer `Location` nor a trailer
+# line shaped like a status line reaches the binding.
 #
 # A field value may carry obs-text (RFC 9110 §5.5), and a translation would
 # fail, with a warning quoting every header, Set-Cookie included (INV-12,
 # §2.3). A value is kept byte for byte, marked UTF-8 when it is valid UTF-8
 # and "bytes" when it is not, so R never re-encodes it.
 header_fields <- function(header) {
-  if (is.null(header_final(header)) || any(header$bytes == as.raw(0L))) {
+  bytes <- header$bytes
+  after_cr <- bytes[which(bytes == as.raw(0x0d)) + 1L]
+  if (
+    is.null(header_final(header)) ||
+      any(bytes == as.raw(0L)) ||
+      # A buffer that ends in a CR has no byte after it yet, which reads as 00.
+      !all(after_cr %in% as.raw(c(0x0a, 0x00)))
+  ) {
     return(NULL)
   }
   blocks <- header$segments$blocks
@@ -148,6 +155,24 @@ header_response <- function(header) {
 # The values of the Location fields among header_fields()'s `fields`.
 header_locations <- function(fields) {
   unname(fields[names(fields) == "location"])
+}
+
+# Whether the Content-Length among header_fields()'s `fields` says one thing: a
+# number, or the same number several times, in one field or more (RFC 9112
+# §6.3). With any other the body has no known end. libcurl refuses those since
+# 8.17.0; an older one takes the last number it can read, and a body it cut
+# there looks whole (ssrfr#60). A number libcurl can't hold, 2^63 or more, says
+# nothing either: it then reads until the connection closes.
+header_length_sound <- function(fields) {
+  values <- unname(fields[names(fields) == "content-length"])
+  number <- "[0-9]+"
+  shape <- paste0("^", number, "([ \t]*,[ \t]*", number, ")*$")
+  if (!all(grepl(shape, values, useBytes = TRUE))) {
+    return(FALSE)
+  }
+  numbers <- unlist(regmatches(values, gregexpr(number, values)))
+  numbers <- unique(sub("^0+(?=[0-9])", "", numbers, perl = TRUE))
+  length(numbers) < 2L && all(nchar(numbers) <= 18L)
 }
 
 # The codings header_fields()'s `fields` name in `name`, content-encoding (RFC
@@ -387,7 +412,9 @@ classify_lines_walk_grow <- function(blocks, more) {
 
 # The field `lines` of a header block as header_fields() returns them, values
 # named by lowercase field name and marked by encoding, or NULL when a line is
-# not a field line or an obsolete folding of one.
+# not a field line or an obsolete folding of one. A folded field that says where
+# the body ends is no field line either: libcurl before 8.18.0 reads its first
+# line alone, and so another end than the whole value names (ssrfr#60).
 header_fields_parse <- function(lines) {
   field_line <- paste0("^", http_tchars, ":")
   fields <- character()
@@ -395,6 +422,9 @@ header_fields_parse <- function(lines) {
   for (line in lines) {
     if (grepl("^[ \t]", line, useBytes = TRUE) && length(values)) {
       # An obsolete line folding continues the previous field (RFC 9112 §5.2).
+      if (fields[length(fields)] %in% framing_fields) {
+        return(NULL)
+      }
       values[length(values)] <- paste(values[length(values)], trim_ows(line))
       next
     }
@@ -404,11 +434,16 @@ header_fields_parse <- function(lines) {
     fields <- c(fields, ascii_lower(sub(":.*$", "", line, useBytes = TRUE)))
     values <- c(values, trim_ows(sub("^[^:]*:", "", line, useBytes = TRUE)))
   }
+  # A folding can leave a space at either end.
+  values <- trim_ows(values)
   valid <- validUTF8(values)
   Encoding(values[valid]) <- "UTF-8"
   Encoding(values[!valid]) <- "bytes"
   stats::setNames(values, fields)
 }
+
+# The fields that say where a body ends (RFC 9112 §6).
+framing_fields <- c("content-length", "transfer-encoding")
 
 # A field value without its leading and trailing whitespace (RFC 9110 §5.5,
 # OWS), matched byte by byte.

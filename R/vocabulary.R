@@ -123,7 +123,7 @@ domain_condition_classes <- function() {
         "building a policy fails its construction checks",
         "a request plan breaks the header or body rules",
         "`from` is unspent, failed, or not a followed redirect",
-        "ssrf_fetch() receives a binding whose fetchability is spent",
+        "a fetch receives a binding that was already fetched",
         "a redirect-hop policy changes max_redirects or total_timeout",
         "any other argument of the wrong type or shape"
       )

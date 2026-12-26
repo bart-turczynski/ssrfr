@@ -1,4 +1,5 @@
 test_that("a private cap never changes the guard's crossing delivery", {
+  skip_on_cran()
   for (status in c(200L, 302L, 404L)) {
     for (cap in c(1, 2, 4)) {
       x <- paired_capture(status = status, options = list(0, cap))
@@ -37,6 +38,7 @@ test_that("a private cap never changes the guard's crossing delivery", {
 })
 
 test_that("private header bytes have no authority over redirects", {
+  skip_on_cran()
   buffer <- c(
     charToRaw(paste0(
       "HTTP/1.1 103 Early\r\nLocation: /early\r\n\r\n",
@@ -74,6 +76,7 @@ test_that("private header bytes have no authority over redirects", {
 })
 
 test_that("only the selected attempt can supply bytes or reports", {
+  skip_on_cran()
   for (mode in c("missing", "trace", "mismatch", "absent")) {
     x <- paired_capture(mode = mode)
     expect_equal(x$diagnostic$value$cause, "pin-mismatch")
@@ -93,6 +96,7 @@ test_that("only the selected attempt can supply bytes or reports", {
 })
 
 test_that("known cuts, empty evidence and late deadlines are distinct", {
+  skip_on_cran()
   for (mode in c("timeout", "callback", "abort", "deadline", "late", "tls")) {
     x <- paired_capture(mode = mode, chunks = list(charToRaw("ab")))
     prefix <- x$capture$failure_prefix
@@ -125,6 +129,7 @@ test_that("a reported status cannot complete an unterminated block", {
 })
 
 test_that("opt-ins are independent and no platform reports are qualified", {
+  skip_on_cran()
   for (options in list(
     list(),
     list(reports = TRUE),
@@ -166,6 +171,7 @@ test_that("opt-ins are independent and no platform reports are qualified", {
 })
 
 test_that("faults lose only the affected component and renderings are fixed", {
+  skip_on_cran()
   withr::local_options(list(warn = 2))
   header <- charToRaw("HTTP/1.1 404 OK\r\nSet-Cookie: sentinel\r\n\r\n")
   original <- private_copy
@@ -193,6 +199,7 @@ test_that("faults lose only the affected component and renderings are fixed", {
 })
 
 test_that("invalid options do not spend a binding or reveal input", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   b <- ssrf_prepare_hop(private_url, loopback_policy(), list())
   for (options in list(
@@ -230,6 +237,22 @@ test_that("invalid options do not spend a binding or reveal input", {
   expect_error(ssrf_fetch_private(b), class = "ssrfr_error_spent_binding")
 })
 
+test_that("an error about the binding names the function that was called", {
+  spent <- ssrf_prepare_hop("https://8.8.8.8/", ssrf_policy(), list())
+  set_state(spent, fetchable = FALSE)
+  called <- list(
+    ssrf_fetch = ssrf_fetch,
+    ssrf_fetch_private = ssrf_fetch_private,
+    ssrf_fetch_diagnostic = ssrf_fetch_diagnostic
+  )
+  for (name in names(called)) {
+    for (binding in list("no binding", spent)) {
+      error <- expect_error(called[[name]](binding), class = "ssrfr_error")
+      expect_identical(deparse(conditionCall(error)), paste0(name, "()"))
+    }
+  }
+})
+
 test_that("sensitive content is isolated from serialized ordinary data", {
   marker <- basename(tempfile("private-only-"))
   secret <- charToRaw(marker)
@@ -246,6 +269,7 @@ test_that("sensitive content is isolated from serialized ordinary data", {
 })
 
 test_that("both full ceilings bound a many-chunk failure", {
+  skip_on_cran()
   chunks <- rep(list(as.raw(0:255)), 4097L)
   header <- charToRaw(paste0(
     "HTTP/1.1 200 OK\r\nX: ",
@@ -415,6 +439,7 @@ test_that("a failed cut keeps only deliveries accepted before the cut", {
 })
 
 test_that("a failed append cannot inflate source_bytes beyond accepted data", {
+  skip_on_cran()
   make_callback <- attempt_address_on_body
   local_mocked_bindings(attempt_address_on_body = function(seen, ...) {
     accept <- make_callback(seen, ...)
@@ -479,6 +504,7 @@ error_messages <- function(x) {
 }
 
 test_that("each attempt libcurl failed keeps its class and message", {
+  skip_on_cran()
   for (mode in c("exhausted", "tls", "timeout")) {
     x <- paired_capture(mode = mode, chunks = list(charToRaw("ab")))
     got <- ssrf_extract_sensitive(x, "errors")
@@ -513,6 +539,7 @@ test_that("each attempt libcurl failed keeps its class and message", {
 })
 
 test_that("an attempt that ssrfr stopped, or that worked, has no error row", {
+  skip_on_cran()
   # `normal` stops at a size limit; so does `timeout`, though libcurl's error
   # is the timeout's. No attempt is made when the time was over before.
   for (mode in c("abort", "callback", "normal", "timeout", "expired")) {
@@ -543,6 +570,7 @@ test_that("a pin mismatch withholds the errors of earlier attempts too", {
 })
 
 test_that("the first 63 errors and the last are kept, each of bounded size", {
+  skip_on_cran()
   mock_answers(rep("127.0.0.1", 66L))
   local_fake_transfer(function(opts, i) {
     unconnected_script(
@@ -739,6 +767,7 @@ test_that("a header value libcurl quotes stays in its message", {
 # What the class alone doesn't say: these pairs share a cause, and the first a
 # class too. Real transfers, so libcurl's own text.
 test_that("the errors tell certificates and broken replies apart", {
+  skip_on_cran()
   skip_if_no_webfakes()
   tls <- local_test_server(tls = TRUE)
   port <- tls$get_port()

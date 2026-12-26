@@ -257,7 +257,10 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   round <- function() {
     events <- outcome$events
     suspendInterrupts({
-      curl::multi_run(timeout = 0, pool = pool)
+      catch_error(
+        curl::multi_run(timeout = 0, pool = pool),
+        function(cnd) dep_curl_transfer_unworded(outcome, pool, cnd)
+      )
       if (outcome$stopped) {
         curl::multi_cancel(handle)
       }
@@ -279,12 +282,30 @@ dep_curl_transfer <- function(opts, on_body, debug, progress) {
   )
 }
 
-# How many pools R has not freed yet. A transfer that has ended has no
-# connection left, but its pool keeps 2 to 4 files open, by system, until R's
-# garbage collector frees it: curl offers no way to close one. R collects by
-# memory, not by files, so a long batch could leave hundreds behind. Once a
-# process has no file left to open, libcurl can't connect, and the fetch fails
-# as `pin-mismatch` (design/evidence/2026-12-24-batch-open-files.R).
+# What to make of `cnd`, an error that curl::multi_run() raised itself. curl
+# takes a failed transfer out of the pool and then builds the text it hands to
+# `fail`. libcurl 8.14.0 and later quote a server's bytes in theirs, and curl
+# stops at bytes that are not text in a UTF-8 session (ssrfr#54). Such a
+# transfer has ended and left its trace and timers, so only the kind of its
+# failure is lost: `fail` becomes curl's own class for a code it has no name
+# for, with no text. A transfer still in the pool has not ended, and the error
+# goes on, to leave no result.
+dep_curl_transfer_unworded <- function(outcome, pool, cnd) {
+  if (length(curl::multi_list(pool))) {
+    stop(cnd)
+  }
+  if (is.null(outcome$fail)) {
+    outcome$fail <- structure(list(), class = "curl_error")
+  }
+}
+
+# How many pools R has not freed yet. The pool of a transfer that has ended
+# keeps 2 to 4 files open, by system, and at times its https connection
+# (below), until R's garbage collector frees it: curl offers no way to close
+# one. R collects by memory, not by files, so a long batch could leave hundreds
+# behind. Once a process has no file left to open, libcurl can't connect, and
+# the fetch fails as `pin-mismatch`
+# (design/evidence/2026-12-24-batch-open-files.R).
 #
 # `made` and `freed` count up apart, each written in one place: a finalizer can
 # run in the middle of any other expression, and one shared count would lose
@@ -294,8 +315,9 @@ curl_pools$made <- 0
 curl_pools$freed <- 0
 
 # The most pools held at one time: 100, the most a batch uses at once, and 50
-# that wait to be freed. That is some 600 files, where a process can often
-# open 1,024.
+# that wait to be freed. That is some 600 files, and 750 where libcurl keeps an
+# https connection open until its pool is freed, waiting for the peer to end the
+# TLS session. A process can often open 1,024.
 most_curl_pools <- 150
 
 count_curl_pool <- function(pool) {

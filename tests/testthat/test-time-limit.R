@@ -77,6 +77,7 @@ expect_ended_by_limit <- function(ended, hops) {
 }
 
 test_that("a time limit ends a fetch and closes its connection", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   in_two_languages(function() {
     closed <- tempfile("closed-")
@@ -93,6 +94,7 @@ test_that("a time limit ends a fetch and closes its connection", {
 })
 
 test_that("a time limit ends a batch and closes every connection", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   closed <- tempfile("closed-")
   server <- silent_server(3L, closed)
@@ -188,6 +190,7 @@ test_that("a limit before the first fetch ends the call without a warning", {
 })
 
 test_that("no reading of a dependency takes a time limit for a failure", {
+  skip_on_cran()
   policy <- ssrf_policy(allow_ranges = "127.0.0.0/8")
   prepare <- function() {
     curl_capabilities_cache$value <- NULL

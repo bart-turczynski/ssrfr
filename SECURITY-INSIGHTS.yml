@@ -62,8 +62,10 @@ repository:
     changelog: https://gitlab.com/bart-turczynski/ssrfr/-/blob/main/NEWS.md
     automated-pipeline: false
     distribution-points:
+      - uri: https://cran.r-project.org/package=ssrfr
+        comment: Releases.
       - uri: https://bart-turczynski.r-universe.dev/ssrfr
-        comment: Development builds of main, until the first CRAN release.
+        comment: Development builds of main.
       - uri: https://gitlab.com/bart-turczynski/ssrfr
         comment: Source; install with remotes::install_gitlab("bart-turczynski/ssrfr").
   security:

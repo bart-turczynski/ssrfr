@@ -20,7 +20,7 @@ URL whose bytes are not valid text in the encoding it is marked with
 \item{policy}{The policy to decide under, from \code{\link[=ssrf_policy]{ssrf_policy()}}.}
 
 \item{request}{The request plan for a first hop, a list as described
-above; \code{list()} for a plain \code{GET}. Exactly one of \code{request} and \code{from}
+below; \code{list()} for a plain \code{GET}. Exactly one of \code{request} and \code{from}
 is required.}
 
 \item{from}{The binding of the previous hop, for a redirect hop: fetched,
@@ -65,7 +65,8 @@ server-side request forgery; \code{\link[=ssrf_fetch]{ssrf_fetch()}} is the seco
 The URL is parsed as the transport will parse it, checked for its scheme,
 embedded credentials, port, host spelling and hostname rules, then, for a
 name, resolved exactly once, with a trailing root dot so no DNS search
-domain applies. Every address it resolves to is classified with the
+domain applies. On Linux, a name that only the hosts file has is not found
+this way. Every address it resolves to is classified with the
 addresses embedded in it, and one refused address refuses the whole set.
 A URL that passes becomes a binding pinned to those validated addresses:
 \code{\link[=ssrf_fetch]{ssrf_fetch()}} connects only to them, never resolving the name again, so a
@@ -81,7 +82,8 @@ may choose.}
 named list of strings. Names must be HTTP tokens and values carry no
 CR or LF. A value is sent as UTF-8, so its bytes must be valid text in
 the encoding it is marked with (\code{\link[=Encoding]{Encoding()}}), the session's when it has
-no mark; one marked \code{"bytes"} is sent as it is.
+no mark; one marked \code{"bytes"} is sent as it is. A value of only spaces or
+tabs is sent as an empty one.
 Fields the transport owns (\code{Host}, \code{Connection},
 \code{Proxy-Connection}, \code{Keep-Alive}, \code{Transfer-Encoding}, \code{TE},
 \code{Trailer}, \code{Upgrade}, \code{Content-Length}, \code{Accept-Encoding}, \code{Expect}
@@ -91,7 +93,7 @@ unless the policy's \code{allow_provider_endpoints} names a provider
 endpoint.}
 \item{\code{body}}{The request body: a raw vector or a single string, sent as
 its UTF-8 bytes, or as the bytes it has when they are not valid text.
-\code{NULL} (the default) sends none.}
+\code{NULL} (the default) sends none. A body with \code{HEAD} is an error.}
 \item{\code{carry}}{Names of fields in \code{headers} the application asserts
 carry no credential, so a redirect to another origin may keep them.
 Every other field and the body are treated as secret.
@@ -147,8 +149,11 @@ hop that failed can be prepared again from the same binding.
 
 The binding is single-use: \code{\link[=ssrf_fetch]{ssrf_fetch()}} spends it on entry. It prints
 without userinfo, header values or the body, the query of its URL shown as
-\verb{?<query withheld>} (\verb{$url} keeps it). It holds the policy by value, so a
-later change to the policy object does not reach it.
+\verb{?<query withheld>} (\verb{$url} keeps it). The binding itself does hold them, so
+a copy saved with \code{\link[=saveRDS]{saveRDS()}} has the request's credentials in it. It holds
+the policy by value, so a later change to the policy object does not reach
+it. It does not expire: however late it is fetched, the connection goes to an
+address checked when it was prepared.
 }
 \section{Memory in a long session}{
 

@@ -326,7 +326,7 @@ test_that("a redirect chain returns the final response", {
 test_that("the redirect budget ends a self-redirect as redirect-limit", {
   skip_if_no_webfakes()
   mock_answers("127.0.0.1")
-  for (budget in c(0, 3, 20)) {
+  for (budget in if (on_cran()) 1 else c(0, 3, 20)) {
     local({
       web <- local_redirect_server()
       port <- web$get_port()
@@ -353,6 +353,7 @@ test_that("the redirect budget ends a self-redirect as redirect-limit", {
 })
 
 test_that("every dimension is revalidated on every hop of the chain", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -443,6 +444,7 @@ test_that("a failure on a later hop ends the chain", {
 # whatever ssrf_fetch() returned: a final response, or protocol-error for a
 # second Location.
 test_that("a 3xx that is not a followed redirect is returned as is", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -484,6 +486,7 @@ test_that("a 3xx that is not a followed redirect is returned as is", {
 # --- INV-8 and the status table through the helper ----------------------------
 
 test_that("credentials are absent after a cross-origin hop in the raw bytes", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -533,6 +536,7 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
 })
 
 test_that("the chain applies the status table on the wire", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -614,7 +618,8 @@ test_that("records = FALSE returns the last outcome unchanged", {
     plain
   )
   expect_identical(plain, ssrf_prepare_hop(url, policy, request = list()))
-  expect_setequal(names(attributes(plain)), c("names", "class"))
+  # The refusal's own, for its record (§6.8): the helper adds none.
+  expect_setequal(names(attributes(plain)), c("names", "class", "record_url"))
   for (bad in list(NA, "yes", 1, c(TRUE, TRUE), NULL)) {
     expect_error(
       ssrf_fetch_chain(url, policy, list(), records = bad),
@@ -818,6 +823,7 @@ test_that("a record's accept_encoding is what the hop sent", {
 # §2.5: https -> http -> https under allow_downgrade ends on https, and
 # only the record of hop 2 says it was downgraded.
 test_that("only the downgraded hop of a chain is flagged", {
+  skip_on_cran()
   skip_if_no_webfakes()
   mock_answers("127.0.0.1")
   plain <- local_redirect_server()

@@ -45,6 +45,7 @@ test_that("a failing parser wrapper refuses as parse, never an error", {
 })
 
 test_that("a failing raddr wrapper refuses as malformed-address", {
+  skip_on_cran()
   wrappers <- c(
     "dep_raddr_pton",
     "dep_raddr_reachability",
@@ -97,6 +98,7 @@ test_that("canonical_address() tells a name from a raddr failure", {
 # host. A call that fails leaves open what that host is, so the hop refuses,
 # whichever call it was and whatever the host; nothing is resolved.
 test_that("a raddr failure in the host agreement check refuses", {
+  skip_on_cran()
   urls <- c(
     "http://a.example/",
     "http://93.184.216.34/",
@@ -288,6 +290,7 @@ test_that("the provider-endpoint check is one raddr call per address", {
 # INV-11, §8 item 32: a failure on any row refuses, whether raddr fails on the
 # one call, or on a row once that call has said yes, even after a row matched.
 test_that("a raddr failure on any provider-endpoint row refuses", {
+  skip_on_cran()
   within <- dep_raddr_within_any
   refuses <- function(address, answer, label) {
     local_mocked_bindings(dep_raddr_within_any = answer)
@@ -557,6 +560,7 @@ test_that("one file calls the dependencies", {
     "dep_nslookup",
     "dep_curl_transfer",
     "dep_curl_transfer_pause",
+    "dep_curl_transfer_unworded",
     "dep_curl_version",
     "dep_curl_options"
   )

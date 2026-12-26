@@ -112,7 +112,7 @@ check_method <- function(method, label) {
       " is not a valid HTTP method token."
     ))
   }
-  method
+  plain(method)
 }
 
 # Header fields: a named character vector or a named list of single strings.
@@ -170,7 +170,7 @@ check_headers_shape <- function(headers, label) {
     ))
   }
   # A plain vector, so that no method of a class answers for what is sent.
-  stats::setNames(as.vector(unclass(headers)), fields)
+  stats::setNames(plain(headers), fields)
 }
 
 # The rules on one header field, in order (\u00a72.3): a token name, not a
@@ -242,7 +242,7 @@ check_body <- function(body, method, label) {
       " must be NULL for HEAD, which libcurl sends without one."
     ))
   }
-  body
+  plain(body)
 }
 
 # Fields the plan nominates as safe to carry across an origin (§2.3): names of
@@ -257,6 +257,7 @@ check_carry <- function(carry, headers, label) {
       " must be a character vector of field names."
     ))
   }
+  carry <- plain(carry)
   # What is not a token names no field, and R may not be able to lowercase it.
   carry[!is_token(carry)] <- ""
   carry <- ascii_lower(carry)

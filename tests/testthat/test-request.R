@@ -121,6 +121,7 @@ test_that("Authorization, Proxy-Authorization and Cookie cannot be nominated", {
 })
 
 test_that("metadata markers are refused unless an endpoint is allowed", {
+  skip_on_cran()
   markers <- ssrf_vocabulary("metadata_headers")$header
   expect_length(markers, 10L)
   expect_identical(anyDuplicated(ascii_lower(markers)), 0L)

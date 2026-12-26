@@ -13,7 +13,8 @@
 #   received    host_policy()'s reading
 #   literal     check_literal()'s record, for a literal step 6 passed
 #   resolution  resolve_hop()'s list, for a name that was looked up
-check_hop <- function(hop, policy, resolve = TRUE) {
+# `late` says whether the hop's time has run out, which resolve_hop() asks.
+check_hop <- function(hop, policy, resolve = TRUE, late = never_late) {
   out <- host_policy(hop, policy)
   out$validated <- character()
   if (!is.null(out$finding)) {
@@ -24,7 +25,7 @@ check_hop <- function(hop, policy, resolve = TRUE) {
     out$finding <- out$literal$finding
     out$validated <- out$literal$validated
   } else if (resolve) {
-    out$resolution <- resolve_hop(hop, policy)
+    out$resolution <- resolve_hop(hop, policy, late)
     out$finding <- out$resolution$finding
     out$validated <- out$resolution$validated
   }

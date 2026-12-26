@@ -121,6 +121,12 @@ it. It does not contact the server, so it cannot see where the URL
 redirects. Use `ssrf_fetch_chain()` to follow redirects with every hop
 checked.
 
+`ssrf_fetch_batch()` fetches several prepared hops at once, without
+following their redirects. `ssrf_fetch_chain(records = TRUE)` also
+returns a record of every hop for your log.
+`ssrf_policy(truncate_body = TRUE)` keeps the start of a `2xx` body that
+is too large, instead of failing.
+
 `ssrf_vocabulary()` lists the reason codes, operational causes and error
 classes, which are a closed, versioned vocabulary you can log and match
 on.

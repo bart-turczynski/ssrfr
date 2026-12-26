@@ -131,6 +131,23 @@ test_that("truncate_body keeps a gzip 2xx body's first decoded bytes", {
   expect_lt(length(gzip_bytes(got$plain)), 100000L)
 })
 
+test_that("a truncated response prints as one", {
+  body <- as.raw(rep(97L, 3))
+  whole <- new_ssrf_response(200L, character(), body)
+  expect_identical(
+    format(whole)[[4L]],
+    "  body: 3 bytes (read it with $body)"
+  )
+  whole$truncated <- FALSE
+  cut <- whole
+  cut$truncated <- TRUE
+  expect_identical(format(whole)[[4L]], "  body: 3 bytes (read it with $body)")
+  expect_identical(
+    format(cut)[[4L]],
+    "  body: the first 3 bytes of a larger one (read it with $body)"
+  )
+})
+
 test_that("truncate_body marks a body within the limit not truncated", {
   mock_answers("127.0.0.1")
   for (encoding in c("identity", "gzip")) {
@@ -196,6 +213,7 @@ test_that("truncate_body must be TRUE or FALSE", {
 # libcurl reports as another status, or as none, keeps no body: the hop
 # fails whole, carrying no status, as any disagreement does (§6.6).
 test_that("truncate_body keeps no body when libcurl's status disagrees", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   for (reported in c(404, 0)) {

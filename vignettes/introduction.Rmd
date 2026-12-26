@@ -29,7 +29,7 @@ Every hop is evaluated under a policy. It is validated when it is built, so a
 malformed rule is an error rather than a rule that silently matches nothing:
 
 ```{r}
-policy <- ssrf_policy(allow_ranges = "10.0.0.0/8", deny_hosts = ".corp")
+policy <- ssrf_policy(allow_ranges = "10.0.0.5/32", deny_hosts = ".corp")
 policy
 
 try(ssrf_policy(deny_hosts = "com, ru"))
@@ -62,8 +62,8 @@ anywhere:
 ```{r}
 ssrf_inspect_url("https://example.com/")$code
 
-policy <- ssrf_policy(allow_ranges = "10.0.0.0/8")
-ssrf_inspect_url("http://10.1.2.3/", policy)$code
+policy <- ssrf_policy(allow_ranges = "10.0.0.5/32")
+ssrf_inspect_url("http://10.0.0.5/", policy)$code
 ```
 
 The provider endpoints and metadata hostnames it refuses by default are
@@ -79,7 +79,7 @@ With `layer = "L1"`, `ssrf_inspect_url()` also asks the system resolver, once,
 for every address of a name the earlier checks passed, and classifies each
 address with the addresses embedded in it. The name is looked up as absolute,
 with a trailing root dot, so `http://intranet/` is never completed with a DNS
-search domain. One refused address refuses the whole set, and each address
+search domain, and on Linux a name that only the hosts file has is not found. One refused address refuses the whole set, and each address
 keeps its own facts. Were `dual.example` to resolve to `93.184.216.34` and
 `::1`:
 
@@ -143,6 +143,7 @@ never resolved again. The binding is single-use and spent on entry; the
 response owns no connection and prints no body:
 
 ```{r, eval = FALSE}
+binding <- ssrf_prepare_hop("https://example.com/", policy, request = list())
 response <- ssrf_fetch(binding)
 response
 #> <ssrfr_response>
@@ -153,7 +154,8 @@ rawToChar(response$body)
 binding$state$status
 #> [1] 200
 try(ssrf_fetch(binding))
-#> Error : This binding was already fetched; prepare the hop again.
+#> Error in ssrf_fetch() :
+#>   This binding was already fetched; prepare the hop again.
 ```
 
 A failure on the wire is a value, not an error: `cause` is one of

@@ -219,6 +219,103 @@ test_that("a hop refused or failed at prepare records without a binding", {
   expect_identical(rec$origin$host, NA_character_)
 })
 
+# A refused or failed hop's record names the URL a binding would have held.
+# The outcome's own `url` is a display form: percent-escapes decoded, a hint
+# after an internationalized host.
+test_that("a hop ended at prepare records the URL a binding would hold", {
+  urls <- c(
+    "http://b\u00fccher.example/latest?token=s3cret",
+    "http://b\u00fccher.example:8080/a%2Fb/%C3%A9?q=%23%26%3F",
+    "http://xn--bcher-kva.example/",
+    "http://b\u00fccher.example",
+    "http://plain.example/caf\u00e9/%7Euser?x=caf\u00e9",
+    "http://plain.example/a%20%20[host: x.example]?b=1",
+    "http://b\u00fccher.example/?b=%20%20%5Bhost%3A%20xn--bcher-kva.example%5D",
+    "http://plain.example/%3Fnot=query",
+    "http://u:pw@plain.example/p?q=1#frag"
+  )
+  policy <- ssrf_policy(allow_ports = c(80L, 8080L), allow_userinfo = TRUE)
+  prepare <- function(url, answer) {
+    mock_answers(answer)
+    ssrf_prepare_hop(url, policy, request = list())
+  }
+  for (url in urls) {
+    bound <- prepare(url, "93.184.216.34")
+    refused <- prepare(url, "10.0.0.5")
+    failed <- prepare(url, character())
+    expect_s3_class(bound, "ssrfr_binding")
+    expect_s3_class(refused, "ssrfr_refusal")
+    expect_s3_class(failed, "ssrfr_failure")
+    for (query in c("omit", "include_sensitive")) {
+      want <- record_url(bound$url, query)
+      expect_false(is.na(want), label = url)
+      expect_false(grepl("pw|frag", want), label = url)
+      for (ended in list(refused, failed)) {
+        expect_identical(
+          ssrf_hop_record(NULL, ended, record_query = query)$url,
+          want,
+          label = paste(url, query)
+        )
+      }
+    }
+  }
+})
+
+test_that("a chain records an internationalized host it refuses", {
+  mock_answers("10.0.0.5")
+  record <- function(url, query) {
+    out <- ssrf_fetch_chain(url, ssrf_policy(), list(), TRUE, query)
+    expect_identical(out$chain[[1L]]$origin$host, "xn--bcher-kva.example")
+    shown <- c(format(out), format(out$chain[[1L]]))
+    expect_false(any(grepl("s3cret", shown, fixed = TRUE)))
+    out$chain[[1L]]$url
+  }
+  want <- "http://xn--bcher-kva.example/latest"
+  url <- "http://b\u00fccher.example/latest"
+  expect_identical(record(url, "omit"), want)
+  expect_identical(record(url, "include_sensitive"), want)
+  url <- paste0(url, "?token=s3cret")
+  want_query <- paste0(want, "?token=s3cret")
+  expect_identical(record(url, "omit"), want)
+  expect_identical(record(url, "include_sensitive"), want_query)
+})
+
+# A URL over the length limit is refused before it is resolved, so the record
+# reads the one received.
+test_that("a hop refused for its length records the URL it was given", {
+  policy <- ssrf_policy(max_url_length = 60)
+  long <- strrep("a", 60)
+  record <- function(url, from = NULL) {
+    request <- if (is.null(from)) list()
+    refused <- ssrf_prepare_hop(url, policy, request = request, from = from)
+    expect_identical(refused$detail$check, "length")
+    ssrf_hop_record(NULL, refused)$url
+  }
+  url <- paste0("http://b\u00fccher.example/%7Eu/", long)
+  want <- paste0("http://xn--bcher-kva.example/%7Eu/", long)
+  expect_identical(record(url), want)
+  expect_identical(record(url, spent_hop(status = 302L, location = url)), want)
+  # A reference to the page's own host names none by itself.
+  starts <- c("/", "https:/2024/", "https:2024/", "//b.example/")
+  for (url in paste0(starts, long)) {
+    from <- spent_hop(status = 302L, location = url)
+    expect_identical(record(url, from), NA_character_, label = url)
+  }
+})
+
+# A URL no parser may see, and a Location that did not resolve, have none.
+test_that("a hop with no URL to parse records none", {
+  bytes <- "http://plain.example/\xff"
+  Encoding(bytes) <- "bytes"
+  expect_identical(record_url(bytes, "omit"), NA_character_)
+  refused <- ssrf_prepare_hop(bytes, ssrf_policy(), request = list())
+  expect_identical(ssrf_hop_record(NULL, refused)$url, NA_character_)
+  from <- spent_hop(status = 302L, location = "http://[::1/")
+  refused <- ssrf_prepare_hop("http://[::1/", ssrf_policy(), from = from)
+  expect_s3_class(refused, "ssrfr_refusal")
+  expect_identical(ssrf_hop_record(NULL, refused)$url, NA_character_)
+})
+
 # Ratified choice 3: the query is omitted by default and kept only under
 # record_query = "include_sensitive"; userinfo and the fragment never are.
 test_that("the query is omitted by default and kept only on request", {

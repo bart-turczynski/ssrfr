@@ -1,27 +1,31 @@
 #' Retain sensitive response evidence from one guarded hop
 #'
-#' For trusted operators only. Spends the binding once, like
-#' [ssrf_fetch_diagnostic()]. Nothing carries over to the next hop.
-#' Extraction is deliberate, not access control. Inspection and serialization
-#' can disclose cookies, credentials, query secrets and arbitrary binary data.
-#' Restrict storage, set retention and deletion limits and keep private results
-#' out of logs and public archives. For any negative outcome pass only
-#' [ssrf_public_reason()] across a trust boundary.
+#' For trusted operators only. `ssrf_fetch_private()` fetches a binding as
+#' [ssrf_fetch_diagnostic()] does, and also keeps what you ask for: the raw
+#' response header, the start of a failed body, or libcurl's error messages.
+#' Read each with `ssrf_extract_sensitive()`. Nothing carries over to the next
+#' hop.
+#'
+#' A private result can hold cookies, credentials, query secrets and any other
+#' bytes a server sends. Printing it shows none of them, but that is no access
+#' control: inspecting or saving the object discloses them. Restrict where you
+#' store it, limit how long you keep it, and keep it out of logs and public
+#' archives. Of a refusal or failure, pass only [ssrf_public_reason()] to an
+#' untrusted party.
 #'
 #' @param binding An unspent binding from [ssrf_prepare_hop()].
 #' @param header_bytes Whole number from 0 to 65536. Copy at most this many
-#'   bytes of the final libcurl header buffer, including interim blocks and
-#'   trailers when present. This is not a wire transcript.
-#' @param failure_bytes Whole number from 0 to 1048576. Only on operational
-#'   failure, copy at most this many accepted decoded bytes. Rejected
-#'   deliveries and unconfirmed cuts are excluded. Never treat this prefix
-#'   as a complete representation. Both budgets default to off and are also
-#'   bounded by the corresponding policy byte limits.
-#' @param reports Single logical. Request effective method and HTTP version
-#'   reports independently of content. Both remain unavailable on all builds
-#'   pending verification. Planned settings and unused handle defaults are
-#'   insufficient evidence. HTTP/1.1 cannot establish HTTP/2 support.
-#'   Transfer counters are excluded because their semantics are unverified.
+#'   bytes of the response header, as libcurl kept it: with any interim `1xx`
+#'   responses, and the trailer fields of a chunked body. `0`, the default,
+#'   keeps none, and `max_header_bytes` of the policy is a limit too.
+#' @param failure_bytes Whole number from 0 to 1048576. When the fetch ends in
+#'   a failure, copy at most this many bytes from the start of the body, once
+#'   decoded. Bytes `ssrfr` refused, such as those that passed a limit, are not
+#'   among them, so never take the copy for the whole body. `0`, the default,
+#'   keeps none, and `max_response_size` of the policy is a limit too.
+#' @param reports Reserved. `TRUE` asks for the request method and the HTTP
+#'   version libcurl reports, but no version of `curl` is known to report them
+#'   reliably, so neither is ever `"available"`.
 #' @param errors Single logical. Keep what libcurl said of each attempt it
 #'   ended with an error, those that failed over included. The text is for
 #'   people: it differs between versions of libcurl and its TLS libraries, and
@@ -30,15 +34,32 @@
 #' @param result A private result from `ssrf_fetch_private()`.
 #' @param component Exactly one of `"headers"`, `"failure_prefix"`,
 #'   `"reported_method"`, `"reported_http_version"` or `"errors"`.
-#' @return A private result with `diagnostic` (the unchanged pair) and
-#'   `capture`. The latter identifies the connected, pin-checked `attempt`
-#'   by original index, or `NULL` if none. Pin mismatch withholds everything.
-#'   Extraction invisibly returns one component with `state` (disabled,
-#'   not-applicable, unavailable, available or withheld). Available content
-#'   has raw `bytes`, `source_bytes`, `kept_bytes`, `capped` (copy loss) and
-#'   `extent` (complete, incomplete or unknown source). Even an incomplete
-#'   source can be capped or empty. See the matching diagnostic row for
-#'   observed and retained decoded counts. Copying costs elapsed time.
+#' @return `ssrf_fetch_private()` returns a private result, a list of two:
+#'   \describe{
+#'     \item{`diagnostic`}{What [ssrf_fetch_diagnostic()] returns. The response,
+#'       refusal or failure is `result$diagnostic$value`, and the measurements
+#'       are in `result$diagnostic$observations`.}
+#'     \item{`capture`}{What was kept, to be read with
+#'       `ssrf_extract_sensitive()`. Its `attempt` is the number of the
+#'       connection attempt it belongs to, or `NULL` when none connected.}
+#'   }
+#'
+#'   `ssrf_extract_sensitive()` returns one component invisibly: a list whose
+#'   `state` is
+#'   \itemize{
+#'     \item `"available"`: it was kept, in the fields below;
+#'     \item `"disabled"`: you did not ask for it;
+#'     \item `"not-applicable"`: this fetch has none, such as a failed body
+#'       when the fetch did not fail;
+#'     \item `"unavailable"`: it could not be read;
+#'     \item `"withheld"`: the fetch ended as `"pin-mismatch"`, so nothing of it
+#'       can be trusted.
+#'   }
+#'   Available `"headers"` and an available `"failure_prefix"` have `bytes`, a
+#'   raw vector that `rawToChar()` turns into text; `source_bytes`, how many
+#'   there were; `kept_bytes`, how many were kept; `capped`, whether a limit
+#'   left some out; and `extent`: `"complete"`, `"incomplete"` when the transfer
+#'   or the unpacking of the body ended early, or `"unknown"`.
 #'
 #'   Available `"errors"` have `attempts` instead, one list for each attempt,
 #'   at most 64 (the first 63 and the last), and `omitted`, how many were left
@@ -47,11 +68,19 @@
 #'   `kept_bytes` and `capped`. An attempt `ssrfr` itself stopped has none.
 #'   `class` is `NA` for an error `ssrfr` has no name for, and a `message` it
 #'   can't read is `NULL`, with `NA` for the other three.
+#' @seealso [ssrf_fetch_diagnostic()] for the measurements without the content.
 #' @examples
-#' b <- ssrf_prepare_hop("http://127.0.0.1/", ssrf_policy(), list())
-#' if (inherits(b, "ssrfr_binding")) {
-#'   result <- ssrf_fetch_private(b, header_bytes = 1024)
-#'   headers <- ssrf_extract_sensitive(result, "headers")
+#' # A refused hop has no binding, so there is nothing to fetch.
+#' ssrf_prepare_hop("http://127.0.0.1/", ssrf_policy(), request = list())
+#'
+#' \dontrun{
+#' b <- ssrf_prepare_hop("https://example.com/", ssrf_policy(), list())
+#' result <- ssrf_fetch_private(b, header_bytes = 1024, errors = TRUE)
+#' result$diagnostic$value # what ssrf_fetch() would have returned
+#'
+#' headers <- ssrf_extract_sensitive(result, "headers")
+#' headers$state
+#' cat(rawToChar(headers$bytes))
 #' }
 #' @export
 ssrf_fetch_private <- function(
@@ -82,7 +111,7 @@ ssrf_fetch_private <- function(
   private$error_lost <- FALSE
   obs <- new_observations()
   obs$attempts <- list()
-  value <- fetch_entry(binding, obs, private)
+  value <- fetch_entry(binding, obs, private, fn = "ssrf_fetch_private")
   capture <- private_capture(private, value, reports)
   structure(
     list(diagnostic = private_pair(value, obs), capture = capture),

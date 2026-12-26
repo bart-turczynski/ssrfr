@@ -86,6 +86,13 @@ test_that("an entry joining several values is a construction error", {
 test_that("an invalid hostname rule is a construction error", {
   expect_invalid_policy(deny_hosts = "*.corp")
   expect_invalid_policy(deny_hosts = "api.*.corp")
+  # Nor is one that is a star only once the name is read.
+  for (star in c("%2A", "%2a", "\uff0a", "%EF%BC%8A")) {
+    for (rule in paste0(c("", ".", "api."), star, ".corp")) {
+      expect_invalid_policy(deny_hosts = rule)
+      expect_invalid_policy(allow_hosts = rule)
+    }
+  }
   expect_invalid_policy(deny_hosts = ".")
   expect_invalid_policy(deny_hosts = "example.com:80")
   expect_invalid_policy(deny_hosts = "example.com/path")
@@ -343,9 +350,10 @@ test_that("hostname rules are stored normalized", {
 test_that("hostname rules fold case the same way in any locale", {
   old <- Sys.getlocale("LC_CTYPE")
   on.exit(Sys.setlocale("LC_CTYPE", old), add = TRUE)
-  # Unavailable locales leave LC_CTYPE unchanged, which still tests the rule.
-  for (locale in c("tr_TR.UTF-8", "C")) {
-    suppressWarnings(Sys.setlocale("LC_CTYPE", locale))
+  for (locale in c("C", "tr_TR.UTF-8")) {
+    set <- suppressWarnings(Sys.setlocale("LC_CTYPE", locale))
+    # The rule is at stake in a Turkish locale only.
+    skip_if_not(nzchar(set), "no Turkish locale")
     expect_identical(
       ssrf_policy(deny_hosts = "INTERNAL.example")$deny_hosts,
       "internal.example"

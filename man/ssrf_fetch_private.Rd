@@ -19,20 +19,19 @@ ssrf_extract_sensitive(result, component)
 \item{binding}{An unspent binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}}.}
 
 \item{header_bytes}{Whole number from 0 to 65536. Copy at most this many
-bytes of the final libcurl header buffer, including interim blocks and
-trailers when present. This is not a wire transcript.}
+bytes of the response header, as libcurl kept it: with any interim \verb{1xx}
+responses, and the trailer fields of a chunked body. \code{0}, the default,
+keeps none, and \code{max_header_bytes} of the policy is a limit too.}
 
-\item{failure_bytes}{Whole number from 0 to 1048576. Only on operational
-failure, copy at most this many accepted decoded bytes. Rejected
-deliveries and unconfirmed cuts are excluded. Never treat this prefix
-as a complete representation. Both budgets default to off and are also
-bounded by the corresponding policy byte limits.}
+\item{failure_bytes}{Whole number from 0 to 1048576. When the fetch ends in
+a failure, copy at most this many bytes from the start of the body, once
+decoded. Bytes \code{ssrfr} refused, such as those that passed a limit, are not
+among them, so never take the copy for the whole body. \code{0}, the default,
+keeps none, and \code{max_response_size} of the policy is a limit too.}
 
-\item{reports}{Single logical. Request effective method and HTTP version
-reports independently of content. Both remain unavailable on all builds
-pending verification. Planned settings and unused handle defaults are
-insufficient evidence. HTTP/1.1 cannot establish HTTP/2 support.
-Transfer counters are excluded because their semantics are unverified.}
+\item{reports}{Reserved. \code{TRUE} asks for the request method and the HTTP
+version libcurl reports, but no version of \code{curl} is known to report them
+reliably, so neither is ever \code{"available"}.}
 
 \item{errors}{Single logical. Keep what libcurl said of each attempt it
 ended with an error, those that failed over included. The text is for
@@ -46,15 +45,32 @@ as a name from its certificate. Never decide anything from it.}
 \code{"reported_method"}, \code{"reported_http_version"} or \code{"errors"}.}
 }
 \value{
-A private result with \code{diagnostic} (the unchanged pair) and
-\code{capture}. The latter identifies the connected, pin-checked \code{attempt}
-by original index, or \code{NULL} if none. Pin mismatch withholds everything.
-Extraction invisibly returns one component with \code{state} (disabled,
-not-applicable, unavailable, available or withheld). Available content
-has raw \code{bytes}, \code{source_bytes}, \code{kept_bytes}, \code{capped} (copy loss) and
-\code{extent} (complete, incomplete or unknown source). Even an incomplete
-source can be capped or empty. See the matching diagnostic row for
-observed and retained decoded counts. Copying costs elapsed time.
+\code{ssrf_fetch_private()} returns a private result, a list of two:
+\describe{
+\item{\code{diagnostic}}{What \code{\link[=ssrf_fetch_diagnostic]{ssrf_fetch_diagnostic()}} returns. The response,
+refusal or failure is \code{result$diagnostic$value}, and the measurements
+are in \code{result$diagnostic$observations}.}
+\item{\code{capture}}{What was kept, to be read with
+\code{ssrf_extract_sensitive()}. Its \code{attempt} is the number of the
+connection attempt it belongs to, or \code{NULL} when none connected.}
+}
+
+\code{ssrf_extract_sensitive()} returns one component invisibly: a list whose
+\code{state} is
+\itemize{
+\item \code{"available"}: it was kept, in the fields below;
+\item \code{"disabled"}: you did not ask for it;
+\item \code{"not-applicable"}: this fetch has none, such as a failed body
+when the fetch did not fail;
+\item \code{"unavailable"}: it could not be read;
+\item \code{"withheld"}: the fetch ended as \code{"pin-mismatch"}, so nothing of it
+can be trusted.
+}
+Available \code{"headers"} and an available \code{"failure_prefix"} have \code{bytes}, a
+raw vector that \code{rawToChar()} turns into text; \code{source_bytes}, how many
+there were; \code{kept_bytes}, how many were kept; \code{capped}, whether a limit
+left some out; and \code{extent}: \code{"complete"}, \code{"incomplete"} when the transfer
+or the unpacking of the body ended early, or \code{"unknown"}.
 
 Available \code{"errors"} have \code{attempts} instead, one list for each attempt,
 at most 64 (the first 63 and the last), and \code{omitted}, how many were left
@@ -65,18 +81,34 @@ error, and its \code{message} as raw bytes, at most 1024, with \code{source_byte
 can't read is \code{NULL}, with \code{NA} for the other three.
 }
 \description{
-For trusted operators only. Spends the binding once, like
-\code{\link[=ssrf_fetch_diagnostic]{ssrf_fetch_diagnostic()}}. Nothing carries over to the next hop.
-Extraction is deliberate, not access control. Inspection and serialization
-can disclose cookies, credentials, query secrets and arbitrary binary data.
-Restrict storage, set retention and deletion limits and keep private results
-out of logs and public archives. For any negative outcome pass only
-\code{\link[=ssrf_public_reason]{ssrf_public_reason()}} across a trust boundary.
+For trusted operators only. \code{ssrf_fetch_private()} fetches a binding as
+\code{\link[=ssrf_fetch_diagnostic]{ssrf_fetch_diagnostic()}} does, and also keeps what you ask for: the raw
+response header, the start of a failed body, or libcurl's error messages.
+Read each with \code{ssrf_extract_sensitive()}. Nothing carries over to the next
+hop.
+}
+\details{
+A private result can hold cookies, credentials, query secrets and any other
+bytes a server sends. Printing it shows none of them, but that is no access
+control: inspecting or saving the object discloses them. Restrict where you
+store it, limit how long you keep it, and keep it out of logs and public
+archives. Of a refusal or failure, pass only \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} to an
+untrusted party.
 }
 \examples{
-b <- ssrf_prepare_hop("http://127.0.0.1/", ssrf_policy(), list())
-if (inherits(b, "ssrfr_binding")) {
-  result <- ssrf_fetch_private(b, header_bytes = 1024)
-  headers <- ssrf_extract_sensitive(result, "headers")
+# A refused hop has no binding, so there is nothing to fetch.
+ssrf_prepare_hop("http://127.0.0.1/", ssrf_policy(), request = list())
+
+\dontrun{
+b <- ssrf_prepare_hop("https://example.com/", ssrf_policy(), list())
+result <- ssrf_fetch_private(b, header_bytes = 1024, errors = TRUE)
+result$diagnostic$value # what ssrf_fetch() would have returned
+
+headers <- ssrf_extract_sensitive(result, "headers")
+headers$state
+cat(rawToChar(headers$bytes))
 }
+}
+\seealso{
+\code{\link[=ssrf_fetch_diagnostic]{ssrf_fetch_diagnostic()}} for the measurements without the content.
 }

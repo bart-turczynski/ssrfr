@@ -32,7 +32,7 @@ port.}
 \item{\code{address}}{The address a refusal or failure names; \code{NA} for a
 response or when it names none.}
 \item{\code{pin_used}}{The address the fetch connected to; \code{NA} when no
-connection opened.}
+connection to a validated address was confirmed.}
 \item{\code{attempts}}{Each connection attempt, as the address and how it
 ended; empty when none was made.}
 \item{\code{status}}{The status the transport observed, an integer; \code{NA}
@@ -51,8 +51,8 @@ without a binding.}
 \item{\code{accept_encoding}}{The \code{Accept-Encoding} value \code{\link[=ssrf_fetch]{ssrf_fetch()}}
 asked libcurl to send for the hop's request, \code{"gzip"}, kept once its
 connection opened: what \code{ssrfr} asked for, not proof of what reached
-the wire. \code{NA} exactly when \code{pin_used} is: when no connection
-opened, and without a binding.}
+the wire. \code{NA} exactly when \code{pin_used} is: when no connection to a
+validated address was confirmed, and without a binding.}
 }
 A pair that does not belong together is an error of class
 \code{ssrfr_error_invalid_argument}: an outcome that is not a response,

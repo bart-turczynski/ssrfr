@@ -8,10 +8,10 @@
 # Every row cites current vendor documentation, the date it was retrieved, and
 # the vendor's own text naming the address or name, verbatim (§5). `linklint`'s
 # table (packages/core/src/data/cloud-metadata.ts at 8830901) is the starting
-# point; the Scaleway and Linode rows are the four §5 adds, and gate 5's bare
-# `metadata`, which linklint declined, is admitted by §5. Where the page
-# linklint cites does not name the address, the row cites the page that does.
-# Rows retrieved on different dates carry their own `retrieved` date.
+# point; the Scaleway, Linode and Oracle IPv6 rows are the five §5 adds, and
+# gate 5's bare `metadata`, which linklint declined, is admitted by §5. Where
+# the page linklint cites does not name the address, the row cites the page that
+# does. Rows retrieved on different dates carry their own `retrieved` date.
 #
 # Keys are canonical: an address in raddr's canonical text form, a hostname
 # ASCII-lowercase with no trailing root dot. Matching is by value, through
@@ -191,17 +191,31 @@ provider_endpoint_rows <- list(
       "specifically: IPv4: 169.254.169.254 IPv6: fd00:a9fe:a9fe::1,",
       "fe80::a9fe:a9fe"
     )
+  ),
+  c(
+    "fd00:c1::a9fe:a9fe",
+    "Oracle Cloud (IPv6-only VNICs)",
+    "instance-metadata",
+    paste0(
+      "https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/",
+      "gettingmetadata.htm"
+    ),
+    paste(
+      "The service runs on every instance and is an HTTP endpoint listening",
+      "on 169.254.169.254 for IPv4 and dual stack VNICs while listening on",
+      "fd00:c1::a9fe:a9fe on IPv6-only VNICs."
+    )
   )
 )
 
 domain_provider_endpoints <- function() {
   closed_domain(
     "provider_endpoints",
-    1L,
+    2L,
     policy_table(
       provider_endpoint_rows,
       c("address", "provider", "kind", "source", "quote"),
-      retrieved = "2026-09-25"
+      retrieved = c(rep("2026-09-25", 14L), "2026-12-26")
     )
   )
 }

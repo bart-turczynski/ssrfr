@@ -121,6 +121,7 @@ component4 <- list(
     }
     helper <- ns$helper_start()
     on.exit(ns$helper_kill(helper))
+    while (!ns$helper_started(helper, 50L)) {}
     helper$ssl
   }
 )

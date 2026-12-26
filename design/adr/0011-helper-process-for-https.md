@@ -40,19 +40,24 @@ are recorded on the issue.
    is. `helper_transfer()` has the same interface and plays what libcurl's
    callbacks were given through the same callbacks in the user's session, leaving
    out the calls with which they do nothing. Every limit, the pin check and the clock stay there. The engine knows of the helper
-   only that it has to be ready before a hop's clock starts.
+   only that a hop has to have one before its clock starts, and gives it back after
+   its last transfer. While one starts, the other hops go on.
 3. **One round of libcurl for each question.** The session can stop between two
    rounds, as it does without a helper, and a batch asks for all its hops without
-   waiting for one. The helper closes a transfer in the round it ended in. One that
-   the session stops is closed while the others go on, and the session makes sure
-   of it at the end of the call.
+   waiting for one. The helper closes a transfer in the round it ended in. When the
+   session stops one, it ends the helper.
 4. **`processx` starts it and supplies the pipes,** as a hard dependency. The
    helper's standard input and output carry everything, as raw bytes.
 5. **The helper gets its code from the session,** as serialized functions. It loads
    only `curl` and `processx`. A test checks that the list of functions is
    complete.
-6. **It is kept between calls** and ended when a call doesn't come to its regular
-   end.
+6. **One helper for one hop at a time, and at most 10.** A helper goes on to
+   another hop only after a transfer that ended by itself and was closed. So no hop
+   depends on what another did, a failover never needs a second helper, and nothing
+   has to be put in order. One is kept between calls. The limit is there for the
+   memory: 100 hops at once would take 5.5 GB. Declined: one helper for a whole
+   batch, where a helper that is late, or can't close a transfer, concerns every hop
+   in it; and a new one for each call, which costs 0.2 s every time.
 7. **No helper, no fetch.** There is no fallback and no switch.
 8. **The helper always names a CA file:** the one of `CURL_CA_BUNDLE`, else the standard
    one, so that the choice of libcurl makes no difference. That is
@@ -81,7 +86,12 @@ Declined:
   accepted this on 2026-12-26.
 - On Windows a CA file works now, and the test suite no longer needs a second run
   for its TLS tests.
-- A second process stays open while the session lasts, at about 55 MB.
+- A second process stays open while the session lasts, at about 55 MB. A batch has
+  up to 10 of them, and takes longer to begin: 5 are ready after
+  0.2 to 0.3 s on macOS and 0.4 to 0.5 s on Windows, 10 after 0.3 to 0.5 s and
+  0.9 s. On Windows ending each takes about 0.03 s more.
+- A transfer that the session stops, such as one cut at `max_response_size`, costs the
+  start of another helper.
 - A large `https` body takes longer on macOS and Windows.
 - `processx` 3.9.0 is the floor: it is the first that reads bytes from a pipe.
 - Anything `dep_curl_transfer_here()` calls has to be on the list in

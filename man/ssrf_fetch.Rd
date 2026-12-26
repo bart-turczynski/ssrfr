@@ -181,8 +181,10 @@ certificates. On macOS and Windows it replaces the standard list, so the
 file must also hold the public certificates that you need, not only a
 company's own. On Linux, libcurl may have been built with a folder of
 trusted certificates, as Debian's is. That folder still counts, so a named
-file does not narrow what is trusted there. R for Windows sets the variable
-to R's own file when it is unset.
+file does not narrow what is trusted there. From version 4.2.0, R for Windows
+sets the variable to R's own file when it is unset. R 4.1 for Windows
+replaces a value that it finds at its start, so set the variable in the
+session there.
 
 On a network that inspects \code{https} traffic with a company's certificate,
 every \code{https} fetch on macOS and Windows fails as \code{"tls-failed"} until
@@ -193,7 +195,8 @@ every \code{https} fetch on macOS and Windows fails as \code{"tls-failed"} until
 
 On macOS and Windows, \code{https} connections are made in a second R process,
 which starts with the first one and is kept for the next. It ends with the R
-session at the latest, and after a call that was cut short. It only
+session at the latest, after a call that was cut short, and when a limit
+stopped its transfer. \code{\link[=ssrf_fetch_batch]{ssrf_fetch_batch()}} uses up to 10 of them. It only
 connects: what may be fetched, how much of it and for how long is decided in
 your session. What the two exchange goes through pipes, never through a
 file. It starts in a fraction of a second, which counts towards neither

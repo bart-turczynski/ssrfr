@@ -442,8 +442,11 @@ through the helper on every system".
   **[verified]** (8.14.1 with LibreSSL and 8.24.0 with OpenSSL).
 - Windows: `etc/curl-ca-bundle.crt` under `R.home()`. R's binary for Windows
   points `CURL_CA_BUNDLE` to it at its start when the variable is unset
-  **[verified]** (R 4.6.2 and R-devel; `?download.file`), so the "unset" row of the
-  table above is not what a user of that binary has. The helper sets `ssl_options`
+  **[verified]** (R 4.6.2 and R-devel; `?download.file`; from 4.2.0 on: R 4.1 does
+  so only when the variable is set, and so replaces its value
+  **[sourced]**, `src/library/profile/Rprofile.windows`), so the "unset" row of the
+  table above is not what a user of that binary has. The file is in the installers of
+  R 4.1.0, 4.6.2 and R-devel **[verified]** (unpacked, 2026-12-26). The helper sets `ssl_options`
   to 2 (`NO_REVOKE`), R's curl's own value for a named file. `NATIVE_CA` would
   also load the store of intermediate certificates, each trusted by itself
   **[sourced]** (libcurl 8.14.1, `lib/vtls/openssl.c`, `storeNames` and
@@ -787,7 +790,7 @@ Test layers, as in the table above; the spec's corpus names guard layers.
 | Every handle carries the pin; TLS never weakened; §5 "never set" options absent | INV-6, INV-9, §14 | L0 | option-list builder | runs |
 | One place dials | INV-5, §14 | L0 | namespace walk | runs |
 | One file, `R/dependencies.R`, calls `rurl`, `raddr` and `curl` | §4, §5.3 | L0 | namespace walk | runs |
-| The helper process (`https` on macOS and Windows): the same outcome as in the session for the same exchange; no hop without it where one is needed; it gets every function it calls; it ends with a call that is cut short, when it doesn't answer in time or when the trust settings change; a forked process starts its own | §14.1 | L0 + L3 | `test-helper-process.R`, the helper forced on every system | the L0 part runs; what starts a helper or waits `skip_on_cran()` |
+| The helper process (`https` on macOS and Windows): the same outcome as in the session for the same exchange; no hop without it where one is needed; it gets every function it calls; one hop at a time has it, and at most 10 hops of a batch have one; it ends with a call that is cut short, with a transfer that the session stops, when it doesn't answer in time or when the trust settings change; it opens nothing once the time is over; a forked process starts its own | §14.1 | L0 + L3 | `test-helper-process.R`, the helper forced on every system | the L0 part runs; what starts a helper or waits `skip_on_cran()` |
 | One bad address refuses the set | INV-4 | L1 | mock returns mixed sets | runs |
 | Empty answer or resolver error refuses as `unresolvable` | INV-11, §6.6 | L1 | mock returns `character(0)` or errors | runs |
 | One resolution per hop | INV-5, INV-7 | L1 | counting mock: calls == hops | runs |

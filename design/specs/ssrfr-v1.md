@@ -3079,6 +3079,10 @@ It MUST NOT be presented as the gate.
 *Added 2026-12-26*: **One connection an attempt.** The pinned connection MUST be
 the only one an attempt opens. This MUST be shown on macOS, Windows and Linux, for
 `http` and `https`.
+**Note.** On Linux a trace of all processes lists every connection, so what it
+shows is complete. macOS and Windows offer no such list without further rights:
+there a run compares the whole computer's connections with and without a fetch,
+which is strong evidence and no proof.
 
 There MUST be no public resolver argument: an attacker-supplied resolver would
 defeat the guard, and tests reach the resolver through an internal seam
@@ -3369,8 +3373,8 @@ there, and sets them for a process of its own.
   where measured, and 45 KB in a batch. That is thrown away.
 - **No way around it.** A hop that needs the helper MUST NOT be fetched without
   one. If none can be started, or the one that started uses another TLS library
-  than it should, the hop fails (`no-helper`, §6.6). One call of a fetching
-  function tries once.
+  than it should, the hop fails (`no-helper`, §6.6). A call of a fetching function
+  starts no more after one that failed.
 - **Trusted certificates.** `CURL_CA_BUNDLE` names a file of trusted certificates
   on every system. On macOS and Windows that file replaces the standard list. On
   Linux it stands in for libcurl's default file, and a folder that libcurl was
@@ -3385,22 +3389,29 @@ there, and sets them for a process of its own.
   error output is discarded. It gets its code through the same pipe, so it cannot
   run another version of `ssrfr`.
 - **Time.** Starting a helper takes about 0.2 s and is not charged to a chain
-  (§2.5). After 30 s it counts as failed. The session ends a transfer itself when
-  the helper has not answered 0.25 s after `total_timeout`. Its cause is `timeout`
-  when the trace had confirmed the peer by then, and `pin-mismatch` otherwise, as
-  for any attempt without evidence (INV-5).
-- **How long it lives.** One helper serves one call at a time, all hops of a batch
-  included, and is kept for the next call. A call that ends early, by an
-  interrupt, a time limit of the caller's or an R error, ends its helper, and with
-  it every connection. A helper that did not answer in time, or could not close a
-  transfer, takes no other transfer. It ends with the last hop that is open in it,
-  so that none of them is cut short by another (§2.7). A helper that was started
+  (§2.5). After 30 s it counts as failed. Both processes read the machine's clock.
+  The session tells the helper when the transfer's time is over. The helper gives
+  libcurl what is left of it, and opens nothing once it has run out. libcurl then
+  checks the time as it goes, as it does in the session. No check can cover a
+  process that the system holds up between the check and the step it allows: that
+  step is taken when the process goes on, in either way of running a transfer. The
+  session takes no answer 0.25 s after `total_timeout` or later, and ends the
+  helper then. The cause is `timeout` when the trace had confirmed the peer by
+  then, and `pin-mismatch` otherwise, as for any attempt without evidence (INV-5).
+- **How long it lives.** One helper serves one hop at a time, with all its
+  addresses, and then the next. It goes on to another hop only when its last
+  transfer ended by itself and is closed. Otherwise the session ends the helper,
+  and with it the connection. After a call one helper is kept for the next call,
+  and the others end. A call that ends early, by an interrupt, a time limit of the
+  caller's or an R error, ends all of its helpers. A helper that was started
   with other values of `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` or
   `SSLKEYLOGFILE` than the session has now is replaced. A forked process starts
   its own. The last one ends with the session.
-- **When it ends by itself,** each hop whose transfer was open in it fails as
-  `pin-mismatch` with the check `no-transfer`. Later hops of the call get a new
-  one.
+- **How many.** A call uses at most 10 helpers at once. Further `https` hops of a
+  batch wait for a free one, whatever `max_active` says, and that wait is not
+  charged to them. When no more can be started, they wait for one there is.
+- **When it ends by itself,** the hop that has it fails as `pin-mismatch` with the
+  check `no-transfer`. Later hops of the call get another one.
 
 **Verification requirement.** A test MUST show that both ways of running a
 transfer end the same exchanges in the same outcomes, and that an `https` hop on

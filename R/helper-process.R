@@ -5,7 +5,8 @@
 # the TLS library, with the certificates the server sent and a file or store of
 # trusted ones. The settings for that are read once, before a process first uses
 # TLS. ssrfr must not choose them for the user's session, where they would hold
-# for every other package, so it chooses them for a process of its own.
+# for every other package, so it chooses them for processes of its own. Each
+# serves one hop at a time.
 #
 # The helper only connects. What it is told to connect to, and every decision
 # about what comes back, stay in this session:
@@ -49,6 +50,7 @@ helper_names <- c(
   "helper_hello",
   "helper_serve",
   "helper_serve_open",
+  "helper_time_left",
   "helper_serve_round",
   "helper_record",
   "helper_frame",
@@ -89,21 +91,19 @@ helper_main <- function(input) {
       left <- processx::conn_write(output, left)
     }
   }
-  transfers <- new.env(parent = emptyenv())
-  send(list(ask = 0, answer = helper_hello()))
+  mine <- new.env(parent = emptyenv())
+  send(list(answer = helper_hello()))
   repeat {
     size <- readBin(input, "integer", 1L)
     if (!length(size)) {
       return(invisible())
     }
     ask <- unserialize(readBin(input, "raw", size))
-    answer <- catch_error(helper_serve(transfers, ask), function(cnd) NULL)
-    if (ask$what != "open") {
-      send(list(ask = ask$number, answer = answer))
-    }
+    answer <- catch_error(helper_serve(mine, ask), function(cnd) NULL)
+    send(list(answer = answer))
     # Some versions of libcurl close an https connection only when R frees its
     # pool, and little happens here that would make R do so.
-    if (ask$what == "close" && !length(ls(transfers))) {
+    if (is.null(mine$open)) {
       gc(verbose = FALSE)
     }
   }
@@ -114,38 +114,47 @@ helper_hello <- function() {
   list(ssl = curl::curl_version()$ssl_version)
 }
 
-helper_serve <- function(transfers, ask) {
-  id <- as.character(ask$id)
-  if (ask$what == "open") {
-    # If this fails, there is no transfer, and so each of its rounds fails.
-    transfers[[id]] <- helper_serve_open(ask$opts)
-    return(NULL)
+# Runs one round of the transfer `mine$open`. There is one at a time, and the
+# question for its first round brings its `opts` and opens it. An answer of NULL
+# says that this failed.
+helper_serve <- function(mine, ask) {
+  if (!is.null(ask$opts)) {
+    mine$open <- NULL
+    mine$open <- helper_serve_open(ask$opts, ask$end)
   }
-  open <- transfers[[id]]
-  if (ask$what == "round") {
-    helper_serve_round(open)
-  } else if (ask$what == "message") {
-    list(message = open$transfer$message())
-  } else {
-    if (!is.null(open)) {
-      open$transfer$close()
-      rm(list = id, envir = transfers)
-    }
-    TRUE
+  answer <- helper_serve_round(mine$open)
+  if (is.na(answer$wait)) {
+    mine$open <- NULL
   }
+  answer
 }
 
-# Opens a transfer whose callbacks only record what they are given.
-helper_serve_open <- function(opts) {
+# Opens a transfer whose callbacks only record what they are given. libcurl
+# counts the time from the first round, which follows at once, so it is told
+# what is left until `end`, the Sys.time() at which this session's time for the
+# transfer is over. Both processes read the machine's clock.
+helper_serve_open <- function(opts, end) {
   free_curl_pools()
   open <- helper_record()
-  open$transfer <- dep_curl_transfer_here(
-    opts,
-    open$on_body,
-    open$debug,
-    open$progress
-  )
+  opts$timeout_ms <- helper_time_left(opts$timeout_ms, end)
+  open$late <- isTRUE(opts$timeout_ms <= 0)
+  if (!open$late) {
+    open$transfer <- dep_curl_transfer_here(
+      opts,
+      open$on_body,
+      open$debug,
+      open$progress
+    )
+  }
   open
+}
+
+# The milliseconds until `end`, `ms` at most: a clock that was set back gives a
+# transfer no more time than it had. NULL when it has no limit.
+helper_time_left <- function(ms, end) {
+  if (!is.null(ms)) {
+    min(ms, ceiling(1000 * (end - as.numeric(Sys.time()))))
+  }
 }
 
 # The record of one transfer, an environment: the three callbacks, which stop
@@ -211,16 +220,33 @@ helper_record <- function() {
 
 # Runs one round and answers with its `events`, the seconds until the `wait`
 # is over, NA once the transfer has ended, and libcurl's `result` so far. The
-# header is left out of that when it has not grown.
+# header is left out of that when it has not grown. The last round's answer has
+# the `message` too, the bytes of libcurl's error text, if there is one.
 #
-# A transfer that has ended is closed at once. When that fails, so does the
-# round, and the transfer is not read, as in the session (service_fetch(),
-# R/engine.R). So this session needn't wait for it when it lets go of one.
+# A transfer that has ended is closed at once, so this session needn't wait for
+# that when it lets go of one. When it can't be closed, all that the answer
+# says is that it is `unclosed`: such a transfer is not read, as in the session
+# (service_fetch(), R/engine.R). One whose time was over before it could be
+# opened is `late`.
 helper_serve_round <- function(open) {
+  if (open$late) {
+    return(list(late = TRUE, wait = NA_real_))
+  }
   wait <- open$transfer$round()
   result <- open$transfer$result()
+  message <- NULL
   if (is.na(wait)) {
-    open$transfer$close()
+    message <- open$transfer$message()
+    unclosed <- catch_error(
+      {
+        open$transfer$close()
+        FALSE
+      },
+      function(cnd) TRUE
+    )
+    if (unclosed) {
+      return(list(unclosed = TRUE, wait = NA_real_))
+    }
   }
   if (length(result$headers) == open$headers) {
     result["headers"] <- list(NULL)
@@ -231,7 +257,7 @@ helper_serve_round <- function(open) {
   events <- do.call(c, body_chunks(open$events))
   open$events$chunks <- list()
   open$events$recent <- list()
-  list(events = events, wait = wait, result = result)
+  list(events = events, wait = wait, result = result, message = message)
 }
 
 helper_frame <- function(x) {
@@ -302,8 +328,8 @@ helper_command <- function() {
 # process may need much longer.
 helper_start_limit <- 30
 
-# Starts a helper and answers it once it has said hello, or fails. It is an
-# environment:
+# Starts a helper and answers it, without waiting for it to be ready
+# (helper_started()), or fails. It is an environment:
 #
 #   process   the processx process
 #   owner     the process that started it: a fork of this session has a copy of
@@ -311,29 +337,27 @@ helper_start_limit <- 30
 #   watched   the values of helper_watched it started with
 #   outbox    bytes still to be written, and `inbox`, those read that are no
 #             whole message yet
-#   asks      the questions without an answer, by number, and `asked`, how many
-#             there were
-#   live      how many transfers are open in it, and `opened`, how many were
-#   ssl       the TLS library it uses, as libcurl names it
+#   ask       the last question, a helper_new_ask()
+#   started   when it was started
+#   ssl       the TLS library it uses, as libcurl names it, NULL until it is
+#             ready
 #   lost      whether it is gone
-#   retired   whether no other transfer may use it, because it didn't answer in
-#             time or was started with other settings. It ends with the last
-#             transfer that is open in it
+#   busy      whether a hop has it
+#   clean     whether its last transfer ended by itself and is closed, or there
+#             was none. Only then may another hop have it
 helper_start <- function() {
   helper <- new.env(parent = emptyenv())
+  helper$started <- now()
   helper$owner <- Sys.getpid()
   helper$watched <- Sys.getenv(helper_watched, NA)
   helper$outbox <- raw()
   helper$inbox <- raw()
-  helper$asks <- new.env(parent = emptyenv())
-  helper$asked <- 0
-  helper$live <- 0L
-  helper$opened <- 0
+  helper$ssl <- NULL
   helper$lost <- FALSE
-  helper$retired <- FALSE
-  sound <- FALSE
-  started <- proc.time()[["elapsed"]]
-  on.exit(if (!sound) helper_kill(helper))
+  helper$busy <- FALSE
+  helper$clean <- TRUE
+  whole <- FALSE
+  on.exit(if (!whole) helper_kill(helper))
   suspendInterrupts({
     helper$process <- processx::process$new(
       helper_command(),
@@ -345,21 +369,32 @@ helper_start <- function() {
       windows_hide_window = TRUE
     )
   })
-  hello <- helper_new_ask(helper, 0, "hello")
+  # What it says first, unasked.
+  helper$ask <- helper_new_ask()
   suspendInterrupts(helper_write(helper, helper_frame(helper_code())))
-  while (!hello$done) {
-    if (proc.time()[["elapsed"]] - started > helper_start_limit) {
+  whole <- TRUE
+  helper
+}
+
+# Whether `helper` is ready, after a wait of `ms` milliseconds at most. Fails
+# when it took too long or is not as it should be.
+helper_started <- function(helper, ms) {
+  if (is.null(helper$ssl)) {
+    if (!helper$ask$done) {
+      suspendInterrupts(helper_exchange(helper, ms))
+    }
+    if (elapsed_since(helper$started) > helper_start_limit) {
       stop("the helper process did not start in time")
     }
-    suspendInterrupts(helper_exchange(helper, 50L))
-    look_at_limits()
+    if (!helper$ask$done) {
+      return(FALSE)
+    }
+    if (!helper_sound(helper$ask$answer)) {
+      stop("the helper process does not use the TLS library it should")
+    }
+    helper$ssl <- helper$ask$answer$ssl
   }
-  sound <- helper_sound(hello$answer)
-  if (!sound) {
-    stop("the helper process does not use the TLS library it should")
-  }
-  helper$ssl <- hello$answer$ssl
-  helper
+  TRUE
 }
 
 # Whether the helper that says `hello` checks certificates as it should. A name
@@ -380,24 +415,20 @@ helper_kill <- function(helper) {
   invisible()
 }
 
-helper_new_ask <- function(helper, number, what) {
+# A question: `done` once its `answer` is there. There is one at a time.
+helper_new_ask <- function() {
   ask <- new.env(parent = emptyenv())
-  ask$what <- what
   ask$done <- FALSE
   ask$answer <- NULL
-  helper$asks[[as.character(number)]] <- ask
   ask
 }
 
-# Sends a question about transfer `id` and answers it, an environment: `done`
-# once its `answer` is there. "open" has none.
-helper_ask <- function(helper, id, what, ...) {
-  helper$asked <- helper$asked + 1
-  number <- helper$asked
-  ask <- if (what != "open") helper_new_ask(helper, number, what)
-  message <- list(number = number, id = id, what = what, ...)
-  helper_write(helper, helper_frame(message))
-  ask
+# Asks the helper for a round of its transfer, and returns the question. The
+# first one opens the transfer, with its options and the time it ends as `...`.
+helper_ask <- function(helper, ...) {
+  helper$ask <- helper_new_ask()
+  helper_write(helper, helper_frame(list(...)))
+  helper$ask
 }
 
 helper_write <- function(helper, bytes) {
@@ -428,7 +459,7 @@ helper_flush <- function(helper) {
 }
 
 # Writes and reads what there is to, and waits up to `ms` milliseconds for
-# something to read. Every answer that is whole goes to its question.
+# something to read. An answer that is whole goes to its question.
 helper_exchange <- function(helper, ms) {
   helper_flush(helper)
   if (helper$lost) {
@@ -463,40 +494,23 @@ helper_deliver <- function(helper) {
     }
     message <- unserialize(helper$inbox[5:end])
     helper$inbox <- helper$inbox[-seq_len(end)]
-    number <- as.character(message$ask)
-    ask <- helper$asks[[number]]
-    if (!is.null(ask)) {
-      rm(list = number, envir = helper$asks)
-      ask$answer <- message$answer
-      ask$done <- TRUE
-      # A transfer that couldn't be closed may be open still.
-      if (ask$what == "close" && !isTRUE(ask$answer)) {
-        helper$retired <- TRUE
-      }
-    }
+    helper$ask$answer <- message$answer
+    helper$ask$done <- TRUE
   }
-}
-
-# Waits for the answer to `ask`, for `limit` seconds at most. A helper that
-# doesn't give it is retired.
-helper_await <- function(helper, ask, limit = 1) {
-  started <- proc.time()[["elapsed"]]
-  while (!ask$done && !helper$lost) {
-    if (proc.time()[["elapsed"]] - started > limit) {
-      helper$retired <- TRUE
-      break
-    }
-    helper_exchange(helper, 20L)
-  }
-  ask$answer
 }
 
 # --- this session's side: which helper ----------------------------------------
-# One helper is kept between calls, because starting one takes as long as
-# several fetches. It serves one run_fetches() at a time.
+# A helper serves one hop at a time, all its addresses included, and then the
+# next. It goes on to another hop only when it is `clean`; otherwise it is
+# ended, and with it whatever it had open. So nothing a hop does can reach
+# another through its helper, and none has to wait for a helper to put
+# something in order.
 #
-#   ready   the helper of the run under way; NULL before the run needed one,
-#           and FALSE when it couldn't get one
+# A run of the engine has a pool of them, `helper_most` at the most. One is kept
+# between calls, because starting one takes as long as several fetches.
+#
+#   ready   the helper of the attempt that is being opened (open_transfer(),
+#           R/dependencies.R), else NULL
 #   idle    the one kept for the next run, or NULL
 #   others  helpers of the process this one was forked from. They are held on
 #           to, because processx ends a process that nothing refers to
@@ -505,31 +519,119 @@ helpers$ready <- NULL
 helpers$idle <- NULL
 helpers$others <- list()
 
-# Whether a transfer of `url` can be opened: it needs no helper, or there is a
-# list of trusted certificates and one is ready, started now if need be. The
-# engine calls this before a fetch's clock starts, so no hop pays for a start.
-# A run that couldn't get a helper doesn't try again for its other hops.
-helper_ready <- function(url) {
-  if (!needs_helper(url)) {
+# Each takes about 55 MB, so a batch of 100 can't have one for each hop.
+helper_most <- 10L
+
+# The helpers of one run: `all` of them, starting, busy or free, and whether a
+# start `failed`. A run that couldn't start one doesn't try again.
+helper_pool <- function() {
+  pool <- new.env(parent = emptyenv())
+  pool$all <- list()
+  pool$failed <- FALSE
+  pool
+}
+
+# Whether `fetch` can start: its transfer needs no helper, or there is a list of
+# trusted certificates and it has a helper that is ready. NA while its helper
+# starts, or while it waits for another hop's; each call waits for a start `ms`
+# milliseconds at most. A fetch's clock starts only after this said TRUE, so no
+# hop pays for either, and those beside it go on.
+helper_for <- function(fetch, pool, ms = 0L) {
+  if (!needs_helper(fetch$binding$url)) {
     return(TRUE)
   }
-  if (isFALSE(helpers$ready) || !has_ca_file()) {
+  if (!has_ca_file()) {
     return(FALSE)
   }
-  if (is.null(helpers$ready) || !helper_usable(helpers$ready)) {
-    if (!is.null(helpers$ready)) {
-      helper_leave(helpers$ready)
+  repeat {
+    if (is.null(fetch$helper)) {
+      fetch$helper <- helper_take(pool)
     }
-    helpers$ready <- FALSE
+    if (is.null(fetch$helper)) {
+      # Another hop's may come free, if there is one.
+      return(if (length(pool$all)) NA else FALSE)
+    }
+    started <- dep_call(helper_started, fetch$helper, ms, valid = is.logical)
+    if (!is.null(started)) {
+      return(if (started) TRUE else NA)
+    }
+    pool$failed <- TRUE
+    helper_drop(pool, fetch$helper)
+    fetch$helper <- NULL
+  }
+}
+
+# Seconds until a fetch that was told NA asks again.
+helper_look_again <- 0.005
+
+# A helper for one hop: a free one of `pool`, the one kept from the last run, or
+# a new one, which is not ready yet. NULL when there is none to be had now. No
+# interrupt comes between getting one and its place in the pool, where the end
+# of the run finds it.
+helper_take <- function(pool) {
+  suspendInterrupts({
+    for (helper in pool$all) {
+      if (!helper$busy) {
+        if (helper_usable(helper)) {
+          helper$busy <- TRUE
+          return(helper)
+        }
+        helper_drop(pool, helper)
+      }
+    }
+    if (length(pool$all) >= helper_most) {
+      return(NULL)
+    }
     helper <- helper_from_idle()
-    if (is.null(helper)) {
+    if (is.null(helper) && !pool$failed) {
       helper <- dep_call(helper_start, valid = is.environment)
+      pool$failed <- is.null(helper)
     }
     if (!is.null(helper)) {
-      helpers$ready <- helper
+      helper$busy <- TRUE
+      pool$all <- c(pool$all, list(helper))
     }
-  }
-  !isFALSE(helpers$ready)
+    helper
+  })
+}
+
+# Takes the helper of a hop that needs it no more: another may have it, or it is
+# ended.
+helper_give_back <- function(fetch, pool) {
+  suspendInterrupts({
+    helper <- fetch$helper
+    if (!is.null(helper)) {
+      fetch$helper <- NULL
+      helper$busy <- FALSE
+      if (!helper$clean || helper$lost) {
+        helper_drop(pool, helper)
+      }
+    }
+  })
+}
+
+helper_drop <- function(pool, helper) {
+  pool$all <- Filter(function(x) !identical(x, helper), pool$all)
+  helper_kill(helper)
+}
+
+# Ends a run's helpers, but for one that is free, when the run came to its
+# regular end.
+helper_end_pool <- function(pool, whole) {
+  suspendInterrupts({
+    for (helper in pool$all) {
+      keep <- whole &&
+        is.null(helpers$idle) &&
+        !helper$busy &&
+        helper_usable(helper)
+      if (keep) {
+        helpers$idle <- helper
+      } else {
+        helper_kill(helper)
+      }
+    }
+    pool$all <- list()
+  })
 }
 
 helper_from_idle <- function() {
@@ -549,74 +651,20 @@ helper_from_idle <- function() {
 helper_usable <- function(helper) {
   helper$owner == Sys.getpid() &&
     !helper$lost &&
-    !helper$retired &&
+    helper$clean &&
     identical(helper$watched, Sys.getenv(helper_watched, NA)) &&
     isTRUE(dep_call(helper$process$is_alive, valid = is.logical))
-}
-
-# Ends a helper that this run no longer uses, unless a transfer is still open
-# in it: closing the last one ends it (helper_transfer()).
-helper_leave <- function(helper) {
-  helper$retired <- TRUE
-  if (helper$live == 0L) {
-    helper_kill(helper)
-  }
-}
-
-# Begins a run: what it returns goes to helper_end_run(), so that a run inside
-# another, should there ever be one, has a helper of its own.
-helper_begin_run <- function() {
-  outer <- helpers$ready
-  helpers$ready <- NULL
-  outer
-}
-
-# Whether the helper has answered every question, or does so within
-# `helper_grace` seconds. What it is still asked at the end of a run is to close
-# the transfers that this session stopped.
-helper_settles <- function(helper) {
-  started <- proc.time()[["elapsed"]]
-  while (length(ls(helper$asks))) {
-    if (proc.time()[["elapsed"]] - started > helper_grace) {
-      return(FALSE)
-    }
-    helper_exchange(helper, 20L)
-  }
-  TRUE
-}
-
-# Ends a run. Its helper is kept if every transfer in it came to its end and is
-# closed; otherwise it is ended, and with it whatever it had open.
-helper_end_run <- function(outer, whole) {
-  helper <- helpers$ready
-  helpers$ready <- outer
-  if (!is.environment(helper)) {
-    return(invisible())
-  }
-  keep <- FALSE
-  on.exit(if (!keep) helper_kill(helper))
-  suspendInterrupts({
-    keep <- whole &&
-      helper$live == 0L &&
-      is.null(helpers$idle) &&
-      helper_usable(helper) &&
-      isTRUE(dep_call(helper_settles, helper, valid = isTRUE)) &&
-      helper_usable(helper)
-    if (keep) {
-      helpers$idle <- helper
-    }
-  })
-  invisible()
 }
 
 # --- this session's side: one transfer ----------------------------------------
 
 # Seconds a round may be late after the transfer's own time is over, before
-# this session gives the helper up.
+# this session ends the helper. libcurl ends a transfer itself when its time is
+# over, and says more about it.
 helper_grace <- 0.25
 
 # The list of trusted certificates that comes with macOS, or with R for Windows,
-# which itself names it in CURL_CA_BUNDLE when nothing else is there. It is
+# which from 4.2.0 names it in CURL_CA_BUNDLE itself when that is unset. It is
 # always named, so that the same certificates count whichever libcurl there is
 # (r-binding.md §5). NULL elsewhere: libcurl knows its own.
 standard_ca_file <- function() {
@@ -659,82 +707,86 @@ helper_options <- function(opts) {
 # dep_curl_transfer_here() in the helper that is ready.
 helper_transfer <- function(opts, on_body, debug, progress) {
   helper <- helpers$ready
-  if (!is.environment(helper) || helper$lost || helper$retired) {
+  if (!is.environment(helper) || helper$lost || !helper$clean) {
     stop("no helper process is ready")
   }
   opts <- helper_options(opts)
   outcome <- dep_curl_transfer_outcome()
   play <- helper_player(outcome, on_body, debug, progress)
-  id <- helper$opened + 1
   limit <- if (is.null(opts$timeout_ms)) Inf else opts$timeout_ms / 1000
   opened <- now()
-  # `asked` is the question for a round that has no answer yet.
+  # `asked` is the question for a round that has no answer yet, `due` when the
+  # next one is, and `nap` the seconds until this session looks for an answer
+  # again: beside others it looks less and less often, up to every 8 ms, as
+  # dep_curl_transfer_pause() does, so that many hops leave the computer time.
   state <- new.env(parent = emptyenv())
-  state$asked <- NULL
   state$overdue <- FALSE
-  state$closed <- FALSE
+  state$due <- opened
+  state$nap <- 0.001
   suspendInterrupts({
-    helper$opened <- id
-    helper$live <- helper$live + 1L
-    helper_ask(helper, id, "open", opts = opts)
+    helper$clean <- FALSE
+    end <- as.numeric(Sys.time()) + limit
+    state$asked <- helper_ask(helper, opts = opts, end = end)
   })
   round <- function() {
     suspendInterrupts({
-      if (is.null(state$asked)) {
-        state$asked <- helper_ask(helper, id, "round")
+      # Before a round is asked for and before an answer is looked at: one that
+      # was there in time but is read too late counts no more either.
+      late <- function() elapsed_since(opened) > limit + helper_grace
+      if (!late()) {
+        if (is.null(state$asked)) {
+          early <- state$due - now()
+          if (early > 0) {
+            return(early)
+          }
+          state$asked <- helper_ask(helper)
+        }
+        # By itself, the transfer waits here for its answer. Beside others it
+        # looks, and leaves the waiting to the engine.
+        if (!state$asked$done) {
+          helper_exchange(helper, if (helper$alone) 8L else 0L)
+        }
       }
       asked <- state$asked
-      # By itself, the transfer waits here for its answer. Beside others it
-      # looks, and leaves the waiting to the engine.
-      alone <- helper$live == 1L
-      if (!asked$done) {
-        helper_exchange(helper, if (alone) 8L else 0L)
+      if (late() || isTRUE(asked$answer$late)) {
+        state$overdue <- TRUE
+        return(NA_real_)
       }
       if (!asked$done) {
-        if (elapsed_since(opened) > limit + helper_grace) {
-          state$overdue <- TRUE
-          helper$retired <- TRUE
-          return(NA_real_)
-        }
-        return(if (alone) 0 else 0.001)
+        nap <- state$nap
+        state$nap <- min(2 * nap, 0.008)
+        return(if (helper$alone) 0 else nap)
       }
       answer <- asked$answer
       state$asked <- NULL
+      state$nap <- 0.001
+      if (isTRUE(answer$unclosed)) {
+        stop("the helper process could not close the transfer")
+      }
       if (is.null(answer)) {
         stop("the helper process could not run the transfer")
       }
+      # It has ended by itself, and the helper has closed it.
+      helper$clean <- is.na(answer$wait)
       play$round(answer)
-      if (outcome$stopped) NA_real_ else answer$wait
+      if (outcome$stopped || is.na(answer$wait)) {
+        return(NA_real_)
+      }
+      state$due <- now() + answer$wait
+      answer$wait
     })
   }
+  # A transfer that is still open ends with its helper.
   close <- function() {
-    if (state$closed) {
-      return(invisible())
+    if (!helper$clean) {
+      helper_kill(helper)
     }
-    state$closed <- TRUE
-    # Without waiting for it, which would hold up the hops beside it: one that
-    # ended is closed already, and helper_end_run() waits for the others.
-    suspendInterrupts({
-      if (!helper$lost) {
-        helper_ask(helper, id, "close")
-      }
-      helper$live <- helper$live - 1L
-      if ((helper$lost || helper$retired) && helper$live == 0L) {
-        helper_kill(helper)
-      }
-    })
-  }
-  message <- function() {
-    if (helper$lost || helper$retired || state$closed || play$cut()) {
-      return(NULL)
-    }
-    helper_await(helper, helper_ask(helper, id, "message"))$message
   }
   list(
     round = round,
     result = function() play$result(state$overdue),
     close = close,
-    message = message
+    message = play$message
   )
 }
 
@@ -758,6 +810,7 @@ helper_player <- function(outcome, on_body, debug, progress) {
     connect = 0,
     times = NULL
   )
+  seen$message <- NULL
   received <- function() {
     if (seen$at == length(seen$headers)) {
       seen$headers
@@ -799,6 +852,7 @@ helper_player <- function(outcome, on_body, debug, progress) {
         seen$headers <- answer$result$headers
       }
       seen$last <- answer$result
+      seen$message <- answer$message
       for (event in answer$events) {
         play(event)
         if (seen$cut) {
@@ -807,7 +861,7 @@ helper_player <- function(outcome, on_body, debug, progress) {
       }
       seen$at <- length(seen$headers)
     },
-    cut = function() seen$cut,
+    message = function() if (!seen$cut) seen$message,
     result = function(overdue) {
       last <- seen$last
       error <- if (seen$cut) {

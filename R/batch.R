@@ -45,6 +45,11 @@
 #' requests to a host: an application that must be gentle with one spaces the
 #' hops itself.
 #'
+#' On macOS and Windows, at most 10 `https` hops run at once, whatever
+#' `max_active` says. Each needs a process of its own, about 55 MB, as
+#' [ssrf_fetch()] explains. Further ones wait for a free process, which is not
+#' charged either. `http` hops need none, but a hop that waits has a slot.
+#'
 #' The whole list is checked before any connection. Once it passes, every
 #' binding in it is spent, those still waiting for a slot included. An
 #' interrupt, or a time limit the caller set with [setTimeLimit()], closes every

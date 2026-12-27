@@ -219,9 +219,9 @@ test_that("truncate_body keeps no body when libcurl's status disagrees", {
   for (reported in c(404, 0)) {
     local({
       local_mocked_bindings(
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
+        dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
           change_result(
-            transfer(opts, on_body, debug, progress),
+            transfer(opts, on_body, debug, progress, ...),
             function(out) {
               out$status <- reported
               out

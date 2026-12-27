@@ -111,7 +111,19 @@ component4 <- list(
   "libcurl" = function() curl::curl_version()$version,
   # As curl reports it: the active backend outside parentheses, any other
   # backend the build carries inside them.
-  "libcurl TLS backend" = function() curl::curl_version()$ssl_version
+  "libcurl TLS backend" = function() curl::curl_version()$ssl_version,
+  # On macOS and Windows https runs in a process of its own, which on Windows
+  # has another backend than this session (§14.1).
+  "TLS backend of the helper process" = function() {
+    ns <- pkgload::load_all(quiet = TRUE)$env
+    if (!ns$needs_helper("https:")) {
+      return("none, https runs in the session")
+    }
+    helper <- ns$helper_start()
+    on.exit(ns$helper_kill(helper))
+    while (!ns$helper_started(helper, 50L)) {}
+    helper$ssl
+  }
 )
 fields <- lapply(component4, read_field)
 unreadable <- names(fields)[vapply(

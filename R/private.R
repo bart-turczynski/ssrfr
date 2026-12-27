@@ -232,17 +232,19 @@ private_read <- function(expr) {
   catch_condition(expr, function(cnd) NULL)
 }
 
-# Keeps what libcurl said of attempt number `i`, when its open transfer, `open`,
-# ended as `transfer` says in an error of libcurl's own. Where a callback of
-# ssrfr's stopped the transfer, the error describes the stop, so there is no
-# row. The rows are chosen as keep_attempt() chooses them: the first 63 and the
-# last. The text is read here alone, and nothing decides anything from it.
+# Keeps what libcurl said of attempt number `i`, when its open transfer,
+# `open`, ended as `transfer` says in an error of libcurl's own. Where a
+# callback of ssrfr's stopped the transfer, or ssrfr gave its helper process
+# up, the error describes the stop, so there is no row. The rows are chosen as
+# keep_attempt() chooses them: the first 63 and the last. The text is read here
+# alone, and nothing decides anything from it.
 private_error <- function(private, i, open, transfer) {
   if (
     is.null(private) ||
       !private$errors ||
       is.null(transfer$error) ||
-      transfer$aborted
+      transfer$aborted ||
+      isTRUE(transfer$overdue)
   ) {
     return(invisible(NULL))
   }

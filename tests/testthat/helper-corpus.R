@@ -316,9 +316,7 @@ local_corpus_servers <- function(env = parent.frame()) {
 # Returns the outcome, its verdict class, the hop that decided it, `via`
 # ("first", "fetch" or "from"), the addresses an admitted hop is pinned to
 # (`validated`), and the resolver queries, for a redirect row those after its
-# previous hop; NULL for a row served over TLS where the fixture CA cannot be
-# trusted (helper-transport.R), which the caller skips once every other row
-# ran.
+# previous hop.
 decide_row_l2 <- function(row, ports = NULL) {
   input <- unescape_field(row$input)
   base <- corpus_base(row$hop)
@@ -329,9 +327,6 @@ decide_row_l2 <- function(row, ports = NULL) {
     return(l2_outcome(out, "first", resolver$seen$queries))
   }
   scheme <- sub(":.*$", "", base)
-  if (scheme == "https" && test_ca_ignored()) {
-    return(NULL)
-  }
   port <- ports[[scheme]]
   previous <- sub("^(https?://[^/?#]+)", paste0("\\1:", port), base)
   policy <- corpus_policy(row$policy, allow_ports = port)

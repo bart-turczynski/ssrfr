@@ -37,11 +37,14 @@ test_that("total_timeout is re-checked after the transfer", {
   # clock reads past the budget. A fake clock, not a sleep, so a slow machine
   # cannot spend the budget before step 12.
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
-      change_result(transfer(opts, on_body, debug, progress), function(out) {
-        returned$done <- TRUE
-        out
-      })
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
+      change_result(
+        transfer(opts, on_body, debug, progress, ...),
+        function(out) {
+          returned$done <- TRUE
+          out
+        }
+      )
     },
     elapsed_since = function(start) {
       if (returned$done) 1e6 else elapsed(start)
@@ -450,11 +453,11 @@ test_that("the header limits hold without the trace's header or data lines", {
   mock_answers("127.0.0.1")
   transfer <- dep_curl_transfer
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       text_only <- function(type, msg) {
         if (type == 0L) debug(type, msg) else NULL
       }
-      transfer(opts, on_body, text_only, progress)
+      transfer(opts, on_body, text_only, progress, ...)
     }
   )
   cases <- list(
@@ -544,11 +547,7 @@ test_that("proxy variables have no effect", {
   tls <- local_test_server(tls = TRUE)
   port <- web$get_port()
   tport <- tls$get_port()
-  # The http rows run even where the fixture CA cannot be trusted.
-  secure_too <- !test_ca_ignored()
-  if (secure_too) {
-    local_trust_test_ca()
-  }
+  local_trust_test_ca()
   mock_answers("127.0.0.1")
   dead <- free_port()
   policy <- loopback_policy(c(port, tport))
@@ -572,18 +571,15 @@ test_that("proxy variables have no effect", {
         withr::local_envvar(stats::setNames(value, var))
         plain <- guarded_get(pinned_url(port), policy)
         expect_identical(plain$status, 200L, label = paste(var, value, "http"))
-        if (secure_too) {
-          secure <- guarded_get(secure_url, policy)
-          expect_identical(
-            secure$status,
-            200L,
-            label = paste(var, value, "https")
-          )
-        }
+        secure <- guarded_get(secure_url, policy)
+        expect_identical(
+          secure$status,
+          200L,
+          label = paste(var, value, "https")
+        )
       })
     }
   }
-  skip_if_test_ca_ignored()
 })
 
 # Under a connect_to pin a leaked proxy is sent CONNECT to the pinned
@@ -597,10 +593,7 @@ test_that("nothing reaches a listener standing in for the proxy", {
   tls <- local_test_server(tls = TRUE)
   port <- web$get_port()
   tport <- tls$get_port()
-  secure_too <- !test_ca_ignored()
-  if (secure_too) {
-    local_trust_test_ca()
-  }
+  local_trust_test_ca()
   mock_answers("127.0.0.1")
   proxy <- local_listener()
   value <- paste0("http://127.0.0.1:", proxy$port)
@@ -612,15 +605,12 @@ test_that("nothing reaches a listener standing in for the proxy", {
   ))
   policy <- loopback_policy(c(port, tport), total_timeout = 10)
   expect_identical(guarded_get(pinned_url(port), policy)$status, 200L)
-  if (secure_too) {
-    secure <- guarded_get(
-      pinned_url(tport, scheme = "https", host = "alpha.example.invalid"),
-      policy
-    )
-    expect_identical(secure$status, 200L)
-  }
+  secure <- guarded_get(
+    pinned_url(tport, scheme = "https", host = "alpha.example.invalid"),
+    policy
+  )
+  expect_identical(secure$status, 200L)
   expect_false(connection_arrives(proxy$socket, 1))
-  skip_if_test_ca_ignored()
 })
 
 test_that("Alt-Svc has no effect on a later fetch", {
@@ -723,7 +713,7 @@ test_that("the transport refuses every scheme but http and https", {
   schemes <- setdiff(curl::curl_version()$protocols, c("http", "https"))
   expect_gt(length(schemes), 0L)
   for (scheme in schemes) {
-    got <- transfer_result(dep_curl_transfer(
+    got <- transfer_result(dep_curl_transfer_here(
       replace(opts, "url", target(scheme)),
       function(x, received) TRUE,
       function(type, msg) NULL,
@@ -752,7 +742,9 @@ test_that("a stop at a limit never runs the error hook", {
   hook$runs <- 0L
   withr::local_options(error = function() hook$runs <- hook$runs + 1L)
   # ssrfr's own total_timeout check runs on each delivery; libcurl's timer
-  # is lifted so that check is the one that ends the transfer.
+  # is lifted so that check is the one that ends the transfer. In the helper
+  # process it can't be lifted: that works it out from the hop's time, so there
+  # either may come first.
   builder <- transport_options
   local_mocked_bindings(
     transport_options = function(...) {
@@ -775,7 +767,10 @@ test_that("a stop at a limit never runs the error hook", {
         wire("1\r\nx\r\n")
       ),
       limits = list(total_timeout = 1),
-      want = "timeout total total_timeout"
+      want = c(
+        "timeout total total_timeout",
+        if (needs_helper("http://a.test/")) "timeout transport total_timeout"
+      )
     ),
     delivery = list(
       bytes = wire(
@@ -802,9 +797,8 @@ test_that("a stop at a limit never runs the error hook", {
       policy <- do.call(loopback_policy, c(list(server$port), case$limits))
       r <- guarded_get(pinned_url(server$port), policy)
       expect_s3_class(r, "ssrfr_failure")
-      expect_identical(
-        paste(r$cause, r$detail$check, r$detail$limit),
-        case$want,
+      expect_true(
+        paste(r$cause, r$detail$check, r$detail$limit) %in% case$want,
         label = name
       )
       expect_identical(hook$runs, 0L, label = name)
@@ -868,7 +862,7 @@ test_that("a stop in the write callback aborts, without the error hook", {
           )),
           finally = seen$cleanup <- TRUE
         ),
-        dep_curl_transfer = function(opts, on_body, debug, progress) {
+        dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
           counted <- function(x, received) {
             go <- on_body(x, received)
             seen$stopped <- !isTRUE(go)
@@ -881,7 +875,7 @@ test_that("a stop in the write callback aborts, without the error hook", {
             }
             debug(type, msg)
           }
-          t <- transfer(opts, counted, traced, progress)
+          t <- transfer(opts, counted, traced, progress, ...)
           result <- t$result
           t$result <- function() {
             out <- result()

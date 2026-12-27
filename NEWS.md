@@ -26,6 +26,8 @@
 * A fetched binding's `state$started` says when the fetch started, in seconds from the call that fetched it, so that a caller can space the requests of a batch (#43).
 * `ssrf_inspect_url()` reports in `host_depends_on_parser` whether another program can read another host in the URL, as in `http://good.example\@evil.example/`; it is `NA`, not known, with `rurl` 3.1 (#37).
 * The introduction and `?ssrf_prepare_hop` say how a long crawl can limit the memory that `rurl` takes to remember the URLs it parsed (#32).
+* On macOS and Windows, `https` connections are made in a second R process that stays open, so that certificates are checked as on Linux; `processx` is a new dependency (#59).
+* A certificate that only the Mac's keychain or the Windows certificate store trusts, such as a company's own, is now refused; `CURL_CA_BUNDLE` can name a file of trusted certificates, on Windows too (#59).
 * `ssrf_fetch_private()` can retain bounded response headers and accepted failure prefixes for sensitive extraction (SSRF-wfrlbgaj).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability (SSRF-cfsgypug).
 * `ssrf_prepare_hop_diagnostic()` and `ssrf_fetch_diagnostic()` return private DNS and attempt observations alongside ordinary results (SSRF-spredjia).

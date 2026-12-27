@@ -318,59 +318,12 @@ local_test_server <- function(
 
 # --- TLS ----------------------------------------------------------------------
 # ssrfr never takes a CA bundle from its caller (§14), so a test trusts the
-# fixture CA by adding `cainfo` to the options the builder returns.
-#
-# Where libcurl ignores `cainfo`, the fixture CA cannot be trusted
-# (r-binding.md §7): the Rtools build of libcurl on Windows patches Schannel
-# never to use a CA file. That is found by a fetch, once per run, never
-# assumed from the platform: only a Schannel whose handshake rejects the
-# fixture chain with the file set counts, so any other failure still fails
-# its test. A test that needs the fixture CA skips there; Windows runs the
-# whole suite under CURL_SSL_BACKEND=openssl.
-
-test_ca_probe <- new.env(parent = emptyenv())
-
-test_ca_ignored <- function() {
-  if (is.null(test_ca_probe$ignored)) {
-    test_ca_probe$ignored <- probe_test_ca_ignored()
-  }
-  test_ca_probe$ignored
-}
-
-probe_test_ca_ignored <- function() {
-  # The active backend is the one curl_version() lists outside parentheses.
-  ssl <- curl::curl_version()$ssl_version
-  if (!startsWith(trimws(gsub("\\([^)]*\\)", "", ssl)), "Schannel")) {
-    return(FALSE)
-  }
-  tls <- local_test_server(tls = TRUE)
-  port <- tls$get_port()
-  handle <- curl::new_handle(
-    connect_to = "alpha.example.invalid::127.0.0.1:",
-    cainfo = normalizePath(test_path("certs", "ca.crt"), winslash = "/"),
-    noproxy = "*",
-    timeout = 10L
-  )
-  e <- tryCatch(
-    curl::curl_fetch_memory(
-      paste0("https://alpha.example.invalid:", port, "/"),
-      handle = handle
-    ),
-    error = identity
-  )
-  inherits(e, "curl_error_peer_failed_verification") &&
-    grepl("SEC_E_UNTRUSTED_ROOT", conditionMessage(e), fixed = TRUE)
-}
-
-skip_if_test_ca_ignored <- function() {
-  skip_if(
-    test_ca_ignored(),
-    "Schannel ignores cainfo in this libcurl build (r-binding.md §7)"
-  )
-}
+# fixture CA by adding `cainfo` to the options the builder returns. Every
+# system reads it: R's libcurl on Windows would ignore a CA file under Schannel
+# (r-binding.md §5), but https goes through the helper process there, which
+# uses OpenSSL (R/helper-process.R).
 
 local_trust_test_ca <- function(env = parent.frame()) {
-  skip_if_test_ca_ignored()
   builder <- transport_options
   ca <- test_path("certs", "ca.crt")
   local_mocked_bindings(
@@ -387,7 +340,7 @@ local_trace_recorder <- function(env = parent.frame()) {
   seen <- new.env(parent = emptyenv())
   seen$lines <- character()
   local_mocked_bindings(
-    dep_curl_transfer = function(opts, on_body, debug, progress) {
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
       recording <- function(type, msg) {
         if (type == 0L) {
           text <- tryCatch(rawToChar(msg), error = function(e) "")
@@ -396,7 +349,7 @@ local_trace_recorder <- function(env = parent.frame()) {
         }
         debug(type, msg)
       }
-      transfer(opts, on_body, recording, progress)
+      transfer(opts, on_body, recording, progress, ...)
     },
     .package = "ssrfr",
     .env = env
@@ -549,9 +502,29 @@ local_raw_server <- function(response, env = parent.frame()) {
       if (!file.exists(recorded)) {
         return(NULL)
       }
-      readBin(recorded, raw(), file.size(recorded))
+      read_new_file(recorded)
     }
   )
+}
+
+# The bytes of a file that another process has just finished. Windows may
+# refuse to open it for a moment, "Permission denied", while another program,
+# such as a virus scanner, looks at it.
+read_new_file <- function(path) {
+  t0 <- Sys.time()
+  repeat {
+    bytes <- tryCatch(
+      suppressWarnings(readBin(path, raw(), file.size(path))),
+      error = identity
+    )
+    if (is.raw(bytes)) {
+      return(bytes)
+    }
+    if (difftime(Sys.time(), t0, units = "secs") > 5) {
+      stop(bytes)
+    }
+    Sys.sleep(0.01)
+  }
 }
 
 # Bytes from strings, with \r\n written out by the caller.

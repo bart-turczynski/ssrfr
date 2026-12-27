@@ -558,11 +558,13 @@ test_that("one file calls the dependencies", {
     "dep_raddr_within_any",
     "dep_raddr_format",
     "dep_nslookup",
-    "dep_curl_transfer",
+    "dep_curl_transfer_here",
     "dep_curl_transfer_pause",
     "dep_curl_transfer_unworded",
     "dep_curl_version",
-    "dep_curl_options"
+    "dep_curl_options",
+    # Runs in the helper process, which has no other wrapper for it.
+    "helper_hello"
   )
   ns <- asNamespace("ssrfr")
   expect_setequal(package_callers(ns, c("rurl", "raddr", "curl")), wrappers)

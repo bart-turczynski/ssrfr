@@ -32,6 +32,7 @@
 # private collectors of §6.9 and §6.10, or NULL; the transfer never sees them.
 #
 #   started       when its clock started, NULL before
+#   helper        the helper process it has, or NULL (R/helper-process.R)
 #   remaining     a function answering the seconds left of its total_timeout
 #   capabilities  libcurl's, for the options of its attempts
 #   endings       how each attempt ended, an account's `ending`, in order
@@ -46,6 +47,7 @@ new_fetch <- function(binding, obs = NULL, private = NULL) {
   fetch$obs <- obs
   fetch$private <- private
   fetch$started <- NULL
+  fetch$helper <- NULL
   fetch$remaining <- NULL
   fetch$capabilities <- NULL
   fetch$endings <- character()
@@ -56,15 +58,17 @@ new_fetch <- function(binding, obs = NULL, private = NULL) {
   fetch
 }
 
-# What the fetches of one run_fetches() call share: `alone`, `called`, and the
-# one body being unpacked. `unpacking` is the fetch it belongs to and `unpacker`
-# its new_unpacker(), both NULL when there is none. One at a time bounds the
-# connections and the memory unpacking takes, whatever the number of fetches,
-# and a second would not end sooner beside it.
+# What the fetches of one run_fetches() call share: `alone`, `called`, the
+# `pool` of helper processes, and the one body being unpacked. `unpacking` is
+# the fetch it belongs to and `unpacker` its new_unpacker(), both NULL when
+# there is none. One at a time bounds the connections and the memory unpacking
+# takes, whatever the number of fetches, and a second would not end sooner
+# beside it.
 new_run <- function(alone, called) {
   run <- new.env(parent = emptyenv())
   run$alone <- alone
   run$called <- called
+  run$pool <- helper_pool()
   run$unpacking <- NULL
   run$unpacker <- NULL
   run
@@ -103,7 +107,21 @@ run_fetches <- function(
   # Before abandon_fetches() could ask for them in a call that was cut short.
   force(fetches)
   run <- new_run(alone, called)
-  on.exit(abandon_fetches(fetches, run), add = TRUE)
+  whole <- FALSE
+  # The helpers go even when closing something of this session's fails.
+  tidy <- FALSE
+  on.exit(tryCatch(
+    {
+      abandon_fetches(fetches, run)
+      tidy <- TRUE
+    },
+    finally = helper_end_pool(run$pool, whole && tidy)
+  ))
+  # Each launch takes R a moment, so those that are needed at once come before
+  # any clock runs.
+  for (fetch in fetches[seq_len(min(slots, length(fetches)))]) {
+    helper_for(fetch, run$pool)
+  }
   active <- list()
   taken <- 0L
   while (length(active) || taken < length(fetches)) {
@@ -116,7 +134,7 @@ run_fetches <- function(
     started <- fetches[taken + seq_len(free)]
     taken <- taken + free
     for (fetch in started) {
-      wait <- min(wait, start_fetch(fetch, run))
+      wait <- min(wait, service_fetch(fetch, run))
     }
     active <- c(active, started)
     if (wait == 0) {
@@ -128,7 +146,10 @@ run_fetches <- function(
       wait_for(rest)
     }
   }
-  lapply(fetches, function(fetch) fetch$result)
+  results <- lapply(fetches, function(fetch) fetch$result)
+  # Last of all: a call that is cut short before this keeps no helper.
+  whole <- TRUE
+  results
 }
 
 # The part of `wait`, the seconds until the first of the running fetches has
@@ -161,16 +182,37 @@ abandon_fetches <- function(fetches, run) {
 }
 
 # Starts the clock of a fetch that has a slot, and services it for the first
-# time. The time before this is not the hop's (§2.7).
+# time. The time before this is not the hop's (§2.7), nor is the wait for a
+# helper process, for which its next turn looks again.
 start_fetch <- function(fetch, run) {
   free_curl_pools()
+  helped <- helper_for(fetch, run$pool, if (run$alone) 50L else 0L)
+  if (is.na(helped)) {
+    return(helper_look_again)
+  }
   budget <- fetch$binding$budget
   left <- budget$total_timeout - budget$elapsed
   fetch$started <- now()
   set_state(fetch$binding, started = fetch$started - run$called)
   fetch$remaining <- function() left - elapsed_since(fetch$started)
+  if (!helped) {
+    end_fetch(
+      fetch,
+      fetch_failure(
+        fetch,
+        "pin-mismatch",
+        NA_character_,
+        step = 10L,
+        check = "no-helper"
+      )
+    )
+    return(0)
+  }
+  if (!is.null(fetch$helper)) {
+    fetch$helper$alone <- run$alone
+  }
   fetch$capabilities <- session_curl_capabilities()
-  service_fetch(fetch, run)
+  service_transfer(fetch, run)
 }
 
 # Starts the attempt at the next validated address. Interrupts wait until
@@ -194,20 +236,43 @@ start_attempt <- function(fetch, alone) {
     if (!is.null(fetch$obs)) new_delivery_counter(),
     beside = !alone
   )
-  suspendInterrupts(fetch$transfer <- open_transfer(fetch$attempt))
+  suspendInterrupts({
+    fetch$transfer <- open_transfer(
+      fetch$attempt,
+      fetch$helper,
+      fetch$remaining
+    )
+  })
   if (is.null(fetch$transfer)) {
     finish_attempt(fetch, NULL)
   }
 }
 
-# One turn of a fetch: starts its next attempt when none is under way, runs one
-# round of its transfer, or all of them when it is `alone`, and finishes the
-# attempt once that has ended. A body it left packed is unpacked in the turns
-# after. Returns the seconds until the fetch has something to do.
+# One turn of a fetch: starts it, or goes on with its transfer or with the body
+# that this left packed. Returns the seconds until the fetch has something to
+# do.
+#
+# This is the one place where a hop's helper is given back: as soon as no
+# transfer of it is to come, whatever the turn did. A call that ends early ends
+# all of its helpers instead (run_fetches()).
 service_fetch <- function(fetch, run) {
-  if (!is.null(fetch$ended)) {
-    return(service_unpacking(fetch, run))
+  wait <- if (is.null(fetch$started)) {
+    start_fetch(fetch, run)
+  } else if (is.null(fetch$ended)) {
+    service_transfer(fetch, run)
+  } else {
+    service_unpacking(fetch, run)
   }
+  if (!is.null(fetch$ended) || !is.null(fetch$result)) {
+    helper_give_back(fetch, run$pool)
+  }
+  wait
+}
+
+# One turn of a fetch that is connecting: starts its next attempt when none is
+# under way, runs one round of its transfer, or all of them when it is `alone`,
+# and finishes the attempt once that has ended.
+service_transfer <- function(fetch, run) {
   if (is.null(fetch$transfer)) {
     start_attempt(fetch, run$alone)
     if (!is.null(fetch$result)) {

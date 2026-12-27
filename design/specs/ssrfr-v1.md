@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. Two are pending, both of 2026-12-26: the R errors that end one hop of a batch (§2.7, #64) and the two cases of `protocol-error` that depend on libcurl's version (§6.6, #63). *Amended 2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since 2026-12-26 (§8 item 39). *Amended 2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -60,7 +60,11 @@ the 2026-11-11 amendment to §5.3, the opt-in `allow_downgrade`
 **Ratified 2026-12-01:** the hop record's `accept_encoding` field (§6.8; §8
 item 36, `SSRF-odvnbocc`). **Ratified 2026-12-25:** the 2026-12-25 amendments
 to §5.3, §6.6, §6.9, §6.10 and §14, one layer of gzip that `ssrfr` unpacks in
-steps (§8 item 38, #36, ADR 0010).
+steps (§8 item 38, #36, ADR 0010). **Ratified 2026-12-26:** the 2026-12-26
+additions (§8 item 39): the helper process for `https` on macOS and Windows
+(§14.1, INV-10, §2.5, §4, §6.6; #59, ADR 0011), the R errors that end one hop of
+a batch (§2.7, #64), the two cases of `protocol-error` that depend on libcurl's
+version (§6.6, #63), and one passage in INV-5.
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -583,7 +587,9 @@ and carries no ability to open a connection.
   time spent inside the chain's `ssrfr` calls (resolution, connection, transfer,
   decoding), not the caller's own work between hops, nor a hop's waiting inside a
   batch (§2.7, *amended 2026-12-24*, #16); `connect_timeout` applies to
-  each connection attempt.
+  each connection attempt. *Added 2026-12-26* (#59): `total_timeout` does not
+  bound the start of the helper process either, which has a limit of its own
+  (§14.1).
 - **A wall-clock expiry SHOULD be set, with a short default.** This is
   **correctness, not security**: a stale binding still pins to an address that was
   validated, so using one late is not a bypass. It is a surprise, because the
@@ -689,7 +695,7 @@ any redirect and passes it in a later batch.
   (INV-5, INV-6), and nothing one hop received is visible to another.
 - **Interrupt.** An interrupt, a time limit of the caller's (§2.5) or an
   unexpected R error inside `ssrfr` closes every open connection and returns no
-  outcomes. Every binding stays spent. **[proposed]** *2026-12-26* (#64): Two
+  outcomes. Every binding stays spent. *Added 2026-12-26* (#64): Two
   kinds of R error are exceptions. Each ends the hop whose transfer it came
   from, and the other hops go on. One in a callback that libcurl calls ends its
   hop as `protocol-error` with the check `callback-error`, unless a limit was
@@ -808,6 +814,10 @@ tables" (ADR 0004).
 | `curl` | transport, `curl_parse_url` (the parse libcurl acts on), `nslookup(multiple = TRUE)`, `connect_to` pinning |
 | `rurl` | `safe_parse_url(url_standard = "whatwg")`, parse status and verdicts (INV-2), `resolve_url()` (RFC 3986 §5.2 + canonicalization), IDNA via `punycoder` |
 | `raddr` | address parsing, `addr_global_reachability()`, `addr_embeddings()`, `addr_within_any()`, IANA registry snapshots |
+
+*Added 2026-12-26* (#59): `processx` (>= 3.9.0) is a hard dependency too. It
+starts the helper process and supplies the pipes to it (§14.1). It parses and
+classifies nothing. 3.9.0 is the first release that reads bytes from a pipe.
 
 As of 2026-09-24 all three are on CRAN: `rurl` 3.0.1 (2026-09-09) and `raddr`
 0.1.2 (2026-09-21) **[verified]**. Minimum versions: `rurl (>= 3.1.0)`, the
@@ -1742,7 +1752,7 @@ A separate closed enum, `kebab-case`:
 | `response-too-large` | a size or count limit was reached: decoded body bytes, the bytes of a packed body on the wire, header bytes or header fields (§5.3); operator detail names which. Not a 2xx body cut under `truncate_body`, which is a response (§5.3) |
 | `protocol-error` | a malformed, truncated or undecodable response, or a content coding other than one layer of gzip (§5.3). Malformed whatever libcurl makes of it: a header with a NUL byte, or a CR that ends no line; a `Content-Length` that is no number, names two or has more than 18 digits, unless the response has no body by rule (`HEAD`, 204, 304); a folded `Content-Length` or `Transfer-Encoding` (*added 2026-12-26*, #60) |
 
-**[proposed]** *2026-12-26* (#63): What `protocol-error` says of a header holds
+*Added 2026-12-26* (#63): What `protocol-error` says of a header holds
 for the header as libcurl hands it over, and two cases depend on its version.
 From 8.18.0 on, libcurl joins the lines of a folded field and reads the body by
 the whole value, so a folded `Content-Length` or `Transfer-Encoding` is judged by
@@ -1768,6 +1778,13 @@ trace that they took the pinned address, so with them such an attempt is
 gives libcurl no socket, as for an IPv6 address on a kernel without IPv6, because
 libcurl then names no address in its trace. No other address is tried after it
 (*noted 2026-12-26*, #61).
+
+*Added 2026-12-26* (#59): Two checks of `pin-mismatch` say that there was nothing
+to judge. `no-transfer`: the transfer could not be opened, run or read, the end of
+its helper process included. `no-helper`: the hop needs a helper process (§14.1)
+and none could be started, the one that started would not check certificates as it
+has to, or there is no list of trusted certificates. Then nothing was sent and no
+address was tried, so the failure has the `step` 10 and no `attempts`.
 
 When several limits trip during one transfer, the first one reached ends it and
 names the cause.
@@ -2268,8 +2285,9 @@ class: `curl_error_` and at most 64 lowercase letters, digits and underscores,
 else unavailable. `message` is the text curl reported with it, as an
 attribute-free raw vector of at most 1024 bytes, with `source_bytes`,
 `kept_bytes` and `capped`. Never decode it. An attempt a callback of `ssrfr`
-stopped has no row, since curl's error then describes the stop. Keep at most 64
-rows, chosen as in §6.9, and report how many were left out. In a row, `NA` marks
+stopped has no row, since curl's error then describes the stop, nor has one whose
+helper process did not answer in time (§14.1; *added 2026-12-26*, #59). Keep at
+most 64 rows, chosen as in §6.9, and report how many were left out. In a row, `NA` marks
 what is unavailable; an unavailable message is `NULL`, an empty one `raw(0)`. No
 such attempt at all gives `not-applicable`.
 
@@ -2495,6 +2513,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 36 | How a caller reads the `Accept-Encoding` a given request sent, which `ssrfr`'s transport sets itself (§5.3), so a caller recording a response's `Content-Encoding` can record the request side beside it (raised by `robotstxtr`, `ROBO-rozvglkd`) (§6.8) | **closed — ratified** 2026-12-01 by the owner, option (c), after a second opinion that agreed: an `accept_encoding` field on the hop record, holding the value the transport handed libcurl for that hop, kept in the binding's `state$accept_encoding` as `pin_used` is kept, and never recomputed from the session's capabilities; `NA_character_` for a hop whose request was never sent. The documentation says it records what `ssrfr` asked libcurl to send, not proof of the wire. Declined: (a) an exported session accessor, which answers what the transport generally sends, not what a given request sent; (b) request headers on the response, a wider contract than needed; (d) a binding field, which describes the prepared request. Implemented 2026-12-01, with "sent" fixed as a connection opened and its pin checked, so the field is `NA` exactly when `pin_used` is (§6.8) — `SSRF-odvnbocc` |
 | 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
 | 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
+| 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). Ratified later that day: one helper for one hop at a time, at most 10 in a call, and what §14.1 says about time |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -3057,6 +3076,14 @@ no peer to compare: it ends as a connect timeout, not as a mismatch (§6.6;
 a **detector, not the control** — it observes after `connect()` and cannot veto.
 It MUST NOT be presented as the gate.
 
+*Added 2026-12-26*: **One connection an attempt.** The pinned connection MUST be
+the only one an attempt opens. This MUST be shown on macOS, Windows and Linux, for
+`http` and `https`.
+**Note.** On Linux a trace of all processes lists every connection, so what it
+shows is complete. macOS and Windows offer no such list without further rights:
+there a run compares the whole computer's connections with and without a fetch,
+which is strong evidence and no proof.
+
 There MUST be no public resolver argument: an attacker-supplied resolver would
 defeat the guard, and tests reach the resolver through an internal seam
 (`r-binding.md` §3, §7).
@@ -3161,6 +3188,9 @@ Ambient settings that move no connection are left alone (*clarified 2026-12-26*,
 which TLS library to use (`CURL_SSL_BACKEND`) and a file to log TLS session keys to
 (`SSLKEYLOGFILE`). Whoever can set them controls the process, and an organization
 needs the first for its own certificates. `SECURITY.md` names them.
+*Added 2026-12-26* (#59): one of them is not left alone. On Windows `ssrfr`
+chooses the TLS library of its helper process itself, whatever `CURL_SSL_BACKEND`
+says (§14.1).
 
 **Rationale.** A proxy moves the connection off the pinned path. The TCP peer
 becomes the proxy, which reaches the destination from its own network, where
@@ -3312,6 +3342,84 @@ in steps it can stop between, MUST accept a single layer, and MUST check the
 total deadline and the decoded size at every step. Header bytes and field counts
 have limits of their own (§5.3). *Amended 2026-12-25* (was: the
 total deadline covers decoding; §8 item 38, ADR 0010).
+
+### 14.1 The helper process **[ratified]**
+
+*Proposed and ratified 2026-12-26* (§8 item 39, #59, ADR 0011). *Corrected the same
+day, after the ratification:* what a named file does on Linux ("Trusted
+certificates"). Neither the code nor a rule changed with it. *Amended and ratified
+the same day:* a helper serves one hop at a time ("How long it lives", "How many",
+"When it ends by itself", the last sentence of "No way around it"), and what the
+two processes do about time ("Time").
+
+On macOS and Windows, an attempt at an `https` URL runs its transfer in a second
+R process, the helper. On other systems, and for `http`, it runs in the caller's
+session. The outcomes, limits and records are the same in both, but for what this
+section says.
+
+**What it is for.** `ssrfr` checks a server's certificate in the same way on
+every system: the TLS library judges it by what the server sent and by the
+certificates it was told to trust. A server that leaves out an intermediate
+certificate fails as `tls-failed`. On macOS and Windows this takes settings that a
+process reads once, when it first uses TLS or loads `curl`, and that would hold
+for every other package in the caller's session too. So `ssrfr` MUST NOT set them
+there, and sets them for a process of its own.
+
+- **Only connecting moves.** The caller's session prepares the hop, builds the
+  options with the pin, holds the clock, counts bytes, reads the header and the
+  trace, and decides. The helper runs one round of libcurl at a time, when asked,
+  and answers with what libcurl's callbacks were given in it, but for calls with
+  which `ssrfr`'s callbacks do nothing. The session puts that through the same
+  callbacks in the same order. A limit is therefore reached at the same byte, and
+  INV-5's peer check reads the same evidence. When the session stops a transfer,
+  the helper may have read the rest of that round. A round brought at most 180 KB
+  where measured, and 45 KB in a batch. That is thrown away.
+- **No way around it.** A hop that needs the helper MUST NOT be fetched without
+  one. If none can be started, or the one that started uses another TLS library
+  than it should, the hop fails (`no-helper`, §6.6). A call of a fetching function
+  starts no more after one that failed.
+- **Trusted certificates.** `CURL_CA_BUNDLE` names a file of trusted certificates
+  on every system. On macOS and Windows that file replaces the standard list. On
+  Linux it stands in for libcurl's default file, and a folder that libcurl was
+  built with, such as Debian's `/etc/ssl/certs`, still counts. The standard list is
+  on macOS the one that Apple ships with the system, `/etc/ssl/cert.pem`, and on
+  Windows the one that comes with R, `etc/curl-ca-bundle.crt` in R's own folder. A
+  certificate that only the system's own store trusts, the keychain on macOS or the
+  certificate store on Windows, is refused, such as a company's own.
+- **What passes between the two.** Everything goes through two pipes, the
+  helper's standard input and output. Request, response and credentials MUST NOT
+  be written to a disk, a command line or an environment variable. The helper's
+  error output is discarded. It gets its code through the same pipe, so it cannot
+  run another version of `ssrfr`.
+- **Time.** Starting a helper takes about 0.2 s and is not charged to a chain
+  (§2.5). After 30 s it counts as failed. Both processes read the machine's clock.
+  The session tells the helper when the transfer's time is over. The helper gives
+  libcurl what is left of it, and opens nothing once it has run out. libcurl then
+  checks the time as it goes, as it does in the session. No check can cover a
+  process that the system holds up between the check and the step it allows: that
+  step is taken when the process goes on, in either way of running a transfer. The
+  session takes no answer 0.25 s after `total_timeout` or later, and ends the
+  helper then. The cause is `timeout` when the trace had confirmed the peer by
+  then, and `pin-mismatch` otherwise, as for any attempt without evidence (INV-5).
+- **How long it lives.** One helper serves one hop at a time, with all its
+  addresses, and then the next. It goes on to another hop only when its last
+  transfer ended by itself and is closed. Otherwise the session ends the helper,
+  and with it the connection. After a call one helper is kept for the next call,
+  and the others end. A call that ends early, by an interrupt, a time limit of the
+  caller's or an R error, ends all of its helpers. A helper that was started
+  with other values of `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` or
+  `SSLKEYLOGFILE` than the session has now is replaced. A forked process starts
+  its own. The last one ends with the session, or, if a process forked from the
+  session still runs then, with that process.
+- **How many.** A call uses at most 10 helpers at once. Further `https` hops of a
+  batch wait for a free one, whatever `max_active` says, and that wait is not
+  charged to them. When no more can be started, they wait for one there is.
+- **When it ends by itself,** the hop that has it fails as `pin-mismatch` with the
+  check `no-transfer`. Later hops of the call get another one.
+
+**Verification requirement.** A test MUST show that both ways of running a
+transfer end the same exchanges in the same outcomes, and that an `https` hop on
+macOS or Windows is never fetched in the caller's session.
 
 ---
 

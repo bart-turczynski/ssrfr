@@ -852,12 +852,16 @@ test_that("the pools of ended transfers do not pile up", {
   # earlier test still holds counts too.
   gc()
   before <- curl_pools_held()
-  local_mocked_bindings(most_curl_pools = before + 6)
+  local_mocked_bindings(
+    most_curl_pools = before + 6,
+    # Those of the helper process are not counted here.
+    needs_helper = function(url) FALSE
+  )
   most <- new.env(parent = emptyenv())
   most$held <- 0L
   open <- open_transfer
-  local_mocked_bindings(open_transfer = function(attempt) {
-    transfer <- open(attempt)
+  local_mocked_bindings(open_transfer = function(...) {
+    transfer <- open(...)
     most$held <- max(most$held, curl_pools_held())
     transfer
   })
@@ -987,7 +991,10 @@ test_that("the starts of a batch lie between the call and the first byte", {
   server <- server$process$get_result()
   # R rounds its clock.
   slack <- 0.05
-  expect_false(is.unsorted(started))
+  # With a helper process for each, the one that is ready first starts first.
+  if (!needs_helper("http://a.test/")) {
+    expect_false(is.unsorted(started))
+  }
   expect_gte(min(started), 0)
   expect_lte(max(started), took)
   expect_true(all(called + started <= server$heard[paste(1:6)] + slack))

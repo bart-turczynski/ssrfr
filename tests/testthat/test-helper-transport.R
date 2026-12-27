@@ -73,23 +73,31 @@ test_that("processes that run side by side look for ports of their own", {
 
 test_that("free_port() gives a port again only after all the others", {
   skip_on_cran()
-  ports <- replicate(20L, free_port())
-  expect_identical(anyDuplicated(ports), 0L)
-  expect_identical(utils::tail(port_candidates(), 20L), ports)
+  first <- free_port()
+  expect_identical(utils::tail(port_candidates(), 1L), first)
+  # Once each port was given, the one given longest ago comes first.
+  order <- port_candidates()
+  expect_identical(anyDuplicated(order), 0L)
+  for (port in order) {
+    give_port(port)
+  }
+  expect_identical(port_candidates(), order)
+  again <- free_port()
+  expect_identical(utils::tail(port_candidates(), 1L), again)
 })
 
 test_that("a raw server takes the next port when its first one is taken", {
   skip_on_cran()
   skip_if_not_installed("callr")
   held <- local_listener()
-  spare <- setdiff(port_candidates(), held$port)
+  spare <- free_port()
   # Every port counts as free, so the server finds the taken one first.
   server <- local_server_process(
     function(s, io) Sys.sleep(30),
     candidates = c(held$port, spare),
     find = function(candidates) candidates[[1L]]
   )
-  expect_identical(server$port, spare[[1L]])
+  expect_identical(server$port, spare)
 })
 
 # SSRF-ptkasofy: a raw server that is never ready fails the test naming the

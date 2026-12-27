@@ -141,9 +141,9 @@ redact_url <- function(url) {
 # rule). Userinfo is redact_url()'s, applied first where a URL can hold it.
 # The field the URL came from keeps its full value. rurl::format_url()'s
 # trailing note with the host's A-label goes with the query: its form differs
-# between rurl versions, and query text can end the same way, so reading it
-# back could let a crafted query print. Each print method shows the A-label on
-# its own host or origin line.
+# between rurl versions, and with rurl 3.1 query text can end the same way, so
+# reading it back could let a crafted query print. An outcome and a binding
+# print the A-label on a host or origin line of their own.
 withhold_query <- function(url) {
   sub("\\?.*$", "?<query withheld>", sub("#.*$", "", url))
 }

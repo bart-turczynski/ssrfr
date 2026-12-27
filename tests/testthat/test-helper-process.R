@@ -238,7 +238,8 @@ test_that("the helper starts with the settings of its system", {
   expect_identical(helper_environment()[["CURL_SSL_BACKEND"]], "openssl")
 })
 
-# R deletes its temporary folder when it ends, but a helper is ended from outside.
+# R deletes its temporary folder when it ends by itself. A helper is ended from
+# outside.
 test_that("a helper's temporary files are deleted with this session's", {
   skip_on_cran()
   before <- dir(tempdir())

@@ -90,6 +90,11 @@ Documented deviations from the goodpractice set:
 - testthat edition 3. `R/foo.R` is tested by `tests/testthat/test-foo.R`.
 - Keep all code inside `test_that()` blocks; shared setup lives in `helper-*.R` /
   `setup-*.R`.
+- Test files run side by side in two or more R processes
+  (`Config/testthat/parallel`), so none may use a fixed port or a file name
+  outside its own temporary folder. Get a port from `free_port()`, which gives
+  each process ports of its own, and leave a time limit seconds of room.
+  `TESTTHAT_PARALLEL=false` runs the files one at a time.
 - Prefer specific expectations over `expect_true()` / `expect_false()`.
 - Use `expect_snapshot()` for printed output and `expect_snapshot(error = TRUE)`
   for errors.

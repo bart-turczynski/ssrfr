@@ -36,17 +36,39 @@ mock_answers <- function(answers, env = parent.frame()) {
   seen
 }
 
+# The ports free_port() gave this process, the latest one last.
+given <- new.env(parent = emptyenv())
+given$ports <- integer()
+
+give_port <- function(port) {
+  given$ports <- c(setdiff(given$ports, port), port)
+  port
+}
+
+# Ports to look for a free one in. A port is found before it is used, and test
+# files run in parallel processes, so each process has 225 ports of its own: two
+# processes share them only when their ids differ by a multiple of 101. A port
+# comes round again only after all the others, since a test may need several at
+# once, one of them for nobody to listen on. All lie below the ports that Linux,
+# macOS and Windows give to clients.
+port_candidates <- function(pid = Sys.getpid()) {
+  ports <- 10000:32767
+  ports <- ports[ports %% 101L == pid %% 101L]
+  fresh <- setdiff(ports, given$ports)
+  c(fresh[sample.int(length(fresh))], intersect(given$ports, ports))
+}
+
 # A free TCP port on loopback, the first of `candidates` that is free.
 # serverSocket() binds every address, and on macOS that bind succeeds while
 # another process listens on 127.0.0.1 or ::1 alone (SSRF-diqojrtv), so a
 # port that binds must also refuse a connection on both loopbacks.
-free_port <- function(candidates = sample(30000:60000, 50)) {
+free_port <- function(candidates = port_candidates()) {
   for (p in candidates) {
     s <- tryCatch(serverSocket(p), error = function(e) NULL)
     if (!is.null(s)) {
       close(s)
       if (!loopback_answers(p)) {
-        return(p)
+        return(give_port(p))
       }
     }
   }
@@ -142,6 +164,25 @@ app_start_timeout <- function() {
   as.integer(Sys.getenv("SSRFR_TEST_START_TIMEOUT", "60000"))
 }
 
+# Why a callr process that has ended failed, as text to append, or "" when it
+# left no error.
+exit_reason <- function(process) {
+  error <- tryCatch(
+    {
+      process$get_result()
+      NULL
+    },
+    error = identity
+  )
+  if (is.null(error)) {
+    return("")
+  }
+  if (!is.null(error$parent)) {
+    error <- error$parent
+  }
+  paste0(": ", conditionMessage(error))
+}
+
 # Waits until the background `process` has created the file `ready`, for as
 # long as app_start_timeout() allows. A wait that runs out, or a process that
 # exits first, is an error naming the wait, not a return that leaves the test
@@ -151,7 +192,12 @@ wait_for_ready <- function(ready, process, what = "the raw server") {
   t0 <- Sys.time()
   while (!file.exists(ready)) {
     if (!process$is_alive() && !file.exists(ready)) {
-      stop(what, " exited before it was ready", call. = FALSE)
+      stop(
+        what,
+        " exited before it was ready",
+        exit_reason(process),
+        call. = FALSE
+      )
     }
     if (difftime(Sys.time(), t0, units = "secs") >= secs) {
       stop(
@@ -435,25 +481,51 @@ raw_server_io <- list(
 # Runs `serve(socket, io, ...)` in a background process, where `socket`
 # listens on a free port, `io` is raw_server_io and `...` is `args`, and
 # returns once the socket listens, or fails as wait_for_ready() does. The
-# process is killed when the calling test ends. Returns the port and the
-# callr process.
-local_server_process <- function(serve, args = list(), env = parent.frame()) {
+# process tries another port when somebody else took the first one meanwhile,
+# and reports its port in the file `ready`. It is killed when the calling test
+# ends. Returns the port and the callr process. `candidates` and
+# `find`, which picks one, are for the harness's own test.
+local_server_process <- function(
+  serve,
+  args = list(),
+  env = parent.frame(),
+  candidates = port_candidates(),
+  find = free_port
+) {
   skip_if_not_installed("callr")
   shipped <- function(f) {
     environment(f) <- globalenv()
     f
   }
-  port <- free_port()
   ready <- tempfile("listening-")
   server <- callr::r_bg(
-    function(port, ready, serve, io, args) {
-      s <- serverSocket(port)
+    function(port, candidates, finder, ready, serve, io, args) {
+      listen <- function(port) {
+        tryCatch(serverSocket(port), error = function(e) NULL)
+      }
+      s <- listen(port)
+      while (is.null(s)) {
+        list2env(finder, globalenv())
+        candidates <- setdiff(candidates, port)
+        port <- finder$free_port(candidates)
+        s <- listen(port)
+      }
       on.exit(close(s))
-      file.create(ready)
+      writeLines(as.character(port), paste0(ready, ".part"))
+      file.rename(paste0(ready, ".part"), ready)
       do.call(serve, c(list(s, io), args))
     },
     args = list(
-      port = port,
+      port = find(candidates),
+      candidates = candidates,
+      finder = lapply(
+        list(
+          free_port = find,
+          loopback_answers = loopback_answers,
+          give_port = identity
+        ),
+        shipped
+      ),
       ready = ready,
       serve = shipped(serve),
       io = lapply(raw_server_io, shipped),
@@ -462,6 +534,7 @@ local_server_process <- function(serve, args = list(), env = parent.frame()) {
   )
   withr::defer(server$kill(), envir = env)
   wait_for_ready(ready, server)
+  port <- give_port(as.integer(rawToChar(read_new_file(ready))))
   list(port = port, process = server)
 }
 

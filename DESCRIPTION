@@ -47,5 +47,6 @@ Suggests:
     withr
 SystemRequirements: libcurl (>= 7.73.0)
 Config/testthat/edition: 3
+Config/testthat/parallel: true
 VignetteBuilder: knitr
 Config/roxygen2/version: 8.1.1

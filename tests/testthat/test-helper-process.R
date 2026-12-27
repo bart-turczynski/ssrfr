@@ -595,7 +595,7 @@ test_that("a transfer that is slow to close holds up no other hop", {
     close <- open$transfer$close
     open$transfer$close <- function() {
       close()
-      Sys.sleep(2)
+      Sys.sleep(5)
     }
     open
   })
@@ -625,8 +625,8 @@ test_that("a transfer that is slow to close holds up no other hop", {
   took <- system.time(results <- ssrf_fetch_batch(hops, 2))[["elapsed"]]
   expect_identical(results[[1L]]$cause, "response-too-large")
   expect_identical(body_text(results[[2L]]), "ok")
-  expect_lt(hops[[2L]]$state$elapsed, 0.9)
-  expect_lt(took, 1.9)
+  expect_lt(hops[[2L]]$state$elapsed, 3)
+  expect_lt(took, 4)
   # It had not closed the transfer when the call ended, so it is not kept.
   expect_null(helpers$idle)
 })

@@ -63,10 +63,15 @@ local_app_server <- function(app, opts, port = NULL, env = parent.frame()) {
 }
 
 load_test_server_process <- local_server_process
-local_server_process <- function(serve, args = list(), env = parent.frame()) {
+local_server_process <- function(
+  serve,
+  args = list(),
+  env = parent.frame(),
+  ...
+) {
   t0 <- Sys.time()
   out <- withCallingHandlers(
-    load_test_server_process(serve, args = args, env = env),
+    load_test_server_process(serve, args = args, env = env, ...),
     error = function(e) load_test_event("raw-ready", t0, "timeout")
   )
   load_test_event("raw-ready", t0, "ok")

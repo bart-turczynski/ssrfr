@@ -140,10 +140,10 @@ redact_url <- function(url) {
 # query replaced by a marker, so no rendering shows their text (§2.2's print
 # rule). Userinfo is redact_url()'s, applied first where a URL can hold it.
 # The field the URL came from keeps its full value. rurl::format_url()'s
-# trailing "  [host: <A-label>]" hint goes with the query: it cannot be told
-# apart from query text that ends the same way, so reading it back would let a
-# crafted query print, and each print method shows the A-label on its own host
-# or origin line.
+# trailing note with the host's A-label goes with the query: its form differs
+# between rurl versions, and query text can end the same way, so reading it
+# back could let a crafted query print. Each print method shows the A-label on
+# its own host or origin line.
 withhold_query <- function(url) {
   sub("\\?.*$", "?<query withheld>", sub("#.*$", "", url))
 }
@@ -196,7 +196,7 @@ format.ssrfr_outcome <- function(x, ...) {
 #' or proxy value.
 #'
 #' `url` is text for people, not a URL to use again. Userinfo is redacted in it,
-#' but the query and the fragment are there. It can end in `  [host: xn--...]`,
+#' but the query and the fragment are there. It can end in a note with
 #' the host as libcurl gets it, and for a URL that can't be parsed it is
 #' `<withheld: not a parseable URL>`.
 #'

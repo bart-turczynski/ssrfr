@@ -40,9 +40,10 @@ ace_label_failure <- "domain-invalid-ace-label"
 empty_label_diagnostic <- "domain-empty-label"
 
 # Every token rurl's help page of get_url_diagnostics() documents, in 3.1.0 and
-# in the version after it: the last four are the later one's. A token missing
-# here makes the private observations of an ordinary URL incomplete (§6.9), so
-# a test compares the list with the installed rurl's.
+# in the versions after it: the last five are newer than 3.1.0. A token missing
+# here makes the private observations of a URL that has it incomplete (§6.9), so
+# a test compares the list with the installed rurl's. With ssrfr's fixed bundle
+# rurl never supplies a scheme, so no URL ssrfr accepts gets "scheme-inferred".
 rurl_diagnostics <- c(
   numeric_literal_shapes,
   "ipv4-out-of-range",
@@ -75,7 +76,8 @@ rurl_diagnostics <- c(
   "ipv6-non-canonical",
   "ipv6-embedded-ipv4",
   "port-out-of-integer-range",
-  "host-depends-on-parser"
+  "host-depends-on-parser",
+  "scheme-inferred"
 )
 
 default_ports <- c(http = 80L, https = 443L)

@@ -304,13 +304,17 @@ helper_boot <- paste0(
 
 # The variables the helper starts with, beside this session's. The first two
 # are why there is a helper: with them a certificate is checked as on Linux
-# (§14.1). R's own check of packages names a startup file in R_TESTS, relative
-# to a folder the helper is not in.
+# (§14.1). The third is where R makes its own temporary folder, and on Windows a
+# file with the text of helper_boot. This session ends the helper before it can
+# delete them, so they go where they are deleted with this session's. R's own
+# check of packages names a startup file in R_TESTS, relative to a folder the
+# helper is not in.
 helper_environment <- function() {
   c(
     "current",
     if (on_macos()) c(OPENSSL_X509_TEA_DISABLE = "1"),
     if (on_windows()) c(CURL_SSL_BACKEND = "openssl"),
+    TMPDIR = tempdir(),
     R_DEFAULT_PACKAGES = "NULL",
     R_TESTS = ""
   )

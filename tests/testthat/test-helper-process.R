@@ -238,6 +238,20 @@ test_that("the helper starts with the settings of its system", {
   expect_identical(helper_environment()[["CURL_SSL_BACKEND"]], "openssl")
 })
 
+# R deletes its temporary folder when it ends by itself. A helper is ended from
+# outside.
+test_that("a helper's temporary files are deleted with this session's", {
+  skip_on_cran()
+  before <- dir(tempdir())
+  helper <- helper_start()
+  withr::defer(helper_kill(helper))
+  while (!helper_started(helper, 50L)) {}
+  made <- setdiff(dir(tempdir()), before)
+  expect_length(grep("^Rtmp", made), 1L)
+  # On Windows R keeps the code it starts with in a file.
+  expect_length(grep("^Rscript", made), if (on_windows()) 1L else 0L)
+})
+
 test_that("ssrfr changes no setting of the caller's session", {
   skip_on_cran()
   local_helper()

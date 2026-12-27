@@ -94,7 +94,8 @@ Documented deviations from the goodpractice set:
   (`Config/testthat/parallel`), so none may use a fixed port or a file name
   outside its own temporary folder. Get a port from `free_port()`, which gives
   each process ports of its own, and leave a time limit seconds of room.
-  `TESTTHAT_PARALLEL=false` runs the files one at a time.
+  `TESTTHAT_PARALLEL=false` runs the files one at a time, as `tests/testthat.R`
+  does on CRAN.
 - Prefer specific expectations over `expect_true()` / `expect_false()`.
 - Use `expect_snapshot()` for printed output and `expect_snapshot(error = TRUE)`
   for errors.

@@ -25,7 +25,7 @@ on CRAN imports ssrfr.
 0 errors | 0 warnings | 1 note
 
 The note is the incoming-feasibility one, with one item: the `BugReports`
-suggestion, explained below.
+suggestion, explained below. R-devel gave no note.
 
 ## BugReports
 
@@ -54,7 +54,8 @@ ssrfr 1.0.0 was accepted with it.
 the dependencies that CRAN serves:
 
 * local: macOS 26.7.1 (aarch64-apple-darwin23), R 4.6.2, with the PDF manual
-* local: Windows 11 x64 (x86_64-w64-mingw32), R 4.6.2 and R 4.5.3
+* local: Windows 11 x64 (x86_64-w64-mingw32), R-devel (2026-12-25 r91158),
+  R 4.6.2 and R 4.5.3
 * server: Ubuntu 24.04.5 (x86_64-pc-linux-gnu), R 4.6.2
 
 ## Downstream dependencies

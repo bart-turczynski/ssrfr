@@ -18,17 +18,28 @@ local_no_helper <- function(env = parent.frame()) {
   )
 }
 
+drop_idle_helper <- function() {
+  if (!is.null(helpers$idle)) {
+    helper_kill(helpers$idle)
+    helpers$idle <- NULL
+  }
+}
+
+# Has a new helper ready for the next call, so that what a test times leaves out
+# the start. Under covr each helper loads covr first, so that a start takes more
+# than a second.
+ready_helper <- function() {
+  drop_idle_helper()
+  helper <- helper_start()
+  while (!helper_started(helper, 50L)) {}
+  helpers$idle <- helper
+}
+
 # A helper of the test's own, whose transfers are opened by `serve_open`, sent
 # to it in place of helper_serve_open(). None is left for the next test.
 local_own_helper <- function(serve_open, env = parent.frame()) {
-  drop <- function() {
-    if (!is.null(helpers$idle)) {
-      helper_kill(helpers$idle)
-      helpers$idle <- NULL
-    }
-  }
-  drop()
-  withr::defer(drop(), envir = env)
+  drop_idle_helper()
+  withr::defer(drop_idle_helper(), envir = env)
   local_mocked_bindings(
     helper_serve_open = serve_open,
     .package = "ssrfr",
@@ -486,6 +497,7 @@ test_that("a helper that doesn't answer ends the fetch in time", {
     }
     transfer
   })
+  ready_helper()
   took <- system.time(
     captured <- ssrf_fetch_private(b, errors = TRUE)
   )[["elapsed"]]
@@ -622,6 +634,7 @@ test_that("a transfer that is slow to close holds up no other hop", {
       request = list()
     )
   )
+  ready_helper()
   took <- system.time(results <- ssrf_fetch_batch(hops, 2))[["elapsed"]]
   expect_identical(results[[1L]]$cause, "response-too-large")
   expect_identical(body_text(results[[2L]]), "ok")
@@ -1374,6 +1387,7 @@ test_that("a helper that can't close a transfer ends at once", {
         service(...)
       }
     )
+    ready_helper()
     results <- ssrf_fetch_batch(
       lapply(list(first, beside), function(server) {
         ssrf_prepare_hop(

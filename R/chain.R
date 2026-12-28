@@ -109,7 +109,7 @@
 #'   )
 #'   if (inherits(result, "ssrfr_response")) {
 #'     print(result$status)
-#'     cat(rawToChar(result$body))
+#'     writeLines(rawToChar(result$body))
 #'   } else {
 #'     # A refusal's code or a failure's cause, for the operator only.
 #'     refused <- inherits(result, "ssrfr_refusal")

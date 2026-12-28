@@ -77,9 +77,12 @@
 #'   result <- ssrf_prepare_hop_diagnostic(
 #'     "https://example.com/", ssrf_policy(), request = list()
 #'   )
-#'   print(result$observations$dns$answers[[1]]$address)
-#'   fetched <- ssrf_fetch_diagnostic(result$value)
-#'   print(fetched$observations$attempts[[1]]$times)
+#'   # Without a network the value is a failure, which can't be fetched.
+#'   if (inherits(result$value, "ssrfr_binding")) {
+#'     print(result$observations$dns$answers[[1]]$address)
+#'     fetched <- ssrf_fetch_diagnostic(result$value)
+#'     print(fetched$observations$attempts[[1]]$times)
+#'   }
 #' }
 #' @export
 ssrf_prepare_hop_diagnostic <- function(

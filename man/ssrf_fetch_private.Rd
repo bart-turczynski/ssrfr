@@ -101,12 +101,15 @@ ssrf_prepare_hop("http://127.0.0.1/", ssrf_policy(), request = list())
 
 if (interactive()) {
   b <- ssrf_prepare_hop("https://example.com/", ssrf_policy(), list())
-  result <- ssrf_fetch_private(b, header_bytes = 1024, errors = TRUE)
-  print(result$diagnostic$value) # what ssrf_fetch() would have returned
+  # Without a network this is a failure, which can't be fetched.
+  if (inherits(b, "ssrfr_binding")) {
+    result <- ssrf_fetch_private(b, header_bytes = 1024, errors = TRUE)
+    print(result$diagnostic$value) # what ssrf_fetch() would have returned
 
-  headers <- ssrf_extract_sensitive(result, "headers")
-  print(headers$state)
-  cat(rawToChar(headers$bytes))
+    headers <- ssrf_extract_sensitive(result, "headers")
+    print(headers$state)
+    if (headers$state == "available") cat(rawToChar(headers$bytes))
+  }
 }
 }
 \seealso{

@@ -237,15 +237,18 @@ connected_cause <- function(error) {
 #'     ssrf_policy(),
 #'     request = list()
 #'   )
-#'   response <- ssrf_fetch(binding)
-#'   print(response)
-#'   if (inherits(response, "ssrfr_response")) {
-#'     cat(rawToChar(response$body))
-#'   }
+#'   # Without a network this is a failure, which can't be fetched.
+#'   if (inherits(binding, "ssrfr_binding")) {
+#'     response <- ssrf_fetch(binding)
+#'     print(response)
+#'     if (inherits(response, "ssrfr_response")) {
+#'       writeLines(rawToChar(response$body))
+#'     }
 #'
-#'   # A binding is spent on first use.
-#'   try(ssrf_fetch(binding))
-#'   print(binding$state$status)
+#'     # A binding is spent on first use.
+#'     try(ssrf_fetch(binding))
+#'     print(binding$state$status)
+#'   }
 #' }
 #'
 #' # In a test, reach a local server by reopening loopback in the policy:

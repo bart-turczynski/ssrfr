@@ -729,12 +729,25 @@ local_counting_server <- function(response, env = parent.frame()) {
 # --- tripwires (r-binding.md §7, Rules) --------------------------------------
 
 # A function's top-level statement as written. covr instruments every
-# statement as `if (TRUE) { covr:::count("<key>"); <statement> }`, so a check
-# that reads a body's calls finds none of them under coverage (SSRF-wuvaatqw).
-# This returns the statement inside that wrapper, and any other call as is.
-# covr's counter, covr:::count(), is built rather than written, so the tests
-# name no package ssrfr does not suggest (R CMD check scans tests/).
-covr_counter <- call(":::", as.name("covr"), as.name("count"))
+# statement as `if (TRUE) { <count>; <statement> }`, so a check that reads a
+# body's calls finds none of them under coverage (SSRF-wuvaatqw). uncovr()
+# returns the statement inside that wrapper, and any other call as is.
+# <count> is .Call(covr:::covr_count, "<key>") in covr 4.1.0, and
+# covr:::count("<key>") in older versions. Both are built rather than
+# written, so the tests name no package ssrfr does not suggest (R CMD check
+# scans tests/).
+covr_counts <- list(
+  as.call(list(call(":::", as.name("covr"), as.name("count")), "k")),
+  call(".Call", call(":::", as.name("covr"), as.name("covr_count")), "k")
+)
+
+is_covr_count <- function(call) {
+  if (!is.call(call) || !is.character(call[[length(call)]])) {
+    return(FALSE)
+  }
+  call[[length(call)]] <- "k"
+  any(vapply(covr_counts, identical, logical(1), call))
+}
 
 uncovr <- function(call) {
   wrapped <- is.call(call) &&
@@ -744,8 +757,7 @@ uncovr <- function(call) {
     is.call(call[[3L]]) &&
     identical(call[[3L]][[1L]], quote(`{`)) &&
     length(call[[3L]]) == 3L &&
-    is.call(call[[3L]][[2L]]) &&
-    identical(call[[3L]][[2L]][[1L]], covr_counter)
+    is_covr_count(call[[3L]][[2L]])
   if (wrapped) call[[3L]][[3L]] else call
 }
 

@@ -15,14 +15,13 @@
 # another ssrfr internal (a copy of `followed_statuses`, say, or a base name
 # ssrfr masks).
 test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
-  # covr instruments a body with calls to its own counter (covr_counter,
+  # covr instruments a body with calls to its own counter (is_covr_count(),
   # helper-transport.R).
-  counter <- covr_counter
   read_symbols <- function(expr) {
     if (is.name(expr)) {
       return(as.character(expr))
     }
-    if (!is.call(expr) || identical(expr[[1L]], counter)) {
+    if (!is.call(expr) || is_covr_count(expr)) {
       return(character())
     }
     parts <- as.list(expr)
@@ -47,7 +46,9 @@ test_that("ssrf_fetch_chain() reads nothing but the primitives and base R", {
     "followed_statuses"
   )
   expect_identical(read_symbols(quote(x$status)), c("$", "x"))
-  expect_identical(read_symbols(as.call(list(counter, "k"))), character())
+  for (count in covr_counts) {
+    expect_identical(read_symbols(count), character())
+  }
 
   fn <- ssrf_fetch_chain
   # §2.2 as amended by §8 item 35: the two primitives' arguments, and the

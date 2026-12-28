@@ -5,16 +5,10 @@ This is an update. CRAN serves ssrfr 1.0.0 (published 2026-11-23); this is
 
 ## Reason for this release
 
-1.1.0 follows 1.0.0 closely because packages by the same maintainer need three
-features 1.0.0 lacks. `robotstxtr`, on CRAN at 0.3.1, needs
-`ssrf_policy(truncate_body = TRUE)` for its next release, to read a robots.txt
-file over the size limit up to that limit, as RFC 9309 section 2.5 asks of a
-crawler. It also needs `ssrf_policy(allow_downgrade = TRUE)` for an opt-in mode
-that follows the `https` to `http` redirects search crawlers follow.
-Both were added while 1.0.0 was in CRAN's incoming queue. `sitemapr`, not yet
-on CRAN, fetches many files through the same guard and needs the new
-`ssrf_fetch_batch()`, which fetches several URLs at once. `NEWS.md` lists every
-change.
+Packages by the same maintainer need three features that 1.0.0 lacks:
+`ssrf_policy(truncate_body = TRUE)` and `ssrf_policy(allow_downgrade = TRUE)`
+for the next release of `robotstxtr`, on CRAN at 0.3.1, and
+`ssrf_fetch_batch()` for `sitemapr`, not yet on CRAN.
 
 Some changes can stop code that ran on 1.0.0. An `allow_ranges` entry equal to a
 cloud-metadata endpoint is now an error, and the new
@@ -31,7 +25,7 @@ on CRAN imports ssrfr.
 0 errors | 0 warnings | 1 note
 
 The note is the incoming-feasibility one, with one item: the `BugReports`
-suggestion, explained below.
+suggestion, explained below. R-devel gave no note.
 
 ## BugReports
 
@@ -60,7 +54,8 @@ ssrfr 1.0.0 was accepted with it.
 the dependencies that CRAN serves:
 
 * local: macOS 26.7.1 (aarch64-apple-darwin23), R 4.6.2, with the PDF manual
-* local: Windows 11 x64 (x86_64-w64-mingw32), R 4.6.2 and R 4.5.3
+* local: Windows 11 x64 (x86_64-w64-mingw32), R-devel (2026-12-25 r91158),
+  R 4.6.2 and R 4.5.3
 * server: Ubuntu 24.04.5 (x86_64-pc-linux-gnu), R 4.6.2
 
 ## Downstream dependencies

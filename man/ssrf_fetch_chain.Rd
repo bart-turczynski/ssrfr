@@ -107,19 +107,20 @@ traced <- ssrf_fetch_chain(
 traced$chain[[1]]$code
 traced
 
-\dontrun{
-result <- ssrf_fetch_chain(
-  "https://example.com/start",
-  ssrf_policy(max_redirects = 5),
-  request = list(headers = c(Authorization = "Bearer secret"))
-)
-if (inherits(result, "ssrfr_response")) {
-  result$status
-  rawToChar(result$body)
-} else {
-  # A refusal's code or a failure's cause, for the operator only.
-  if (inherits(result, "ssrfr_refusal")) result$code else result$cause
-}
+if (interactive()) {
+  result <- ssrf_fetch_chain(
+    "https://example.com/start",
+    ssrf_policy(max_redirects = 5),
+    request = list(headers = c(Authorization = "Bearer secret"))
+  )
+  if (inherits(result, "ssrfr_response")) {
+    print(result$status)
+    writeLines(rawToChar(result$body))
+  } else {
+    # A refusal's code or a failure's cause, for the operator only.
+    refused <- inherits(result, "ssrfr_refusal")
+    print(if (refused) result$code else result$cause)
+  }
 }
 
 }

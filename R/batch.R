@@ -118,29 +118,29 @@
 #' results <- ssrf_fetch_batch(hops, max_active = 8)
 #' results$admin$code
 #'
-#' \dontrun{
-#' urls <- c("https://example.com/a.xml", "https://example.com/b.xml")
-#' results <- vector("list", length(urls))
-#' at <- seq_along(urls) # the URL each hop of the round belongs to
-#' hops <- lapply(urls, ssrf_prepare_hop, policy = policy, request = list())
-#' while (length(hops)) {
-#'   round <- ssrf_fetch_batch(hops, max_active = 8)
-#'   results[at] <- round
-#'   # The redirects of this round are the next round's hops.
-#'   followed <- mapply(
-#'     function(hop, result) {
-#'       inherits(result, "ssrfr_response") &&
-#'         result$status %in% c(301, 302, 303, 307, 308) &&
-#'         identical(hop$state$location_count, 1L)
-#'     },
-#'     hops,
-#'     round
-#'   )
-#'   at <- at[followed]
-#'   hops <- lapply(hops[followed], function(hop) {
-#'     ssrf_prepare_hop(hop$state$location, policy, from = hop)
-#'   })
-#' }
+#' if (interactive()) {
+#'   urls <- c("https://example.com/a.xml", "https://example.com/b.xml")
+#'   results <- vector("list", length(urls))
+#'   at <- seq_along(urls) # the URL each hop of the round belongs to
+#'   hops <- lapply(urls, ssrf_prepare_hop, policy = policy, request = list())
+#'   while (length(hops)) {
+#'     round <- ssrf_fetch_batch(hops, max_active = 8)
+#'     results[at] <- round
+#'     # The redirects of this round are the next round's hops.
+#'     followed <- mapply(
+#'       function(hop, result) {
+#'         inherits(result, "ssrfr_response") &&
+#'           result$status %in% c(301, 302, 303, 307, 308) &&
+#'           identical(hop$state$location_count, 1L)
+#'       },
+#'       hops,
+#'       round
+#'     )
+#'     at <- at[followed]
+#'     hops <- lapply(hops[followed], function(hop) {
+#'       ssrf_prepare_hop(hop$state$location, policy, from = hop)
+#'     })
+#'   }
 #' }
 #'
 #' @export

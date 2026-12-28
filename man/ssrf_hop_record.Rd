@@ -104,27 +104,29 @@ record$code
 record$url
 record
 
-\dontrun{
-# In a caller's own loop, one record per hop.
-records <- list()
-result <- ssrf_prepare_hop("https://example.com/", policy, request = list())
-repeat {
-  if (!inherits(result, "ssrfr_binding")) {
-    # Refused or failed at prepare: there is no binding.
-    records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
-    break
+if (interactive()) {
+  # In a caller's own loop, one record per hop.
+  records <- list()
+  url <- "https://example.com/"
+  result <- ssrf_prepare_hop(url, policy, request = list())
+  repeat {
+    if (!inherits(result, "ssrfr_binding")) {
+      # Refused or failed at prepare: there is no binding.
+      records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
+      break
+    }
+    binding <- result
+    result <- ssrf_fetch(binding)
+    records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
+    followed <- inherits(result, "ssrfr_response") &&
+      result$status \%in\% c(301, 302, 303, 307, 308) &&
+      identical(binding$state$location_count, 1L)
+    if (!followed) {
+      break
+    }
+    url <- binding$state$location
+    result <- ssrf_prepare_hop(url, policy, from = binding)
   }
-  binding <- result
-  result <- ssrf_fetch(binding)
-  records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
-  followed <- inherits(result, "ssrfr_response") &&
-    result$status \%in\% c(301, 302, 303, 307, 308) &&
-    identical(binding$state$location_count, 1L)
-  if (!followed) {
-    break
-  }
-  result <- ssrf_prepare_hop(binding$state$location, policy, from = binding)
-}
 }
 
 }

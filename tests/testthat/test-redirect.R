@@ -1712,19 +1712,7 @@ test_that("a Location that is not valid UTF-8 refuses as parse, silently", {
 # and handles a response, whatever its body holds, a refusal and a failure.
 # Each is run against scripted stand-ins for the two primitives.
 test_that("the documented redirect loops end on the chain's final outcome", {
-  rd_file <- system.file("man", "ssrf_prepare_hop.Rd", package = "ssrfr")
-  rd <- if (nzchar(rd_file)) {
-    tools::parse_Rd(rd_file)
-  } else {
-    tools::Rd_db("ssrfr")[["ssrf_prepare_hop.Rd"]]
-  }
-  tagged <- function(x, tag) {
-    Filter(function(node) identical(attr(node, "Rd_tag"), tag), x)[[1L]]
-  }
-  example <- paste(
-    unlist(tagged(tagged(rd, "\\examples"), "\\dontrun")),
-    collapse = ""
-  )
+  example <- interactive_example("ssrf_prepare_hop")
   source_rmd <- test_path("..", "..", "vignettes", "introduction.Rmd")
   rmd_file <- if (file.exists(source_rmd)) {
     source_rmd

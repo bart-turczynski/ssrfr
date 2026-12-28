@@ -887,17 +887,7 @@ test_that("the pools of ended transfers do not pile up", {
 # written: a round of two redirects and a response, then a round of what the
 # redirects led to, one of them a refusal.
 test_that("the documented rounds end on each chain's final outcome", {
-  rd_file <- system.file("man", "ssrf_fetch_batch.Rd", package = "ssrfr")
-  rd <- if (nzchar(rd_file)) {
-    tools::parse_Rd(rd_file)
-  } else {
-    tools::Rd_db("ssrfr")[["ssrf_fetch_batch.Rd"]]
-  }
-  tagged <- function(x, tag) {
-    Filter(function(node) identical(attr(node, "Rd_tag"), tag), x)[[1L]]
-  }
-  dontrun <- unlist(tagged(tagged(rd, "\\examples"), "\\dontrun"))
-  codes <- list(example = paste(dontrun, collapse = ""))
+  codes <- list(example = interactive_example("ssrf_fetch_batch"))
   source_rmd <- test_path("..", "..", "vignettes", "introduction.Rmd")
   rmd_file <- if (file.exists(source_rmd)) {
     source_rmd

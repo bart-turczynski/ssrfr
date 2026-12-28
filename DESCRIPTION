@@ -10,10 +10,10 @@ Description: Protects R applications that fetch URLs an attacker can
     once, resolved once, and every resolved address is classified before the
     connection is pinned to a validated address, so a hostname cannot be
     rebound between check and connect. Refusals carry stable reason codes.
-    Provides the guarded fetch of each hop of a redirect chain, a helper
-    that follows a whole chain, structural inspection of a URL without
-    network access, and resolved inspection of every address a name
-    resolves to.
+    Provides the guarded fetch of each hop of a redirect chain and of
+    several URLs at once, a helper that follows a whole chain, structural
+    inspection of a URL without network access, and resolved inspection of
+    every address a name resolves to.
 License: MIT + file LICENSE
 URL: https://bart-turczynski.gitlab.io/ssrfr/,
     https://gitlab.com/bart-turczynski/ssrfr,

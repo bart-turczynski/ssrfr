@@ -139,7 +139,9 @@ try(ssrf_prepare_hop("https://example.com/", policy,
 `ssrf_fetch()` then connects only to an address the binding validated. The
 connection is pinned with libcurl's `connect_to`, so the `Host` header, SNI
 and certificate verification stay bound to the hostname, while the name is
-never resolved again. The binding is single-use and spent on entry; the
+never resolved again. On macOS and Windows, `https` connections are made in a
+second R process, which stays open for the next fetch: `?ssrf_fetch` describes
+it. The binding is single-use and spent on entry; the
 response owns no connection and prints no body:
 
 ```{r, eval = FALSE}

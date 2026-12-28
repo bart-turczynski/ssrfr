@@ -104,12 +104,12 @@ result$value$code
 result$observations$literal$category
 result$observations$agreement
 
-\dontrun{
-result <- ssrf_prepare_hop_diagnostic(
-  "https://example.com/", ssrf_policy(), request = list()
-)
-result$observations$dns$answers[[1]]$address
-fetched <- ssrf_fetch_diagnostic(result$value)
-fetched$observations$attempts[[1]]$times
+if (interactive()) {
+  result <- ssrf_prepare_hop_diagnostic(
+    "https://example.com/", ssrf_policy(), request = list()
+  )
+  print(result$observations$dns$answers[[1]]$address)
+  fetched <- ssrf_fetch_diagnostic(result$value)
+  print(fetched$observations$attempts[[1]]$times)
 }
 }

@@ -235,43 +235,44 @@ look_at_limits <- function() {
 #'   request = list(headers = c(Host = "internal.example"))
 #' ))
 #'
-#' \dontrun{
-#' # Following a redirect chain: prepare each hop from the previous binding,
-#' # and record every hop for the operator's log.
-#' records <- list()
-#' result <- ssrf_prepare_hop(
-#'   "https://example.com/old",
-#'   policy,
-#'   request = list(headers = c(Authorization = "Bearer secret"))
-#' )
-#' repeat {
-#'   if (!inherits(result, "ssrfr_binding")) {
-#'     # Refused or failed at prepare: there is no binding.
-#'     records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
-#'     break
+#' if (interactive()) {
+#'   # Following a redirect chain: prepare each hop from the previous binding,
+#'   # and record every hop for the operator's log.
+#'   records <- list()
+#'   result <- ssrf_prepare_hop(
+#'     "https://example.com/old",
+#'     policy,
+#'     request = list(headers = c(Authorization = "Bearer secret"))
+#'   )
+#'   repeat {
+#'     if (!inherits(result, "ssrfr_binding")) {
+#'       # Refused or failed at prepare: there is no binding.
+#'       records[[length(records) + 1L]] <- ssrf_hop_record(NULL, result)
+#'       break
+#'     }
+#'     binding <- result
+#'     result <- ssrf_fetch(binding)
+#'     records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
+#'     followed <- inherits(result, "ssrfr_response") &&
+#'       result$status %in% c(301, 302, 303, 307, 308) &&
+#'       identical(binding$state$location_count, 1L)
+#'     if (!followed) {
+#'       break
+#'     }
+#'     # A relative Location is resolved against the previous hop's URL, and
+#'     # Authorization is dropped if the redirect leaves the origin.
+#'     url <- binding$state$location
+#'     result <- ssrf_prepare_hop(url, policy, from = binding)
 #'   }
-#'   binding <- result
-#'   result <- ssrf_fetch(binding)
-#'   records[[length(records) + 1L]] <- ssrf_hop_record(binding, result)
-#'   followed <- inherits(result, "ssrfr_response") &&
-#'     result$status %in% c(301, 302, 303, 307, 308) &&
-#'     identical(binding$state$location_count, 1L)
-#'   if (!followed) {
-#'     break
+#'   # `result` is the chain's final outcome. Log a code or cause for the
+#'   # operator; show an untrusted party only ssrf_public_reason(result).
+#'   outcome <- if (inherits(result, "ssrfr_response")) {
+#'     result$body # the body's bytes, a raw vector, whatever they hold
+#'   } else if (inherits(result, "ssrfr_refusal")) {
+#'     result$code # "redirect-limit" once max_redirects redirects are followed
+#'   } else {
+#'     result$cause # an operational failure
 #'   }
-#'   # A relative Location is resolved against the previous hop's URL, and
-#'   # Authorization is dropped if the redirect leaves the origin.
-#'   result <- ssrf_prepare_hop(binding$state$location, policy, from = binding)
-#' }
-#' # `result` is the chain's final outcome. Log a code or cause for the
-#' # operator; show an untrusted party only ssrf_public_reason(result).
-#' outcome <- if (inherits(result, "ssrfr_response")) {
-#'   result$body # the body's bytes, a raw vector, whatever they hold
-#' } else if (inherits(result, "ssrfr_refusal")) {
-#'   result$code # "redirect-limit" once max_redirects redirects are followed
-#' } else {
-#'   result$cause # an operational failure
-#' }
 #' }
 #'
 #' @export

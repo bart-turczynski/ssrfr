@@ -217,20 +217,21 @@ policy out of production code.
 }
 
 \examples{
-\dontrun{
-binding <- ssrf_prepare_hop(
-  "https://example.com/",
-  ssrf_policy(),
-  request = list()
-)
-response <- ssrf_fetch(binding)
-response
-response$status
-rawToChar(response$body)
+if (interactive()) {
+  binding <- ssrf_prepare_hop(
+    "https://example.com/",
+    ssrf_policy(),
+    request = list()
+  )
+  response <- ssrf_fetch(binding)
+  print(response)
+  if (inherits(response, "ssrfr_response")) {
+    cat(rawToChar(response$body))
+  }
 
-# A binding is spent on first use.
-try(ssrf_fetch(binding))
-binding$state$status
+  # A binding is spent on first use.
+  try(ssrf_fetch(binding))
+  print(binding$state$status)
 }
 
 # In a test, reach a local server by reopening loopback in the policy:

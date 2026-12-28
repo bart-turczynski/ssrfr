@@ -78,3 +78,29 @@ in_locale <- function(locale, code) {
   }
   has
 }
+
+# The code that a help page's examples run only in an interactive session: what
+# is inside their one `if (interactive()) { ... }`.
+interactive_example <- function(topic) {
+  file <- paste0(topic, ".Rd")
+  rd_file <- system.file("man", file, package = "ssrfr")
+  rd <- if (nzchar(rd_file)) {
+    tools::parse_Rd(rd_file)
+  } else {
+    tools::Rd_db("ssrfr")[[file]]
+  }
+  is_examples <- function(node) identical(attr(node, "Rd_tag"), "\\examples")
+  examples <- paste(unlist(Filter(is_examples, rd)), collapse = "")
+  guarded <- Filter(
+    function(expr) {
+      is.call(expr) &&
+        identical(expr[[1L]], quote(`if`)) &&
+        identical(expr[[2L]], quote(interactive()))
+    },
+    as.list(parse(text = examples, keep.source = FALSE))
+  )
+  if (length(guarded) != 1L) {
+    stop("?", topic, " needs exactly one `if (interactive())` example")
+  }
+  deparse1(guarded[[1L]][[3L]], collapse = "\n")
+}

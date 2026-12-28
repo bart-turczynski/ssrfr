@@ -1,7 +1,6 @@
 citHeader("To cite the ssrfr package in publications, use:")
 
-# meta is the parsed DESCRIPTION of the installed package. A fresh scaffold has
-# no Date field, so fall back to the current year rather than emit "NA".
+# Without a Date field in DESCRIPTION, the year is the current one, not NA.
 year <- sub("-.*", "", meta$Date)
 if (!length(year) || is.na(year) || !nzchar(year)) {
   year <- format(Sys.Date(), "%Y")

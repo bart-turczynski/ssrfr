@@ -5,10 +5,6 @@
 
 <!-- badges: start -->
 
-<!-- The row follows seor's design/fleet-standard.md, "Badge row". The FOSSA
-     pair is slot 17: ssrfr is one of the three FOSSA packages. FOSSA keys the
-     project under the account's custom+62973/ prefix. -->
-
 [![CRAN
 status](https://www.r-pkg.org/badges/version/ssrfr)](https://CRAN.R-project.org/package=ssrfr)
 [![CRAN

@@ -13,6 +13,12 @@ variant: fleet-r
 # that read _pkgdown.yml or design/**/*.md (scripts/check-bugreports.py,
 # scripts/check-design.py) run on every push whatever the tier.
 
+# Agent files excluded by .Rbuildignore and unread by full-tier gates or tests take the docs tier.
+docs_include:
+  - AGENTS.md
+  - CLAUDE.md
+  - AGENTS_LANG.md
+
 # T0, and the start of T1. Genuine terms go in inst/WORDLIST (SEOR-mtbzfroz).
 docs_gates:
   - Rscript scripts/check-spelling.R

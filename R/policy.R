@@ -73,7 +73,9 @@
 #'   reopens a provider endpoint, so a `/32` or `/128` entry equal to one is an
 #'   error that points to `allow_provider_endpoints`.
 #' @param allow_userinfo Whether a URL may carry embedded credentials
-#'   (`user:password@`). `TRUE` or `FALSE`.
+#'   (`user:password@`). `TRUE` or `FALSE`. This holds for the URL of a
+#'   redirect too, so under `TRUE` a server can choose the credentials of the
+#'   next request.
 #' @param max_redirects Redirects a chain may follow. `0` refuses every `3xx`
 #'   response, one that is no redirect too, such as a `304`.
 #' @param connect_timeout Seconds allowed for each connection attempt.

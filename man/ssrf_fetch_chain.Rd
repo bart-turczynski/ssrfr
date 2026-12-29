@@ -72,6 +72,10 @@ ends the chain and is returned as it is, a \code{304} or a \code{302} without
 \code{"redirect-limit"}, which ends the chain too; the helper keeps no count
 of its own.
 
+Each hop looks its name up again. Over \code{http} nothing proves that the same
+machine answers the next hop, even at the same origin, so send no secrets
+over it.
+
 By default it returns only the last outcome. Under \code{records = TRUE} it
 also returns the record of every hop it prepared, as \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}
 builds it, so an application can log every hop, as OWASP's "log all

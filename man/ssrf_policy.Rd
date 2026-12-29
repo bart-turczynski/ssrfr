@@ -48,7 +48,9 @@ reopens a provider endpoint, so a \verb{/32} or \verb{/128} entry equal to one i
 error that points to \code{allow_provider_endpoints}.}
 
 \item{allow_userinfo}{Whether a URL may carry embedded credentials
-(\verb{user:password@}). \code{TRUE} or \code{FALSE}.}
+(\verb{user:password@}). \code{TRUE} or \code{FALSE}. This holds for the URL of a
+redirect too, so under \code{TRUE} a server can choose the credentials of the
+next request.}
 
 \item{max_redirects}{Redirects a chain may follow. \code{0} refuses every \verb{3xx}
 response, one that is no redirect too, such as a \code{304}.}

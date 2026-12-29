@@ -125,6 +125,11 @@ look_at_limits <- function() {
 #' `Proxy-Authorization` and `Cookie` never cross. Whenever the body is
 #' dropped, so are the fields that describe it, such as `Content-Type`, even
 #' when nominated. The binding's `redirect` field records what was dropped.
+#'
+#' Each hop looks its name up again, so one origin can be two machines. Over
+#' `http` nothing proves that the same machine answers the next hop, so send no
+#' secrets over it.
+#'
 #' The plan the redirect hop sends is checked under that hop's policy before
 #' the new name is resolved, so a field it keeps and that policy refuses,
 #' such as a metadata-service marker, is an error of class

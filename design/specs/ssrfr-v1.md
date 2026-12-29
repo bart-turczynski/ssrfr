@@ -509,11 +509,22 @@ again with a list of changes, and leaving out the content while keeping the meth
 is not among them; the Fetch Standard §4.5 stops with a network error when it
 cannot send the body again.
 
-Whenever the body is dropped, whether by a method transformation or by the
-cross-origin rule below, fields describing that body (`Content-Type`,
+**A hop without a body sends no field that describes one.** This holds for a 303,
+for a `POST` after a 301 or 302, and for every hop to another origin: such a hop
+MUST drop each of these fields, nominated or not, whether or not the previous plan
+had a body, and whatever the new method is, a `GET` after a 303 included:
+`Content-Type`, `Content-Encoding`, `Content-Language`, `Content-Location`,
+`Content-Length` (the transport's own, never in a plan), `Content-Range`,
+`Content-Disposition`, `Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`
+and `Last-Modified`. No other field is dropped for this reason. *Proposed
+2026-12-29* (#78; was "fields describing that body (`Content-Type`,
 `Content-Encoding`, `Content-Language`, `Content-Length`, and the other
-content-specific fields RFC 9110 §15.4 names) MUST also be dropped. Nomination as
-carryable does not survive the body it describes.
+content-specific fields RFC 9110 §15.4 names)"): the list is written out, and
+`Content-MD5` is on it, which RFC 2616 §14.15 defines as a digest of the
+entity-body. RFC 9110 §15.4 gives its own list as "including (but not limited
+to)" and names `Digest`, a field of the same kind. Not on the list: `ETag`, which
+describes a response, and `Want-Digest`, `Want-Content-Digest` and
+`Want-Repr-Digest`, which ask for something in the response.
 
 **On a redirect hop the request plan is inherited, not re-supplied.** Exactly one
 of `request` and `from` is required. `request` supplies the first-hop plan and

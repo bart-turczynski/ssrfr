@@ -1085,7 +1085,7 @@ differently and MUST be separately testable.
 | 1a. Outer reachability | address | `raddr` fact | outer category is `multicast` or `addr_global_reachability(addr)` is `FALSE` | 4 |
 | 1b. Indeterminate reachability | address | `raddr` fact | reachability is `NA` for a non-multicast outer address or for any embedding | 1 |
 | 1c. Embedded reachability | address | `raddr` fact | any row of `addr_embeddings(addr)` is `FALSE` | 1 |
-| 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table | 4, reopened only by `allow_provider_endpoints` (§5.0) |
+| 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table, or carries one that is (below) | 4, reopened only by `allow_provider_endpoints` (§5.0); 1 for one that is carried |
 | 3. Range rules | address | caller policy | the address, or an address embedded in it, matches `deny_ranges` | 2 |
 | 4. Hostname rules | hostname | caller policy | matches `deny_hosts` | 2 |
 | 5. Metadata hostnames | hostname | built-in `ssrfr` data | matches the built-in metadata hostname list | 4 |
@@ -1109,7 +1109,8 @@ operator's network-specific prefix (RFC 6052 §2.2) is invisible in the address,
 so an address under one is graded as its outer address only. `raddr` can read an
 address under a prefix the caller asserts, but v1 exposes no policy field for it.
 `ssrfr`'s embedding guarantee is limited to recognized prefixes and MUST be
-documented that way. In the local-use range `64:ff9b:1::/48` `raddr` reads the
+documented that way. For the addresses of provider endpoints, and for no others,
+gate 2 closes this residual (*proposed 2026-12-29*, #80, below). In the local-use range `64:ff9b:1::/48` `raddr` reads the
 layout of a 48-bit prefix only. The range is refused by default; for an operator
 who uses a longer prefix there and opens the range, the embedded address is misread,
 which MUST be documented too (*noted 2026-12-26*, #58).
@@ -1151,6 +1152,63 @@ tunnel underlay, not a destination (INV-13, corollary), so
 `2002:a9fe:a9fe::1` refuses as `6to4`, not `cloud-metadata`. *Amended
 2026-09-25* (was "every row"; `SSRF-qttneqxp`).
 
+**A provider endpoint under any NAT64 prefix.** *Proposed 2026-12-29* (#80, which
+the maintainer answered with yes that day). An IPv6 address does not show whether
+a network operator translates it, or which prefix the operator chose. So gate 2
+also reads each IPv6 address as a translator would under every prefix length that
+RFC 6052 §2.2 allows. Bit 0 is the most significant, and the bits are read in the
+order given:
+
+| Prefix length | Where the IPv4 address stands |
+|---|---|
+| 32 | bits 32–63 |
+| 40 | bits 40–63, then 72–79 |
+| 48 | bits 48–63, then 72–87 |
+| 56 | bits 56–63, then 72–95 |
+| 64 | bits 72–103 |
+| 96 | bits 96–127 |
+
+The address refuses as `cloud-metadata`, at gate 2 and tier 1, when one of these
+six IPv4 addresses is an address of the provider-endpoint table.
+
+- **Nothing else in the address counts:** not the bits before the IPv4 address,
+  the prefix, nor those after it, the suffix, nor bits 64–71. RFC 6052 §2.2 says
+  that bits 64–71 MUST be zero in an address that is formed. But its rule for
+  taking the IPv4 address out (§2.3) removes them without looking at them, and it
+  tells a translator to ignore a suffix that is not zero. A translator may
+  therefore accept an address in which they are set, and `ssrfr` refuses it. The
+  same holds at length 96, where they belong to the prefix.
+- **Every IPv6 address is read so,** whatever its category and wherever it comes
+  from: a literal, an answer of the resolver, a redirect. An IPv4 address is not.
+- **An address that is itself in the table is not read so.** `fe80::a9fe:a9fe` and
+  `fd00:c1::a9fe:a9fe` have `169.254.169.254` in bits 96–127. They are judged as
+  the rows they are, at tier 4, and `allow_provider_endpoints` reopens them.
+- **It is the last check of tier 1.** An address that tier 1 refuses without it
+  keeps its gate and its code: `2002:a9fe:a9fe::1` is `6to4`,
+  `2001:0:a83f:8110::1`, with a provider endpoint as the Teredo server, is
+  `teredo`, and `64:ff9b:1::a9fe:a9fe` is `nat64`. Being in tier 1, it comes
+  before every check of tiers 2 to 4, `deny_ranges` included.
+- **No allow rule reopens it,** as for the NAT64 forms `raddr` recognizes (§5.0).
+  `allow_provider_endpoints = "169.254.169.254"` reopens that address, not an IPv6
+  address that carries it, and `allow_ranges` reopens neither.
+- **Only gate 2 reads it.** Gates 1b, 1c and 3 go on reading the rows of
+  `addr_embeddings()` alone. A private address, or one in `deny_ranges`, under an
+  operator's own prefix stays the residual named above, because too many ordinary
+  addresses would look like one.
+- **`raddr` takes the IPv4 address out,** not `ssrfr` (§5.2):
+  `addr_nat64_embeddings()`, given the address with bits 64–71 set to zero and,
+  for each length, the prefix the address itself begins with. When a reading that
+  this needs fails, the address refuses as `malformed-address` (INV-11).
+- The refusal's detail names the endpoint and the prefix length. When several
+  lengths give one, it is the first in the order of the table above.
+
+Cost: with the eight IPv4 addresses in the table, about 1.1 in 100 million
+addresses of `2000::/3` are refused by chance, one in 89,478,912 **[verified]**
+(`design/evidence/2026-12-29-rfc6052-positions.R`). Addresses are not handed out
+at random, though: at lengths 32 to 56 the IPv4 address lies in the part that a
+site is given, so a network whose own prefix has such bits can lose a whole subnet,
+and the table is kept short for that reason too.
+
 Gate 3 reads the address and every row of `addr_embeddings(addr)`, of any kind,
 as gate 1c does, and refuses as `range-denied` when any of them lies in a deny
 range (INV-13, INV-14). A tunnel's underlay counts here, unlike in gate 2:
@@ -1160,17 +1218,16 @@ only, so it says nothing about the IPv4 address on its own. An operator's own
 NAT64 prefix stays a residual here too: to close it, the operator denies that
 prefix. *Amended 2026-12-26*.
 
-**ISATAP-wrapped provider endpoints are a documented residual.** An ISATAP
-address under a global prefix whose locator is WireServer `168.63.129.16`, such
-as `2600::5efe:a83f:8110`, passes every gate: `raddr` 0.1.2 grades both the outer
-and the embedded address globally reachable **[verified]**
-(`design/evidence/2026-09-25-embedding-kinds.R`). An IPv6 packet to it travels to the locator
-encapsulated as IPv4 protocol 41, not as a TCP connection to the locator's
-services, so it cannot reach WireServer's HTTP endpoint unless that host
-decapsulates tunnel traffic, which nothing documents. `ssrfr` MUST document this
-residual. The verdict vectors carry a 6to4, a Teredo and an ISATAP row wrapping
-a table address, each expecting its embedding kind's code, and a NAT64 wrapper
-of WireServer expecting `cloud-metadata`.
+**ISATAP-wrapped provider endpoints.** *Proposed 2026-12-29* (#80; was "are a
+documented residual"). An ISATAP address has its locator in bits 96–127, where a
+96-bit prefix has its IPv4 address. So one whose locator is an IPv4 address of the
+table refuses at tier 1 in every case. The code is `isatap` when `raddr` grades
+the locator not globally reachable, as for `169.254.169.254` (gate 1c comes
+first), and `cloud-metadata` for WireServer `168.63.129.16`, whose address is
+globally reachable, as in `2600::5efe:a83f:8110`. This follows from the rule above
+and adds nothing to it. The verdict vectors carry a 6to4, a Teredo and an ISATAP
+row wrapping `169.254.169.254`, each expecting its embedding kind's code, and a
+NAT64 and an ISATAP wrapper of WireServer expecting `cloud-metadata`.
 
 **Gate 5 is justified by endpoint identity, not by missing link-local
 addresses.** A hostname entry is admitted only when current vendor documentation
@@ -1207,7 +1264,7 @@ dimension.
 
 | Tier | Address dimension | Hostname dimension |
 |---|---|---|
-| **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2) | — |
+| **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2); a provider endpoint inside another address (§5, gate 2) | — |
 | **2. Caller deny** | `deny_ranges`, for the address and for any address embedded in it (§5, gate 3) | `deny_hosts` |
 | **3. Caller allow** | `allow_ranges` — overrides tier 4 for the matched addresses only | `allow_hosts` — overrides tier 4 for the matched name only |
 | **4. Built-in** | `addr_global_reachability()` is `FALSE`; multicast | the built-in metadata hostname list |
@@ -1424,6 +1481,11 @@ destination (the 6to4 V4ADDR is the encapsulating router; Teredo carries
 separate server and client fields). Grading 6to4 by its embedding instead was
 considered and declined on 2026-09-24 (`SSRF-foggmyfe`). The reason codes are `6to4` and `teredo`
 (§6.5).
+
+Where IANA says `True`, `ssrfr` follows it, also for two blocks whose RFCs call
+their addresses non-routable: ORCHIDv2 `2001:20::/28` (RFC 7343 §1) and the drone
+tags `2001:30::/28` (RFC 9374 §1). Gate 1 admits them; `deny_ranges` refuses them.
+*Recorded 2026-12-29* (#80).
 
 ### 5.2 Embeddings belong to `raddr`
 
@@ -1818,7 +1880,9 @@ connection-integrity failure are not policy decisions, and listing them here
 contradicted §6.2.
 
 **Mapping from `raddr` facts.** When several facts apply, the most specific
-wins: gate 2's `cloud-metadata`, then an embedding kind, then the category. The
+wins: gate 2's `cloud-metadata`, then an embedding kind, then the category; an
+endpoint that only the reading under any NAT64 prefix finds comes after what tier 1
+refuses without it (§5, gate 2; *proposed 2026-12-29*, #80). The
 code names the embedding kind (`nat64`) rather than the decoded category
 (`link-local`) because the consumers already publish the embedding-kind codes;
 the decoded category is carried in operator detail (§6.4).

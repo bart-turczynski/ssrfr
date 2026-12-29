@@ -590,27 +590,35 @@ test_that("a hop of a batch doesn't wait for another in the helper", {
   expect_lt(hops[[2L]]$state$elapsed, 1.5)
 })
 
+# Stands in for helper_serve_open(): the helper takes 5 seconds to close a
+# transfer. It makes the file `closing`, if there is one, as it begins to.
+slow_to_close <- function(opts, end, closing = NULL) {
+  open <- helper_record()
+  open$late <- FALSE
+  open$transfer <- dep_curl_transfer_here(
+    opts,
+    open$on_body,
+    open$debug,
+    open$progress
+  )
+  close <- open$transfer$close
+  open$transfer$close <- function() {
+    if (!is.null(closing)) {
+      file.create(closing)
+    }
+    close()
+    Sys.sleep(5)
+  }
+  open
+}
+
 # §2.7: the hop beside it runs in this session, so only waiting for the helper
-# could hold it up.
+# could hold it up. This transfer is stopped by a limit, the next one ends by
+# itself.
 test_that("a transfer that is slow to close holds up no other hop", {
   skip_on_cran()
   mock_answers("127.0.0.1")
-  local_own_helper(function(opts, end) {
-    open <- helper_record()
-    open$late <- FALSE
-    open$transfer <- dep_curl_transfer_here(
-      opts,
-      open$on_body,
-      open$debug,
-      open$progress
-    )
-    close <- open$transfer$close
-    open$transfer$close <- function() {
-      close()
-      Sys.sleep(5)
-    }
-    open
-  })
+  local_own_helper(slow_to_close)
   stopped <- local_raw_server(unfinished)
   beside <- local_raw_server(function(con) {
     Sys.sleep(0.4)
@@ -642,6 +650,50 @@ test_that("a transfer that is slow to close holds up no other hop", {
   expect_lt(took, 4)
   # It had not closed the transfer when the call ended, so it is not kept.
   expect_null(helpers$idle)
+})
+
+test_that("nor does one that ended by itself and is slow to close", {
+  skip_on_cran()
+  mock_answers("127.0.0.1")
+  closing <- tempfile("closing-")
+  serve_open <- slow_to_close
+  formals(serve_open)$closing <- closing
+  local_own_helper(serve_open)
+  whole <- local_raw_server(wire(
+    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nme"
+  ))
+  # Answers only once the helper is closing the other hop's transfer.
+  answer <- function(con, closing) {
+    end <- Sys.time() + 20
+    while (!file.exists(closing) && Sys.time() < end) {
+      Sys.sleep(0.01)
+    }
+    if (file.exists(closing)) {
+      writeBin(
+        charToRaw("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"),
+        con
+      )
+    }
+  }
+  formals(answer)$closing <- closing
+  beside <- local_raw_server(answer)
+  local_mocked_bindings(needs_helper = function(url) {
+    grepl(whole$port, url, fixed = TRUE)
+  })
+  hops <- lapply(c(whole$port, beside$port), function(port) {
+    ssrf_prepare_hop(pinned_url(port), loopback_policy(port), request = list())
+  })
+  ready_helper()
+  used <- helpers$idle
+  results <- ssrf_fetch_batch(hops, 2)
+  expect_identical(body_text(results[[1L]]), "me")
+  expect_identical(body_text(results[[2L]]), "ok")
+  # When each ended, in seconds from the call. The helper answers once it has
+  # closed the transfer, so its hop waits for that. The one beside it ends long
+  # before.
+  ended <- vapply(hops, function(b) b$state$started + b$state$elapsed, 0)
+  expect_gt(ended[[1L]] - ended[[2L]], 1)
+  expect_identical(helpers$idle, used)
 })
 
 test_that("a transfer that can't be closed is not read, nor its helper kept", {

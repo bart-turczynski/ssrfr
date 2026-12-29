@@ -460,19 +460,60 @@ The deterministic v1 transformation is:
 
 | Status | Next-hop method and body |
 |---|---|
-| 301 or 302 | `POST` becomes `GET` and its body is dropped; other methods are preserved |
+| 301 or 302 | `POST` becomes `GET` and its body is dropped; every other method is preserved with its body, subject to the cross-origin rule below |
 | 303 | `HEAD` remains `HEAD`; every other method becomes `GET`; the body is dropped |
 | 307 or 308 | method and body are preserved, subject to the cross-origin rule below |
 
 This is the behavior `ssrfr` chooses from RFC 9110 §15.4. The RFC permits, rather
 than requires, the historical POST-to-GET transformation for 301 and 302; 307 and
-308 prohibit changing the method during automatic redirection. Whenever the body
-is dropped, whether by a method transformation or by the cross-origin rule below,
-fields describing that body (`Content-Type`, `Content-Encoding`,
-`Content-Language`, `Content-Length`, and the other content-specific fields RFC
-9110 §15.4 names) MUST also be dropped. Nomination as carryable does not survive
-the body it describes: a cross-origin 307 or 308 therefore sends the preserved
-method with neither the body nor a nominated `Content-Type`.
+308 prohibit changing the method during automatic redirection. Methods are compared
+byte for byte (RFC 9110 §9.1), so `post` is not `POST`.
+
+**A body that cannot go along stops the hop.** *Proposed 2026-12-29* (#77; was "a
+cross-origin 307 or 308 therefore sends the preserved method with neither the body
+nor a nominated `Content-Type`"). A redirect hop refuses as `redirect-body` (§6.5)
+when all three of these hold:
+
+1. the hop goes to another origin than the previous hop's;
+2. the plan of the previous hop has a body;
+3. the status keeps the method: it is 307 or 308, or it is 301 or 302 and the
+   method is not `POST`.
+
+A plan has a body when its `body` is not `NULL`. An empty body, of no bytes, is a
+body and stops the hop like any other. A 303 stops no hop, not even one whose
+method is `GET` already: it asks for a new `GET` in place of the request (RFC
+9110 §15.4.4), not for the request again. So every case is one of these:
+
+| Status, and method of the previous hop | Same origin | Another origin, plan without a body | Another origin, plan with a body |
+|---|---|---|---|
+| 301 or 302, `POST` | `GET`, no body | `GET`, no body | `GET`, no body |
+| 301 or 302, any other method | same method, the body if there is one | same method, no body | refused, `redirect-body` |
+| 303, `HEAD` | `HEAD`, no body | `HEAD`, no body | cannot occur: a `HEAD` plan has no body |
+| 303, any other method | `GET`, no body | `GET`, no body | `GET`, no body |
+| 307 or 308, any method | same method, the body if there is one | same method, no body | refused, `redirect-body` |
+
+The refusal is the last check that needs no lookup. The errors and refusals that
+came before a lookup keep their order and their codes: steps 1 to 5 of §12, then
+the check of the inherited plan under this hop's policy (an error, §2.5), then
+step 6 and, for an address literal, step 8. Only a hop that passes all of them is
+refused as `redirect-body`, and then no name is looked up. The refusal names the
+host, no address, and the step 7 it stops short of; its check is `redirect`. As
+for any refusal at `prepare` there is no binding, so a hop record of it has no
+`redirect` (§6.8), and `from` stays referenceable (§2.5). No policy field and no
+nomination admits such a hop. A caller that wants the body to go to the new
+address starts a new chain there, with a request of its own.
+
+Reason: the body may hold a secret, so it stays (below). What would be left is not
+the request the caller made: RFC 9110 §15.4 has a client send the original request
+again with a list of changes, and leaving out the content while keeping the method
+is not among them; the Fetch Standard §4.5 stops with a network error when it
+cannot send the body again.
+
+Whenever the body is dropped, whether by a method transformation or by the
+cross-origin rule below, fields describing that body (`Content-Type`,
+`Content-Encoding`, `Content-Language`, `Content-Length`, and the other
+content-specific fields RFC 9110 §15.4 names) MUST also be dropped. Nomination as
+carryable does not survive the body it describes.
 
 **On a redirect hop the request plan is inherited, not re-supplied.** Exactly one
 of `request` and `from` is required. `request` supplies the first-hop plan and
@@ -491,7 +532,8 @@ that the field contains no credential or origin-scoped secret.
 
 `Authorization`, `Proxy-Authorization`, and `Cookie` are permanently
 non-carryable, case-insensitively, and nomination MUST NOT override that rule. A
-body is also non-carryable across origins in v1. Transport-controlled routing and
+body is also non-carryable across origins in v1: a hop whose method needs it is
+refused (above). Transport-controlled routing and
 framing fields MUST NOT be accepted as caller-supplied headers at all, matched
 case-insensitively: `Host`, `Connection`, `Proxy-Connection`, `Keep-Alive`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length`,
@@ -1750,6 +1792,15 @@ reference pages list the same set is unchecked.
 | `redirect-limit` | a 3xx arrived after the chain's redirect budget was spent, including any 3xx under `max_redirects = 0` | §2.5, §5.3 |
 | `reserved` | reserved, documentation, benchmarking, IETF-protocol and other special-purpose space no code above names | ADR 0004, superseding ADR 0001 §2.2's `private` for this space |
 
+**Addition, proposed 2026-12-29** (#77, `reason_codes` version 2).
+
+| Code | Meaning | Source |
+|---|---|---|
+| `redirect-body` | a redirect to another origin keeps the method of a request whose body cannot go along | §2.3 |
+
+The name follows `redirect-limit`, the other code for a redirect that is refused
+for what it asks and not for where it leads.
+
 `unresolvable` and `pin-mismatch` were listed here in the retired guard spec.
 They are operational causes (§6.6), not policy refusals: a DNS failure and a
 connection-integrity failure are not policy decisions, and listing them here
@@ -2968,7 +3019,9 @@ are ordering errors.
                     §2.4), unless that string repeats its base's scheme
                     and names no host; then the hostname dimension of
                     §5.0                                                 (INV-14)
- 7. RESOLVE         exactly once; keep every address the call returns    (INV-4, INV-5)
+ 7. RESOLVE         on a redirect hop whose body cannot go along, refuse as
+                    `redirect-body` instead (§2.3); else exactly once;
+                    keep every address the call returns                  (INV-4, INV-5)
  8. CLASSIFY        every address and each of its embeddings (§5);
                     refuse wholesale on any failure                      (INV-4)
  9. PIN             connect only to a validated address, unambiguously    (INV-6)
@@ -2993,6 +3046,10 @@ a divergence there shows as drift (§7) rather than as a runtime refusal.
 - **Scheme before resolve.** Resolving a `file://` host is wasted work and can
   itself leak (a DNS query to an attacker-controlled zone confirms reachability).
 - **Port before resolve**, same reason.
+- **`redirect-body` before resolve**, and after everything that shows without a
+  lookup, so that a hop with another fault keeps that fault's code. For an address
+  literal, which needs no lookup, step 8 is done first. *Proposed 2026-12-29*
+  (#77).
 - **Classification after resolution, never instead of it.** L0 host-string
   classification does not replace step 8.
 - **Step 11 is not optional but is also not sufficient.** It is a detector; the
@@ -3177,7 +3234,8 @@ inherits it, and the redirect status is the one the transport observed. The
 complete rules — carry allowlist, non-carryable and transport-owned fields,
 refused field syntax, and the 301/302/303/307/308 transformation — are §2.3 and
 are not restated here. `Authorization`, `Proxy-Authorization` and `Cookie` MUST
-NOT be nominated as carryable.
+NOT be nominated as carryable. A hop that would keep its method and lose its body
+is refused (§2.3; *proposed 2026-12-29*, #77).
 
 **Rationale.** A working token-replay PoC was filed against the reference Ruby
 implementation. Its fix, in 1.5.0 (April 2026), strips `authorization` and

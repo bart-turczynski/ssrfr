@@ -97,9 +97,10 @@ exact_fields <- function(x, names) {
   }
 }
 
-# The one element of the list `x`, or NULL. This runs inside dep_call().
+# The one element of the list `x`, or NULL, also when the list has dimensions.
+# This runs inside dep_call().
 only_element <- function(x) {
-  if (is.list(x) && length(x) == 1L) unclass(x)[[1L]]
+  if (is.list(x) && is.null(dim(x)) && length(x) == 1L) unclass(x)[[1L]]
 }
 
 # The `n` labels, a factor or a character vector with no NA, as a character

@@ -424,6 +424,7 @@ test_that("raddr's wrong answer refuses as malformed-address", {
     as.character = function(x, ...) character()
   )
   broken$odd <- function(x) if (length(x)) odd(x) else x
+  list_matrix <- function(x) matrix(unclass(x))
   other <- c(broken, list(other = function(x) rep("v5", length(x))))
   # An address can carry none, and what it carries can have two readings. The
   # reading under a prefix is always one.
@@ -433,7 +434,8 @@ test_that("raddr's wrong answer refuses as malformed-address", {
   )
   record <- function(wrapper, run, answers = list()) {
     list(
-      row(wrapper, run = run),
+      # raddr's list of one, right but for its dimensions.
+      row(wrapper, run = run, more = list(list_matrix = list_matrix)),
       row(wrapper, "1", run = run, answers = answers),
       row(wrapper, "1", "kind", run = run, more = broken),
       row(wrapper, "1", "role", run = run, more = broken),
@@ -482,7 +484,11 @@ test_that("raddr's wrong answer refuses as malformed-address", {
       row("dep_raddr_format"),
       row("dep_raddr_format", run = literal),
       row("dep_raddr_format", run = carrying),
-      row("dep_raddr_bytes", run = carrying),
+      row(
+        "dep_raddr_bytes",
+        run = carrying,
+        more = list(list_matrix = list_matrix)
+      ),
       row(
         "dep_raddr_bytes",
         "1",

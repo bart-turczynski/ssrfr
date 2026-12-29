@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. Pending since 2026-12-29: §8 item 40, four amendments, each marked *Proposed 2026-12-29* where it applies. *Amended 2026-12-29* (was "None remains since 2026-12-26 (§8 item 39)"), *2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since 2026-12-29 (§8 item 40). *Amended 2026-12-29* (was "None remains since 2026-12-26 (§8 item 39)"), *2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -342,7 +342,7 @@ with `ssrf_extract_sensitive()` (§6.10). *Amended 2026-12-18.*
 Two origins are the same when their schemes are equal, their hosts are equal and
 their effective ports are equal. This is the equality INV-8 and §2.6 apply.
 *Ratified 2026-09-25* (`SSRF-qttneqxp`); how two hosts are compared is
-**proposed 2026-12-29** (#76; was "equal after §5.0's hostname normalization
+*proposed and ratified 2026-12-29* (§8 item 40, #76; was "equal after §5.0's hostname normalization
 (IDNA A-label, ASCII-lowercased, one trailing root dot removed)", with
 `example.com.:443` as an example of the same origin):
 
@@ -469,7 +469,8 @@ than requires, the historical POST-to-GET transformation for 301 and 302; 307 an
 308 prohibit changing the method during automatic redirection. Methods are compared
 byte for byte (RFC 9110 §9.1), so `post` is not `POST`.
 
-**A body that cannot go along stops the hop.** *Proposed 2026-12-29* (#77; was "a
+**A body that cannot go along stops the hop.** *Proposed and ratified
+2026-12-29* (§8 item 40, #77; was "a
 cross-origin 307 or 308 therefore sends the preserved method with neither the body
 nor a nominated `Content-Type`"). A redirect hop refuses as `redirect-body` (§6.5)
 when all three of these hold:
@@ -519,7 +520,7 @@ whatever the new method is, a `GET` after a 303 included:
 `Content-Length` (the transport's own, never in a plan), `Content-Range`,
 `Content-Disposition`, `Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`
 and `Last-Modified`. No other field is dropped for this reason. *Proposed
-2026-12-29* (#78; was "fields describing that body (`Content-Type`,
+and ratified 2026-12-29* (§8 item 40, #78; was "fields describing that body (`Content-Type`,
 `Content-Encoding`, `Content-Language`, `Content-Length`, and the other
 content-specific fields RFC 9110 §15.4 names)"): the list is written out, and
 `Content-MD5` is on it, which RFC 2616 §14.15 defines as a digest of the
@@ -1112,7 +1113,7 @@ so an address under one is graded as its outer address only. `raddr` can read an
 address under a prefix the caller asserts, but v1 exposes no policy field for it.
 `ssrfr`'s embedding guarantee is limited to recognized prefixes and MUST be
 documented that way. For the addresses of provider endpoints, and for no others,
-gate 2 closes this residual (*proposed 2026-12-29*, #80, below). In the local-use range `64:ff9b:1::/48` `raddr` reads the
+gate 2 closes this residual (*ratified 2026-12-29*, #80, below). In the local-use range `64:ff9b:1::/48` `raddr` reads the
 layout of a 48-bit prefix only. The range is refused by default; for an operator
 who uses a longer prefix there and opens the range, the embedded address is misread,
 which MUST be documented too (*noted 2026-12-26*, #58).
@@ -1154,8 +1155,8 @@ tunnel underlay, not a destination (INV-13, corollary), so
 `2002:a9fe:a9fe::1` refuses as `6to4`, not `cloud-metadata`. *Amended
 2026-09-25* (was "every row"; `SSRF-qttneqxp`).
 
-**A provider endpoint under any NAT64 prefix.** *Proposed 2026-12-29* (#80, which
-the maintainer answered with yes that day). An IPv6 address does not show whether
+**A provider endpoint under any NAT64 prefix.** *Proposed and ratified
+2026-12-29* (§8 item 40, #80). An IPv6 address does not show whether
 a network operator translates it, or which prefix the operator chose. So gate 2
 also reads each IPv6 address as a translator would under every prefix length that
 RFC 6052 §2.2 allows. Bit 0 is the most significant, and the bits are read in the
@@ -1230,7 +1231,8 @@ only, so it says nothing about the IPv4 address on its own. An operator's own
 NAT64 prefix stays a residual here too: to close it, the operator denies that
 prefix. *Amended 2026-12-26*.
 
-**ISATAP-wrapped provider endpoints.** *Proposed 2026-12-29* (#80; was "are a
+**ISATAP-wrapped provider endpoints.** *Proposed and ratified 2026-12-29*
+(§8 item 40, #80; was "are a
 documented residual"). An ISATAP address has its locator in bits 96–127, where a
 96-bit prefix has its IPv4 address. So one whose locator is an IPv4 address of the
 table refuses at tier 1 in every case. The code is `isatap` when `raddr` grades
@@ -1877,7 +1879,7 @@ reference pages list the same set is unchecked.
 | `redirect-limit` | a 3xx arrived after the chain's redirect budget was spent, including any 3xx under `max_redirects = 0` | §2.5, §5.3 |
 | `reserved` | reserved, documentation, benchmarking, IETF-protocol and other special-purpose space no code above names | ADR 0004, superseding ADR 0001 §2.2's `private` for this space |
 
-**Addition, proposed 2026-12-29** (#77, `reason_codes` version 2).
+**Addition, ratified 2026-12-29** (§8 item 40, #77, `reason_codes` version 2).
 
 | Code | Meaning | Source |
 |---|---|---|
@@ -1894,7 +1896,7 @@ contradicted §6.2.
 **Mapping from `raddr` facts.** When several facts apply, the most specific
 wins: gate 2's `cloud-metadata`, then an embedding kind, then the category; an
 endpoint that only the reading under any NAT64 prefix finds comes after what tier 1
-refuses without it (§5, gate 2; *proposed 2026-12-29*, #80). The
+refuses without it (§5, gate 2; *ratified 2026-12-29*, #80). The
 code names the embedding kind (`nat64`) rather than the decoded category
 (`link-local`) because the consumers already publish the embedding-kind codes;
 the decoded category is carried in operator detail (§6.4).
@@ -2688,7 +2690,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
 | 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
 | 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). Ratified later that day: one helper for one hop at a time, at most 10 in a call, and what §14.1 says about time |
-| 40 | Four amendments for the version after 1.1.0: the trailing root dot counts when two origins are compared (§2.3, #76); a redirect hop that would keep its method and lose its body refuses as the new code `redirect-body` (§2.3, §6.5, §12, INV-8, #77); `Content-MD5` is among the fields that go with a body, and the list is written out (§2.3, #78); a provider endpoint is refused at every position of RFC 6052 under any prefix (§5 gate 2, §5.0, §6.5, #80) | **open — proposed** 2026-12-29. The maintainer said yes to #80 on that day, and to the direction of the others. To ratify: these texts, and with them the name `redirect-body`, an empty body counting as a body, bits 64–71 not being read, and the place of both new checks in the order. The code follows the texts on one unmerged branch and does not merge before they are ratified |
+| 40 | Four amendments for 1.1.0: the trailing root dot counts when two origins are compared (§2.3, #76); a redirect hop that would keep its method and lose its body refuses as the new code `redirect-body` (§2.3, §6.5, §12, INV-8, #77); `Content-MD5` is among the fields that go with a body, and the list is written out (§2.3, #78); a provider endpoint is refused at every position of RFC 6052 under any prefix (§5 gate 2, §5.0, §6.5, #80) | **closed — ratified** 2026-12-29 by the maintainer ("yes, I approve the four rules"; #73, comment of that day): these texts, and with them the name `redirect-body`, an empty body counting as a body, bits 64–71 not being read, and the place of both new checks in the order: `redirect-body` after every other check that needs no lookup, the endpoint under any prefix last in tier 1 |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -3018,7 +3020,7 @@ From 2026-09-30 they are also logged here:
   Corrections and records that change no behavior: §5.1 (which registry blocks say
   `N/A`, and two that IANA calls globally reachable), §2.3 (an empty query on the
   wire).
-- **2026-12-29** (#76, #77, #78, #80), proposed. §8 item 40 lists them. Verdict
+- **2026-12-29** (#76, #77, #78, #80), proposed and ratified that day. §8 item 40 lists them. Verdict
   vectors V0199, V0217 and V0223 are superseded by V0584 to V0586, and V0587
   onward pin the positions. `reason_codes` goes to version 2.
 
@@ -3146,7 +3148,7 @@ a divergence there shows as drift (§7) rather than as a runtime refusal.
 - **Port before resolve**, same reason.
 - **`redirect-body` before resolve**, and after everything that shows without a
   lookup, so that a hop with another fault keeps that fault's code. For an address
-  literal, which needs no lookup, step 8 is done first. *Proposed 2026-12-29*
+  literal, which needs no lookup, step 8 is done first. *Ratified 2026-12-29*
   (#77).
 - **Classification after resolution, never instead of it.** L0 host-string
   classification does not replace step 8.
@@ -3333,7 +3335,7 @@ complete rules — carry allowlist, non-carryable and transport-owned fields,
 refused field syntax, and the 301/302/303/307/308 transformation — are §2.3 and
 are not restated here. `Authorization`, `Proxy-Authorization` and `Cookie` MUST
 NOT be nominated as carryable. A hop that would keep its method and lose its body
-is refused (§2.3; *proposed 2026-12-29*, #77).
+is refused (§2.3; *ratified 2026-12-29*, #77).
 
 **Rationale.** A working token-replay PoC was filed against the reference Ruby
 implementation. Its fix, in 1.5.0 (April 2026), strips `authorization` and

@@ -46,16 +46,24 @@
 #' NAT64. A network operator can choose another prefix for NAT64, which looks
 #' like any other address. If your network has one, name it in `deny_ranges`.
 #'
+#' For provider endpoints `ssrfr` needs no such entry. It refuses the `IPv4`
+#' address of one wherever NAT64 can put it in an `IPv6` address (RFC 6052),
+#' whatever the prefix is, as `"cloud-metadata"`: `2001:db8::a9fe:a9fe` carries
+#' `169.254.169.254`, for example. `detail$endpoint` and `detail$prefix_length`
+#' say what was found. No range and no entry of `allow_provider_endpoints`
+#' reopens such an address, only the endpoint itself. By chance, about one
+#' address in 89 million is refused for this.
+#'
 #' The range `64:ff9b:1::/48`, for NAT64 inside one network, is refused unless
 #' `allow_ranges` opens it. `ssrfr` reads the `IPv4` address in it as for a
 #' prefix of 48 bits. If your network uses a longer one, `ssrfr` reads the wrong
 #' address, and allowing this range can open every `IPv4` address behind it, one
-#' in `deny_ranges` too.
+#' in `deny_ranges` too, but not a provider endpoint.
 #'
-#' An ISATAP address that carries the address of a provider endpoint, such as
-#' `2600::5efe:a83f:8110` for `168.63.129.16`, is not refused as one. A
-#' connection to it does not reach that endpoint; its packets would go there
-#' inside a tunnel, for a host that unpacks them.
+#' Whether an address is reachable follows IANA's registries. They call two
+#' blocks globally reachable whose addresses are not meant to be routed, so
+#' `ssrfr` admits them: ORCHIDv2, `2001:20::/28` (RFC 7343), and the tags of
+#' drones, `2001:30::/28` (RFC 9374). Name them in `deny_ranges` to refuse them.
 #'
 #' @param allow_schemes Schemes a URL may use, a subset of `"http"` and
 #'   `"https"`.
@@ -107,9 +115,10 @@
 #'   plaintext, with no confidentiality or integrity protection.
 #' @param allow_provider_endpoints Provider endpoints to reopen: addresses of
 #'   `ssrf_vocabulary("provider_endpoints")`, such as `"169.254.169.254"`,
-#'   written without a prefix length. Only this field reopens one, and a
-#'   caller deny range still wins. When it names any endpoint, a request plan
-#'   may also carry the metadata-service request markers of
+#'   written without a prefix length. Only this field reopens one, not an
+#'   `IPv6` address that carries it, and a caller deny range still wins. When
+#'   it names any endpoint, a request plan may also carry the metadata-service
+#'   request markers of
 #'   `ssrf_vocabulary("metadata_headers")`. Empty by default: a guard for
 #'   untrusted URLs rarely has reason to reach a metadata service.
 #'

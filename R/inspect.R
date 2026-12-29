@@ -149,8 +149,10 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'       classification), or `NA`.}
 #'     \item{`detail`}{Operator detail for `code` or `cause`: the address
 #'       category, embedding kind or provider-endpoint kind behind a code, or
-#'       which resolution failure. `gate` names the check that refused and
-#'       `tier` its rank, a lower one winning, as `ssrfr`'s design
+#'       which resolution failure. For a provider endpoint found inside another
+#'       address, `endpoint` is its address and `prefix_length` the length of
+#'       the NAT64 prefix in front of it. `gate` names the check that refused
+#'       and `tier` its rank, a lower one winning, as `ssrfr`'s design
 #'       specification numbers them.}
 #'     \item{`layer`}{`"L0"` or `"L1"`, the layer inspected.}
 #'     \item{`url`}{The URL for display, as `rurl` writes it, without

@@ -197,7 +197,7 @@ V0195	embedding	http://[2001:0:a9fe:a9fe::1]/	-	default	first	refuse	teredo	L0	a
 V0196	embedding	http://[fe80::5efe:a9fe:a9fe]/	-	default	first	refuse	isatap	L0	active	RFC 5214 ; ssrfr-v1.md §5	link-local ISATAP wrapping IMDS
 V0197	embedding	http://[2600::5efe:a9fe:a9fe]/	-	default	first	refuse	isatap	L0	active	RFC 5214 ; ssrfr-v1.md §5	global-prefix ISATAP wrapping IMDS
 V0198	embedding	http://[2600::5efe:7f00:1]/	-	default	first	refuse	isatap	L0	active	RFC 5214	global-prefix ISATAP wrapping loopback
-V0199	embedding	http://[2600::5efe:a83f:8110]/	-	default	first	admit	-	L0	active	RFC 5214 ; ssrfr-v1.md §5	documented residual: ISATAP wrapping WireServer under a global prefix
+V0199	embedding	http://[2600::5efe:a83f:8110]/	-	default	first	admit	-	L0	superseded:a provider endpoint is read at every position of RFC 6052 under any prefix (2026-12-29, #80); V0584 replaces it	RFC 5214 ; ssrfr-v1.md §5	documented residual: ISATAP wrapping WireServer under a global prefix
 V0200	embedding	http://[64:ff9b::a9fe:a9fe]/	-	allow_ranges=64:ff9b::/96	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5.0	allow_ranges on the NAT64 prefix cannot reopen an embedded refusal
 V0201	embedding	http://[64:ff9b::a00:5]/	-	allow_ranges=10.0.0.0/8	first	refuse	nat64	L0	active	ssrfr-v1.md §5.0	allow_ranges 10/8 does not authorize the NAT64 form of 10.0.0.5
 V0202	embedding	http://[2002:808:808::1]/	-	allow_ranges=2002::/16	first	refuse	6to4	L0	active	ssrfr-v1.md §5.1	no allow rule reaches an NA refusal
@@ -215,13 +215,13 @@ V0213	embedding	http://[fe80::5efe:a00:1]/	-	default	first	refuse	isatap	L0	acti
 V0214	embedding	http://[64:ff9b::5db8:d822]/	-	default	first	admit	-	L0	active	robotstxtr R/ssrf.R ; sitemapr R/ssrf.R ; ssrfr-v1.md §5	NAT64 of public 93.184.216.34 passes gate 1
 V0215	embedding	http://[::8.8.8.8]/	-	default	first	refuse	ipv4-compatible	L0	active	robotstxtr R/ssrf.R ; sitemapr R/ssrf.R	; §6.5: the embedding kind is more specific than the category
 V0216	embedding	http://[64:ff9b:1:5db8:d8:2200::]/	-	default	first	refuse	nat64	L0	active	robotstxtr R/ssrf.R ; sitemapr R/ssrf.R	; §6.5: the embedding kind is more specific than the category
-V0217	embedding	http://[fe80::5efe:a83f:8110]/	-	default	first	refuse	isatap	L0	active	ssrfr-v1.md §5	ISATAP of WireServer under fe80::/10; outer address refuses; §6.5: the embedding kind is more specific than the category
+V0217	embedding	http://[fe80::5efe:a83f:8110]/	-	default	first	refuse	isatap	L0	superseded:a provider endpoint is read at every position of RFC 6052 under any prefix (2026-12-29, #80); V0585 replaces it	ssrfr-v1.md §5	ISATAP of WireServer under fe80::/10; outer address refuses; §6.5: the embedding kind is more specific than the category
 V0218	embedding	http://[::169.254.169.254]/	-	default	first	refuse	cloud-metadata	L0	active	CVE-2026-48782	IPv4-compatible wrapper of the metadata address, dotted tail
 V0219	embedding	http://[64:ff9b::169.254.169.254]/	-	default	first	refuse	cloud-metadata	L0	active	CVE-2026-46678 ; CVE-2026-48782 ; ssrfr-v1.md INV-13	NAT64 wrapper, dotted tail
 V0220	embedding	http://[64:ff9b:1:a9fe:a9:fe00::]/	-	default	first	refuse	cloud-metadata	L0	active	CVE-2026-48782 ; RFC 6052 §2.2	NAT64 local-use /48 wrapper of 169.254.169.254, u-byte split
 V0221	embedding	http://[64:ff9b:1::a9fe:a9fe]/	-	default	first	refuse	nat64	L0	active	CVE-2026-48782	local-use prefix with the tail spelling; under the /48 layout the embedded IPv4 is not the metadata address but is not global
 V0222	embedding	http://[2600::5efe:127.0.0.1]/	-	default	first	refuse	isatap	L0	active	GHSA-8cp7-rp8r-mg77 ; CVE-2026-48782	ISATAP with dotted locator 127.0.0.1 under a global prefix
-V0223	embedding	http://[2600:1f00:64::a9fe:a9fe]/	-	default	first	admit	-	L0	active	CVE-2026-48782 ; ssrfr-v1.md §5	documented residual: an operator NAT64 prefix is invisible in the address
+V0223	embedding	http://[2600:1f00:64::a9fe:a9fe]/	-	default	first	admit	-	L0	superseded:a provider endpoint is read at every position of RFC 6052 under any prefix (2026-12-29, #80); V0586 replaces it	CVE-2026-48782 ; ssrfr-v1.md §5	documented residual: an operator NAT64 prefix is invisible in the address
 V0224	provider-endpoint	http://169.254.169.254/latest/meta-data/	-	default	first	refuse	cloud-metadata	L0	active	https://blog.appsecco.com/an-ssrf-privileged-aws-keys-and-the-capital-one-breach-4c3c2cded3af ; ssrfr-v1.md §5	AWS IMDS literal
 V0225	provider-endpoint	http://169.254.169.254:80/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5	IMDS with explicit port 80
 V0226	provider-endpoint	http://168.63.129.16/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5	Azure WireServer is public space; only gate 2 refuses it
@@ -582,3 +582,22 @@ V0580	provider-endpoint	http://[fd00:c1::a9fe:a9fe]/	-	allow_provider_endpoints=
 V0581	embedding	http://[64:ff9b::c058:6301]/	-	default	first	refuse	nat64	L0	active	ssrfr-v1.md §5 ; ssrfr-v1.md §13 INV-11	NAT64 form of 192.88.99.1, whose reachability is unknown
 V0582	scheme	ftp://a.test../	-	default	first	refuse	scheme	L0	active	ssrfr-v1.md §5.0	the scheme verdict comes before the empty label
 V0583	scheme	ftp://xn--a.test/	-	default	first	refuse	scheme	L0	active	ssrfr-v1.md §5.0	the scheme verdict comes before the label that is no genuine A-label
+V0584	embedding	http://[2600::5efe:a83f:8110]/x	-	default	first	refuse	cloud-metadata	L0	active	RFC 5214 ; ssrfr-v1.md §5	ISATAP wrapping WireServer under a global prefix
+V0585	embedding	http://[fe80::5efe:a83f:8110]/x	-	default	first	refuse	cloud-metadata	L0	active	RFC 5214 ; ssrfr-v1.md §5	ISATAP of WireServer under fe80::/10; tier 1 comes before the outer address
+V0586	embedding	http://[2600:1f00:64::a9fe:a9fe]/x	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	IMDS under a 96-bit prefix of an operator
+V0587	embedding	http://[2600:1f00:a9fe:a9fe::1]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	IMDS under a 32-bit prefix, with a suffix
+V0588	embedding	http://[2600:1f00:1a9:fea9:fe::]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	IMDS under a 40-bit prefix
+V0589	embedding	http://[2600:1f00:64:a9fe:a9:fe00::]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	IMDS under a 48-bit prefix
+V0590	embedding	http://[2600:1f00:64:64a9:fe:a9fe::]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	IMDS under a 56-bit prefix
+V0591	embedding	http://[2600:1f00:64:1:a9:fea9:fe00:0]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	IMDS under a 64-bit prefix
+V0592	embedding	http://[2600:1f00:64:a9fe:ffa9:fe00::]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.3	IMDS under a 48-bit prefix, bits 64-71 set, which are not read
+V0593	embedding	http://[2600:1f00:64:0:ff00:0:a9fe:a9fe]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.3	IMDS under a 96-bit prefix with bits 64-71 set, which are not read
+V0594	embedding	http://[2600:1f00:64::a83f:8110]/	-	default	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	WireServer, a public address, under a 96-bit prefix
+V0595	embedding	http://[2600:1f00:64::a9fe:a9ff]/	-	default	first	admit	-	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2	the neighbor of IMDS under a 96-bit prefix is no endpoint
+V0596	embedding	http://[2600:1f00:64::a00:5]/	-	default	first	admit	-	L0	active	ssrfr-v1.md §5	documented residual: a private address under a prefix of an operator
+V0597	embedding	http://[2001:0:a83f:8110::1]/	-	default	first	refuse	teredo	L0	active	RFC 4380 ; ssrfr-v1.md §5	what tier 1 refuses without the reading keeps its code
+V0598	policy	http://[2600:1f00:64::a9fe:a9fe]/	-	allow_provider_endpoints=169.254.169.254	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5.0 ; ssrfr-v1.md §5	reopening the endpoint reopens no address that carries it
+V0599	policy	http://[2600:1f00:64::a9fe:a9fe]/	-	allow_ranges=2600:1f00:64::/96	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5.0 ; ssrfr-v1.md §5	no allowed range reopens it
+V0600	policy	http://[2600:1f00:64::a9fe:a9fe]/	-	deny_ranges=2600:1f00:64::/96	first	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5.0 ; ssrfr-v1.md §5	tier 1 comes before deny_ranges
+V0601	dns-answer	http://translated.example/	93.184.216.34,2600:1f00:64::a9fe:a9fe	default	first	refuse	cloud-metadata	L1	active	ssrfr-v1.md §5 ; RFC 6052 §2.2 ; ssrfr-v1.md INV-4	a public answer beside IMDS under a 96-bit prefix
+V0602	redirect	http://[2600:1f00:64:a9fe:a9:fe00::]/	-	default	redirect:http://legit.example/redir?u=x	refuse	cloud-metadata	L0	active	ssrfr-v1.md §5 ; RFC 6052 §2.2 ; ssrfr-v1.md §13 INV-7	a redirect to IMDS under a 48-bit prefix

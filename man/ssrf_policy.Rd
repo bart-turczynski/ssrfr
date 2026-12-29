@@ -93,9 +93,10 @@ plaintext, with no confidentiality or integrity protection.}
 
 \item{allow_provider_endpoints}{Provider endpoints to reopen: addresses of
 \code{ssrf_vocabulary("provider_endpoints")}, such as \code{"169.254.169.254"},
-written without a prefix length. Only this field reopens one, and a
-caller deny range still wins. When it names any endpoint, a request plan
-may also carry the metadata-service request markers of
+written without a prefix length. Only this field reopens one, not an
+\code{IPv6} address that carries it, and a caller deny range still wins. When
+it names any endpoint, a request plan may also carry the metadata-service
+request markers of
 \code{ssrf_vocabulary("metadata_headers")}. Empty by default: a guard for
 untrusted URLs rarely has reason to reach a metadata service.}
 }
@@ -152,16 +153,24 @@ knows the forms that show in the address itself, such as \verb{64:ff9b::/96} for
 NAT64. A network operator can choose another prefix for NAT64, which looks
 like any other address. If your network has one, name it in \code{deny_ranges}.
 
+For provider endpoints \code{ssrfr} needs no such entry. It refuses the \code{IPv4}
+address of one wherever NAT64 can put it in an \code{IPv6} address (RFC 6052),
+whatever the prefix is, as \code{"cloud-metadata"}: \code{2001:db8::a9fe:a9fe} carries
+\verb{169.254.169.254}, for example. \code{detail$endpoint} and \code{detail$prefix_length}
+say what was found. No range and no entry of \code{allow_provider_endpoints}
+reopens such an address, only the endpoint itself. By chance, about one
+address in 89 million is refused for this.
+
 The range \verb{64:ff9b:1::/48}, for NAT64 inside one network, is refused unless
 \code{allow_ranges} opens it. \code{ssrfr} reads the \code{IPv4} address in it as for a
 prefix of 48 bits. If your network uses a longer one, \code{ssrfr} reads the wrong
 address, and allowing this range can open every \code{IPv4} address behind it, one
-in \code{deny_ranges} too.
+in \code{deny_ranges} too, but not a provider endpoint.
 
-An ISATAP address that carries the address of a provider endpoint, such as
-\verb{2600::5efe:a83f:8110} for \verb{168.63.129.16}, is not refused as one. A
-connection to it does not reach that endpoint; its packets would go there
-inside a tunnel, for a host that unpacks them.
+Whether an address is reachable follows IANA's registries. They call two
+blocks globally reachable whose addresses are not meant to be routed, so
+\code{ssrfr} admits them: ORCHIDv2, \verb{2001:20::/28} (RFC 7343), and the tags of
+drones, \verb{2001:30::/28} (RFC 9374). Name them in \code{deny_ranges} to refuse them.
 }
 
 \examples{

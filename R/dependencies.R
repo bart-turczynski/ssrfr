@@ -142,6 +142,20 @@ dep_raddr_format <- function(x) {
   raddr::addr_format(x)
 }
 
+# The address as its 4 or 16 bytes, and back: a list with a raw vector for each
+# address.
+dep_raddr_bytes <- function(x) {
+  raddr::addr_to_bytes(x)
+}
+
+dep_raddr_from_bytes <- function(bytes) {
+  raddr::bytes_to_addr(bytes)
+}
+
+dep_raddr_nat64 <- function(x, prefix) {
+  raddr::addr_nat64_embeddings(x, prefix)
+}
+
 # --- the system resolver ------------------------------------------------------
 # The only DNS call in ssrfr (r-binding.md §3). `multiple = TRUE` keeps every
 # address the one resolver call returns (INV-4). It is unexported and no
@@ -739,6 +753,54 @@ read_embeddings <- function(x) {
     address = fields$address,
     reachability = reach
   )
+}
+
+# The bytes of one address, or NULL.
+read_bytes <- function(x) {
+  out <- dep_call(dep_raddr_bytes, x, valid = function(b) {
+    is.list(b) && length(b) == 1L && is.raw(b[[1L]])
+  })
+  if (is.null(out)) NULL else out[[1L]]
+}
+
+# The IPv4 address, as text, that the IPv6 address of these 16 `bytes` carries
+# under its own first `length` bits as a NAT64 prefix (RFC 6052 §2.2), or NULL.
+# raddr takes it out (§5.2). It refuses a 96-bit prefix whose bits 64-71 are not
+# zero, and skips those bits in an address under a shorter one, so they are
+# zeroed here: §5 reads none of them.
+read_nat64_address <- function(bytes, length) {
+  bytes[[9L]] <- as.raw(0L)
+  prefix <- replace(bytes, seq(length / 8 + 1, 16), as.raw(0L))
+  made <- dep_call(
+    dep_raddr_from_bytes,
+    list(bytes, prefix),
+    valid = function(x) {
+      length(x) == 2L
+    }
+  )
+  text <- if (!is.null(made)) {
+    dep_call(dep_raddr_format, made, valid = function(x) {
+      is.character(x) && length(x) == 2L && !anyNA(x)
+    })
+  }
+  if (is.null(text)) {
+    return(NULL)
+  }
+  rows <- dep_call(
+    dep_raddr_nat64,
+    made[1L],
+    sprintf("%s/%d", text[[2L]], length),
+    valid = read_embeddings_valid
+  )
+  if (is.null(rows)) {
+    return(NULL)
+  }
+  rows <- rows[[1L]]
+  fields <- catch_error(
+    read_embeddings_fields(rows, length(rows)),
+    function(cnd) NULL
+  )
+  if (is_string(fields$address)) fields$address
 }
 
 # Whether addr_embeddings() answered with one raddr_embedding record.

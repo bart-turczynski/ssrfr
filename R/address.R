@@ -20,6 +20,10 @@ destination_embedding_kinds <- c(
   "nat64_nsp"
 )
 
+# The prefix lengths a NAT64 prefix may have (RFC 6052 §2.2), which gate 2
+# reads every IPv6 address under (§5).
+nat64_prefix_lengths <- c(32L, 40L, 48L, 56L, 64L, 96L)
+
 # raddr embedding kinds and their codes (§6.5).
 embedding_kind_codes <- c(
   ipv4_mapped = "ipv4-mapped",
@@ -175,8 +179,9 @@ address_gates_classify <- function(addr) {
 
 # address_gates()'s refusal as `code` at `gate` and `tier`, with the detail
 # the facts in `read` carry: the category, the first embedding's kind, and
-# for `cloud-metadata` the provider kind of the first endpoint.
-address_gates_refuse <- function(read, code, gate, tier) {
+# for `cloud-metadata` the provider kind of the first endpoint. `...` adds to
+# the detail.
+address_gates_refuse <- function(read, code, gate, tier, ...) {
   detail <- list(gate = gate, tier = tier, category = read$category)
   if (nrow(read$embeddings)) {
     detail$embedding_kind <- read$embeddings$kind[[1L]]
@@ -184,6 +189,7 @@ address_gates_refuse <- function(read, code, gate, tier) {
   if (identical(code, "cloud-metadata") && length(read$endpoints)) {
     detail$provider_kind <- provider_kind(read$endpoints[[1L]])
   }
+  detail <- c(detail, list(...))
   finding <- do.call(
     new_finding,
     c(list(code, 8L, address = read$text), detail)
@@ -198,7 +204,8 @@ outer_reachability <- function(read) {
 }
 
 # Tier 1 (§5.0) refuses indeterminate reachability, an unreachable embedding
-# or an embedded provider endpoint. Return NULL when tier 1 passes.
+# or an embedded provider endpoint, then a provider endpoint under any NAT64
+# prefix. Return NULL when tier 1 passes.
 address_gates_tier1 <- function(read) {
   embeddings <- read$embeddings
   if (is.na(outer_reachability(read)) || anyNA(embeddings$reachability)) {
@@ -212,7 +219,33 @@ address_gates_tier1 <- function(read) {
     code <- fact_code(embeddings, read$category, read$endpoints)
     return(address_gates_refuse(read, code, "1c", 1L))
   }
-  NULL
+  address_gates_nat64(read)
+}
+
+# Gate 2's reading of an IPv6 address under any NAT64 prefix (§5), the last
+# check of tier 1: a refusal when a provider endpoint stands where a translator
+# would find an IPv4 address, or NULL. An address that is a provider endpoint
+# itself is judged as that at tier 4.
+address_gates_nat64 <- function(read) {
+  if (identical(read$family, "v4") || !is.na(read$endpoint)) {
+    return(NULL)
+  }
+  found <- nat64_endpoint(read$addr)
+  if (is.null(found)) {
+    return(address_gates_malformed(read$text, read$facts))
+  }
+  if (!length(found)) {
+    return(NULL)
+  }
+  read$endpoints <- found$endpoint
+  address_gates_refuse(
+    read,
+    "cloud-metadata",
+    "2",
+    1L,
+    endpoint = found$endpoint,
+    prefix_length = found$prefix_length
+  )
 }
 
 # Tiers 2-4 (§5.0) on an address tier 1 passed: the caller's deny ranges,
@@ -310,6 +343,37 @@ embedded_endpoints <- function(carried) {
     out <- c(out, hit[!is.na(hit)])
   }
   out
+}
+
+# The provider endpoint that the IPv6 address `addr` carries under any NAT64
+# prefix: a list of the `endpoint`, a row of the table, and the `prefix_length`,
+# the first in the order of nat64_prefix_lengths. An empty list when it carries
+# none, NULL when raddr fails.
+nat64_endpoint <- function(addr) {
+  bytes <- read_bytes(addr)
+  rows <- domain_provider_endpoints()$address
+  rows <- rows[!grepl(":", rows, fixed = TRUE)]
+  if (length(bytes) != 16L) {
+    return(NULL)
+  }
+  # Every position is a run of whole octets, so an address without all four
+  # octets of an endpoint, wherever they are, carries none. That spares nearly
+  # every address the six readings below, which take longer than all else here.
+  octets <- lapply(strsplit(rows, ".", fixed = TRUE), as.integer)
+  held <- vapply(octets, function(x) all(x %in% as.integer(bytes)), NA)
+  if (!any(held)) {
+    return(list())
+  }
+  for (length in nat64_prefix_lengths) {
+    carried <- read_nat64_address(bytes, length)
+    if (is.null(carried)) {
+      return(NULL)
+    }
+    if (carried %in% rows) {
+      return(list(endpoint = carried, prefix_length = length))
+    }
+  }
+  list()
 }
 
 # The provider-endpoint row that `addr` is, by value: its key, NA_character_

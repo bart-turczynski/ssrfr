@@ -1328,10 +1328,12 @@ a *known* range or name; it is not a license to permit input the classifier coul
 not decode. Reading it as one would reinstate exactly the malformed-literal
 fail-open that ADR 0001 §3 closed.
 
-*Consequence, recorded 2026-09-24:* `raddr` maps IANA's "Globally Reachable: N/A"
-to `NA`, with no argument that changes it. Four registry blocks carry it: 6to4
-`2002::/16`, Teredo `2001::/32`, and the deprecated `192.88.99.0/24` and ORCHID
-`2001:10::/28` **[verified]** (evidence script, block 2). Every 6to4 and Teredo
+*Consequence, recorded 2026-09-24:* `raddr` maps IANA's "Globally Reachable: N/A",
+and an empty field, to `NA`, with no argument that changes it. Two registry blocks
+say `N/A`: 6to4 `2002::/16` and Teredo `2001::/32`. For the deprecated
+`192.88.99.0/24` and ORCHID `2001:10::/28` the field is empty **[verified]**
+(evidence script, block 2; IANA's registries as read on 2026-12-29). *Corrected
+2026-12-29* (was "Four registry blocks carry it"; #74). Every 6to4 and Teredo
 address therefore refuses at tier 1, whatever it wraps — `2002:808:808::1`, the
 6to4 image of `8.8.8.8`, included — and no allow rule can reach them.
 

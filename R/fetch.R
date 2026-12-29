@@ -35,7 +35,8 @@ connected_cause <- function(error) {
 #' environment says, redirects are not followed, and the request goes over
 #' HTTP/1.1 on a new connection that no other request uses. It is closed when
 #' the fetch returns, except that some versions of libcurl keep an `https`
-#' connection open until R's garbage collector runs.
+#' connection open until R's garbage collector runs. Since no proxy is used, a
+#' `Proxy-Authorization` field goes to the server itself. Leave it out.
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
@@ -65,7 +66,9 @@ connected_cause <- function(error) {
 #' another address. An attempt that ran out of time before libcurl began to
 #' connect has nothing to confirm, and counts as a connection that timed out.
 #' From version 8.21 on, libcurl no longer says enough to tell that apart, and
-#' such a fetch fails as `"pin-mismatch"` too.
+#' such a fetch fails as `"pin-mismatch"` too. So does one whose URL has `%00`
+#' in its user name or password, under a policy with `allow_userinfo = TRUE`:
+#' libcurl refuses such a login before it connects, and nothing is sent.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a

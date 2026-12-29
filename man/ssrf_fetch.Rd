@@ -90,7 +90,8 @@ Certificate verification is never weakened, no proxy is used whatever the
 environment says, redirects are not followed, and the request goes over
 HTTP/1.1 on a new connection that no other request uses. It is closed when
 the fetch returns, except that some versions of libcurl keep an \code{https}
-connection open until R's garbage collector runs.
+connection open until R's garbage collector runs. Since no proxy is used, a
+\code{Proxy-Authorization} field goes to the server itself. Leave it out.
 }
 \details{
 A binding is single-use. \code{ssrf_fetch()} spends it on entry, so a second
@@ -121,7 +122,9 @@ address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
 another address. An attempt that ran out of time before libcurl began to
 connect has nothing to confirm, and counts as a connection that timed out.
 From version 8.21 on, libcurl no longer says enough to tell that apart, and
-such a fetch fails as \code{"pin-mismatch"} too.
+such a fetch fails as \code{"pin-mismatch"} too. So does one whose URL has \verb{\%00}
+in its user name or password, under a policy with \code{allow_userinfo = TRUE}:
+libcurl refuses such a login before it connects, and nothing is sent.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a

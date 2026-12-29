@@ -1207,9 +1207,11 @@ six IPv4 addresses is an address of the provider-endpoint table.
 Cost: with the eight IPv4 addresses in the table, about 1.1 in 100 million
 addresses of `2000::/3` are refused by chance, one in 89,478,912 **[verified]**
 (`design/evidence/2026-12-29-rfc6052-positions.R`). Addresses are not handed out
-at random, though: at lengths 32 to 56 the IPv4 address lies in the part that a
-site is given, so a network whose own prefix has such bits can lose a whole subnet,
-and the table is kept short for that reason too.
+at random, though. At length 32 the IPv4 address lies wholly in the first 64 bits,
+so a subnet with such bits is refused whole. And `192.0.0.192`, which is
+`c000:c0` in an IPv6 address, looks like an interface number that a person might
+write: `2001:db8::c000:c0` is refused. The table is kept short for these reasons
+too.
 
 Gate 3 reads the address and every row of `addr_embeddings(addr)`, of any kind,
 as gate 1c does, and refuses as `range-denied` when any of them lies in a deny

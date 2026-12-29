@@ -364,16 +364,18 @@ nat64_endpoint <- function(addr) {
   if (!any(held)) {
     return(list())
   }
-  for (length in nat64_prefix_lengths) {
-    carried <- read_nat64_address(bytes, length)
-    if (is.null(carried)) {
-      return(NULL)
-    }
-    if (carried %in% rows) {
-      return(list(endpoint = carried, prefix_length = length))
-    }
+  carried <- read_nat64_addresses(bytes, nat64_prefix_lengths)
+  if (is.null(carried)) {
+    return(NULL)
   }
-  list()
+  at <- which(carried %in% rows)
+  if (!length(at)) {
+    return(list())
+  }
+  list(
+    endpoint = carried[[at[[1L]]]],
+    prefix_length = nat64_prefix_lengths[[at[[1L]]]]
+  )
 }
 
 # The provider-endpoint row that `addr` is, by value: its key, NA_character_

@@ -172,3 +172,40 @@ test_that("raddr failing on the reading refuses as malformed-address", {
     }
   }
 })
+
+# A record of the right class whose address is none, or no IPv4 one, is a
+# failed reading as well.
+test_that("an answer that is no IPv4 address refuses as malformed-address", {
+  address <- carrying("169.254.169.254", 96L, fills$zero)
+  record <- raddr::addr_embeddings(raddr::addr_pton("64:ff9b::a9fe:a9fe"))[[1L]]
+  answer <- function(value) {
+    rows <- unclass(record)
+    rows["address"] <- list(value)
+    list(structure(rows, class = class(record)))
+  }
+  bad <- list(
+    "NA" = NA,
+    "an empty text" = "",
+    "a number" = 5L,
+    "a list" = list(NULL),
+    "an NA address" = raddr::addr_pton("no address"),
+    "an IPv6 address" = raddr::addr_pton("::ffff:169.254.169.254")
+  )
+  # The mock is read like raddr's own answer when its address is one.
+  local({
+    local_mocked_bindings(dep_raddr_nat64 = function(x, prefix) {
+      answer(raddr::addr_pton("9.9.9.9"))
+    })
+    expect_identical(inspect_address(address)$code, NA_character_)
+  })
+  for (name in names(bad)) {
+    local({
+      local_mocked_bindings(dep_raddr_nat64 = function(x, prefix) {
+        answer(bad[[name]])
+      })
+      res <- NULL
+      expect_no_error(res <- inspect_address(address))
+      expect_identical(res$code, "malformed-address", label = name)
+    })
+  }
+})

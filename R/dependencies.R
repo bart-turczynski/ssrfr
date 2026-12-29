@@ -763,33 +763,50 @@ read_bytes <- function(x) {
   if (is.null(out)) NULL else out[[1L]]
 }
 
-# The IPv4 address, as text, that the IPv6 address of these 16 `bytes` carries
-# under its own first `length` bits as a NAT64 prefix (RFC 6052 §2.2), or NULL.
-# raddr takes it out (§5.2). It refuses a 96-bit prefix whose bits 64-71 are not
-# zero, and skips those bits in an address under a shorter one, so they are
-# zeroed here: §5 reads none of them.
-read_nat64_address <- function(bytes, length) {
+# The IPv4 addresses, as text, that the IPv6 address of these 16 `bytes` carries
+# under its own first bits as a NAT64 prefix (RFC 6052 §2.2), one for each of
+# the prefix `lengths`, or NULL when raddr fails on any of them. raddr takes
+# them out (§5.2). It refuses a 96-bit prefix whose bits 64-71 are not zero, and
+# skips those bits in an address under a shorter one, so they are zeroed here:
+# §5 reads none of them.
+read_nat64_addresses <- function(bytes, lengths) {
   bytes[[9L]] <- as.raw(0L)
-  prefix <- replace(bytes, seq(length / 8 + 1, 16), as.raw(0L))
+  prefixes <- lapply(lengths, function(length) {
+    replace(bytes, seq(length / 8 + 1, 16), as.raw(0L))
+  })
+  n <- length(lengths) + 1L
   made <- dep_call(
     dep_raddr_from_bytes,
-    list(bytes, prefix),
-    valid = function(x) {
-      length(x) == 2L
-    }
+    c(list(bytes), prefixes),
+    valid = function(x) inherits(x, "raddr_address") && length(x) == n
   )
   text <- if (!is.null(made)) {
     dep_call(dep_raddr_format, made, valid = function(x) {
-      is.character(x) && length(x) == 2L && !anyNA(x)
+      is.character(x) && length(x) == n && !anyNA(x)
     })
   }
   if (is.null(text)) {
     return(NULL)
   }
+  out <- character()
+  for (prefix in sprintf("%s/%d", text[-1L], lengths)) {
+    address <- read_nat64_address(made[1L], prefix)
+    if (is.null(address)) {
+      return(NULL)
+    }
+    out <- c(out, address)
+  }
+  # Only text that raddr reads as an IPv4 address is an answer.
+  if (all_ipv4(out)) out
+}
+
+# The address, as text, that raddr takes out of `address` under the NAT64
+# `prefix`, or NULL.
+read_nat64_address <- function(address, prefix) {
   rows <- dep_call(
     dep_raddr_nat64,
-    made[1L],
-    sprintf("%s/%d", text[[2L]], length),
+    address,
+    prefix,
     valid = read_embeddings_valid
   )
   if (is.null(rows)) {
@@ -801,6 +818,23 @@ read_nat64_address <- function(bytes, length) {
     function(cnd) NULL
   )
   if (is_string(fields$address)) fields$address
+}
+
+# Whether raddr reads each of these `texts` as an IPv4 address. FALSE when a
+# call fails.
+all_ipv4 <- function(texts) {
+  n <- length(texts)
+  read <- dep_call(dep_raddr_pton, texts, valid = function(a) {
+    parsed <- !is.na(a)
+    inherits(a, "raddr_address") && length(a) == n && all(parsed)
+  })
+  if (is.null(read)) {
+    return(FALSE)
+  }
+  family <- dep_call(dep_raddr_family, read, valid = function(f) {
+    (is.factor(f) || is.character(f)) && length(f) == n && !anyNA(f)
+  })
+  !is.null(family) && all(as.character(family) == "v4")
 }
 
 # Whether addr_embeddings() answered with one raddr_embedding record.

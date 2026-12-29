@@ -1,6 +1,6 @@
 # A provider endpoint under any NAT64 prefix (ssrfr-v1.md §5, gate 2; #80): an
-# IPv6 address that has a table address at a position of RFC 6052 §2.2 refuses
-# as cloud-metadata, whatever else it holds.
+# IPv6 address that has a table address at a position of RFC 6052 §2.2 refuses,
+# whatever else it holds: as cloud-metadata, unless tier 1 refuses it before.
 
 # The IPv6 address that carries `endpoint` under a prefix of `length` bits, by
 # the layout of RFC 6052 §2.2: `fill` gives the 16 octets around it, bits 64-71

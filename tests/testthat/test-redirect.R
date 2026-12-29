@@ -1599,8 +1599,8 @@ test_that("origin equality is scheme, host and effective port", {
 
 # §2.3: whenever the body is dropped, every field describing it goes too,
 # nominated or not: RFC 9110 §15.4's content fields, Content-Range (RFC 9110
-# §14.4), Content-Disposition (RFC 6266), and Content-Digest and Repr-Digest
-# (RFC 9530).
+# §14.4), Content-Disposition (RFC 6266), Content-MD5 (RFC 2616 §14.15), and
+# Content-Digest and Repr-Digest (RFC 9530).
 test_that("a dropped body takes every field that describes it", {
   content <- c(
     `Content-Type` = "text/plain",
@@ -1609,6 +1609,7 @@ test_that("a dropped body takes every field that describes it", {
     `Content-Location` = "/doc",
     `Content-Range` = "bytes 0-6/7",
     `Content-Disposition` = "attachment; filename=a.txt",
+    `Content-MD5` = "eA==",
     Digest = "sha-256=x",
     `Content-Digest` = "sha-256=:x:",
     `Repr-Digest` = "sha-256=:x:",
@@ -1628,6 +1629,10 @@ test_that("a dropped body takes every field that describes it", {
   # Across origins, nomination does not keep them either.
   plan$method <- "PUT"
   out <- redirect_plan(plan, 307L, cross_origin = TRUE)
+  expect_named(out$plan$headers, "X-Trace")
+  # Nor does a plan that had no body to begin with, after a 303 to a GET.
+  bare <- modifyList(plan, list(method = "GET", body = NULL))
+  out <- redirect_plan(bare, 303L, cross_origin = FALSE)
   expect_named(out$plan$headers, "X-Trace")
   # A kept body keeps them.
   out <- redirect_plan(plan, 307L, cross_origin = FALSE)

@@ -125,7 +125,7 @@ look_at_limits <- function() {
 #' `Proxy-Authorization` and `Cookie` never cross. `example.com` and
 #' `example.com.`, with a dot at the end, are two hosts here, so two origins.
 #' A hop that sends no body drops the fields that describe one, such as
-#' `Content-Type`, even when nominated. The binding's
+#' `Content-Type` and `Content-MD5`, even when nominated. The binding's
 #' `redirect` field records what was dropped.
 #'
 #' When a redirect to another origin keeps the method of a request that has a

@@ -123,7 +123,7 @@ and drops every header field but those \code{carry} nominated; \code{Authorizati
 \code{Proxy-Authorization} and \code{Cookie} never cross. \code{example.com} and
 \code{example.com.}, with a dot at the end, are two hosts here, so two origins.
 A hop that sends no body drops the fields that describe one, such as
-\code{Content-Type}, even when nominated. The binding's
+\code{Content-Type} and \code{Content-MD5}, even when nominated. The binding's
 \code{redirect} field records what was dropped.
 
 When a redirect to another origin keeps the method of a request that has a

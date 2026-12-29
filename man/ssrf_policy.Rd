@@ -88,8 +88,9 @@ over the limit under any other status still fails whole.}
 admits it as any other hop: every other check still applies, and
 \code{Authorization}, \code{Cookie} and every field not nominated in \code{carry} are
 still dropped, since the hop always crosses an origin. The request,
-with any fields nominated in \code{carry}, and the response then travel in
-plaintext, with no confidentiality or integrity protection.}
+with the fields of \code{carry} that may cross one (see \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}}),
+and the response then travel in plaintext, with no confidentiality or
+integrity protection.}
 
 \item{allow_provider_endpoints}{Provider endpoints to reopen: addresses of
 \code{ssrf_vocabulary("provider_endpoints")}, such as \code{"169.254.169.254"},
@@ -155,13 +156,14 @@ like any other address. If your network has one, name it in \code{deny_ranges}.
 
 For provider endpoints \code{ssrfr} needs no such entry. It refuses the \code{IPv4}
 address of one wherever NAT64 can put it in an \code{IPv6} address (RFC 6052),
-whatever the prefix is, as \code{"cloud-metadata"}: \code{2001:db8::a9fe:a9fe} carries
-\verb{169.254.169.254}, for example. No range and no entry of
+whatever the prefix is: \code{2001:db8::a9fe:a9fe} carries \verb{169.254.169.254}, for
+example. The code is \code{"cloud-metadata"}, unless the address is refused for
+the form it has already, as \code{"isatap"} for example. No range and no entry of
 \code{allow_provider_endpoints} reopens such an address, only the endpoint itself.
 By chance, about one address in 89 million is refused for this. When only
 this search finds the endpoint, \code{detail$endpoint} and \code{detail$prefix_length}
-say what was found; a form that \code{ssrfr} knows by its prefix, such as
-\verb{64:ff9b::/96}, refuses without them.
+say what was found; one that \code{ssrfr} finds by a prefix it knows, such as
+\verb{64:ff9b::/96}, is refused without them.
 
 The range \verb{64:ff9b:1::/48}, for NAT64 inside one network, is refused unless
 \code{allow_ranges} opens it. \code{ssrfr} reads the \code{IPv4} address in it as for a

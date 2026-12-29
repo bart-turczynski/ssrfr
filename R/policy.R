@@ -48,13 +48,14 @@
 #'
 #' For provider endpoints `ssrfr` needs no such entry. It refuses the `IPv4`
 #' address of one wherever NAT64 can put it in an `IPv6` address (RFC 6052),
-#' whatever the prefix is, as `"cloud-metadata"`: `2001:db8::a9fe:a9fe` carries
-#' `169.254.169.254`, for example. No range and no entry of
+#' whatever the prefix is: `2001:db8::a9fe:a9fe` carries `169.254.169.254`, for
+#' example. The code is `"cloud-metadata"`, unless the address is refused for
+#' the form it has already, as `"isatap"` for example. No range and no entry of
 #' `allow_provider_endpoints` reopens such an address, only the endpoint itself.
 #' By chance, about one address in 89 million is refused for this. When only
 #' this search finds the endpoint, `detail$endpoint` and `detail$prefix_length`
-#' say what was found; a form that `ssrfr` knows by its prefix, such as
-#' `64:ff9b::/96`, refuses without them.
+#' say what was found; one that `ssrfr` finds by a prefix it knows, such as
+#' `64:ff9b::/96`, is refused without them.
 #'
 #' The range `64:ff9b:1::/48`, for NAT64 inside one network, is refused unless
 #' `allow_ranges` opens it. `ssrfr` reads the `IPv4` address in it as for a
@@ -113,8 +114,9 @@
 #'   admits it as any other hop: every other check still applies, and
 #'   `Authorization`, `Cookie` and every field not nominated in `carry` are
 #'   still dropped, since the hop always crosses an origin. The request,
-#'   with any fields nominated in `carry`, and the response then travel in
-#'   plaintext, with no confidentiality or integrity protection.
+#'   with the fields of `carry` that may cross one (see [ssrf_prepare_hop()]),
+#'   and the response then travel in plaintext, with no confidentiality or
+#'   integrity protection.
 #' @param allow_provider_endpoints Provider endpoints to reopen: addresses of
 #'   `ssrf_vocabulary("provider_endpoints")`, such as `"169.254.169.254"`,
 #'   written without a prefix length. Only this field reopens one, not an

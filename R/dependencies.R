@@ -291,8 +291,10 @@ dep_curl_transfer <- function(
 # curl evaluates the write callback through R_tryEval(), so the jump ends
 # there, with no condition signaled and no hook run, and curl returns a
 # short write, which libcurl fails as a write error without reading further
-# (design/evidence/2026-09-29-abort-post-stop-reads.txt). curl documents
-# none of this, so a test with a quitting hook checks it. curl evaluates its
+# (design/evidence/2026-09-29-abort-post-stop-reads.txt). R documents that
+# R_tryEval() stops an abort (Writing R Extensions). That curl uses it here is
+# not documented, and curl's maintainer did not confirm it (jeroen/curl#464,
+# r-binding.md §7), so a test with a quitting hook checks it. curl evaluates its
 # final, empty delivery with Rf_eval(), where an abort would escape, so that
 # one never aborts. A stop with no delivery after it ends in round(), which
 # then cancels the transfer, within the round the stop came in. A round and

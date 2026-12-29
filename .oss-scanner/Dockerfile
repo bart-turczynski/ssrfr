@@ -3,7 +3,7 @@
 # image with no network, so everything the tests and the audit need is
 # installed here. ssrfr is pure R: no compiler flags to set. Its tests serve on
 # loopback only (webfakes, httpuv, `openssl s_server`) and mock the resolver.
-FROM rocker/r-ver:4.6.1
+FROM rocker/r-ver:4.6.2
 
 # Debuggers the threat model tells the scanner to use (rocker ships neither),
 # and the openssl command-line tool for the SNI test in test-fetch-tls.R.

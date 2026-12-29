@@ -1199,8 +1199,16 @@ six IPv4 addresses is an address of the provider-endpoint table.
   addresses would look like one.
 - **`raddr` takes the IPv4 address out,** not `ssrfr` (§5.2):
   `addr_nat64_embeddings()`, given the address with bits 64–71 set to zero and,
-  for each length, the prefix the address itself begins with. When a reading that
-  this needs fails, the address refuses as `malformed-address` (INV-11).
+  for each length, the prefix the address itself begins with. `ssrfr` first has
+  `raddr` give the 16 octets of the address, and asks for the six readings only
+  when each octet value of one IPv4 address of the table is among them, in any
+  place and any order; a value that the IPv4 address has twice, as `192.0.0.192`
+  has 192 and 0, need be there only once. An address without them has no endpoint
+  at any position, so it passes this check unread. When a call that is made fails, or gives something
+  that is not an IPv4 address, the address refuses as `malformed-address`
+  (INV-11). So when only the six readings fail, only an address with those
+  octets refuses for it; when the octets can't be had, every IPv6 address that
+  gets this far does.
 - The refusal's detail names the endpoint and the prefix length. When several
   lengths give one, it is the first in the order of the table above.
 

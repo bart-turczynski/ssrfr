@@ -75,7 +75,7 @@ First release: an SSRF guard for R code that fetches URLs an attacker can influe
 * `ssrf_inspect_url()` reports what a URL is under a policy, with no network I/O.
 * A URL refuses as `"parse"` unless libcurl gets printable ASCII, so a U-label host reaches it only as its A-label.
 * A host with an `xn--` label that is not a genuine A-label refuses as `"parse"`; `ssrfr` requires `rurl` >= 3.1.0.
-* A host with an empty label, such as `evil.example..`, refuses as `"parse"` before the scheme, credential and port checks, instead of passing the hostname rules.
+* A host with an empty label, such as `evil.example..`, refuses as `"parse"` before the policy's scheme, credential and port checks, instead of passing the hostname rules.
 * `ssrf_inspect_url(layer = "L1")` also resolves the name and classifies every address.
 
 ## Policy

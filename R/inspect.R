@@ -98,7 +98,9 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #' Checks run in the order of a guarded hop, and the first one that applies
 #' names the reason code: the length limit and the parse, the scheme, embedded
 #' credentials, the port, an ambiguous numeric host spelling, the hostname
-#' rules, and the address rules.
+#' rules, and the address rules. A scheme other than `http` and `https` comes
+#' before the two checks of the labels, so `ftp://evil.example../` is
+#' `"scheme"`; one that only the policy leaves out comes after them.
 #' A relative reference, such as a redirect's `Location`, is resolved against
 #' `base` first.
 #'

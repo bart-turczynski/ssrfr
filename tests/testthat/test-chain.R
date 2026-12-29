@@ -517,7 +517,7 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
   )
   to <- pinned_url(landing$port, "/landing", host = other_host)
   r <- ssrf_fetch_chain(
-    pinned_url(port, paste0("/r/307?to=", utils::URLencode(to, TRUE))),
+    pinned_url(port, paste0("/r/302?to=", utils::URLencode(to, TRUE))),
     loopback_policy(c(port, landing$port)),
     request
   )
@@ -527,12 +527,11 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
     expect_false(grepl(s, text, fixed = TRUE), label = s)
   }
   head <- recorded_head(landing)
-  expect_identical(head[[1L]], "POST /landing HTTP/1.1")
+  expect_identical(head[[1L]], "GET /landing HTTP/1.1")
   expect_setequal(
     ascii_lower(sub(":.*$", "", head[-1L])),
-    c("host", "user-agent", "accept-encoding", "content-length", "x-trace")
+    c("host", "user-agent", "accept-encoding", "x-trace")
   )
-  expect_true("Content-Length: 0" %in% head)
   expect_true("X-Trace: trace-1" %in% head)
 })
 
@@ -572,6 +571,12 @@ test_that("the chain applies the status table on the wire", {
           policy,
           request
         )
+        if (cross && method == "POST" && status %in% c(307L, 308L)) {
+          expect_s3_class(r, "ssrfr_refusal")
+          expect_identical(r$code, "redirect-body", label = label)
+          expect_identical(r$hop, 2L, label = label)
+          next
+        }
         expect_identical(r$status, 200L, label = label)
         echo <- echo_of(r)
         want_method <- if (status %in% c(307L, 308L)) {

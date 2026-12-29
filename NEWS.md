@@ -2,6 +2,8 @@
 
 ## Changes that can stop working code
 
+* A `307` or `308` redirect to another origin (a `301` or `302` after methods but `POST`) of a request with a body is refused as `"redirect-body"`, a new reason code (#77).
+* `ssrf_vocabulary("reason_codes")` is now version 2, with `"redirect-body"` (#77).
 * A redirect between `example.com` and `example.com.` now goes to another origin, so only the header fields in `carry` go along (#76).
 
 # ssrfr 1.1.0

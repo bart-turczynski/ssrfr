@@ -14,7 +14,16 @@
 #   literal     check_literal()'s record, for a literal step 6 passed
 #   resolution  resolve_hop()'s list, for a name that was looked up
 # `late` says whether the hop's time has run out, which resolve_hop() asks.
-check_hop <- function(hop, policy, resolve = TRUE, late = never_late) {
+# `body_blocks` says that the hop is a redirect that keeps its method and loses
+# its body (redirect_plan(), R/redirect.R). It refuses as `redirect-body` after
+# every check that needs no lookup, and instead of the lookup (§2.3).
+check_hop <- function(
+  hop,
+  policy,
+  resolve = TRUE,
+  late = never_late,
+  body_blocks = FALSE
+) {
   out <- host_policy(hop, policy)
   out$validated <- character()
   if (!is.null(out$finding)) {
@@ -24,7 +33,16 @@ check_hop <- function(hop, policy, resolve = TRUE, late = never_late) {
     out$literal <- check_literal(hop, policy)
     out$finding <- out$literal$finding
     out$validated <- out$literal$validated
-  } else if (resolve) {
+  }
+  if (is.null(out$finding) && body_blocks) {
+    out$finding <- new_finding(
+      "redirect-body",
+      7L,
+      host = hop$host,
+      check = "redirect"
+    )
+    out$validated <- character()
+  } else if (is.null(out$literal) && resolve) {
     out$resolution <- resolve_hop(hop, policy, late)
     out$finding <- out$resolution$finding
     out$validated <- out$resolution$validated

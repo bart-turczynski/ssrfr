@@ -83,6 +83,7 @@ test_that("fullwidth separators in a host refuse as parse whatever rurl says", {
   # the separator mapped to ASCII, which the serialization then carries. The
   # refusal still comes from the parse boundary, the two parsers'
   # disagreement or libcurl's own failure.
+  whole <- dep_rurl_parse("http://a.example/")
   mapped <- function(url) {
     chartr("＃／？：", "#/?:", sub("^http://([^/]*)/$", "\\1", url))
   }
@@ -94,7 +95,9 @@ test_that("fullwidth separators in a host refuse as parse whatever rurl says", {
         layer3_annotation_state = "not-applicable"
       )
     },
-    dep_rurl_parse = function(url) list(host = mapped(url), is_ip_host = FALSE),
+    dep_rurl_parse = function(url) {
+      modifyList(whole, list(host = mapped(url), is_ip_host = FALSE))
+    },
     dep_rurl_serialize = function(url) paste0("http://", mapped(url), "/")
   )
   for (url in urls) {
@@ -114,6 +117,7 @@ test_that("fullwidth separators in a host refuse as parse whatever rurl says", {
 # gates, whatever that address is. With no host from libcurl either, a web URL
 # still refuses.
 test_that("a parse that passes with no host refuses as parse", {
+  whole <- dep_rurl_parse("http://a.example/")
   local_mocked_bindings(
     dep_nslookup = function(query) stop("resolver called"),
     dep_rurl_verdicts = function(url) {
@@ -124,7 +128,7 @@ test_that("a parse that passes with no host refuses as parse", {
       )
     },
     dep_rurl_parse = function(url) {
-      list(host = NA_character_, is_ip_host = FALSE)
+      modifyList(whole, list(host = NA_character_, is_ip_host = FALSE))
     },
     dep_rurl_serialize = function(url) url
   )

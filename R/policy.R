@@ -434,10 +434,11 @@ rule_host <- function(name) {
 }
 
 # Whether rule_host()'s probe parsed with the whole name as its host: the
-# syntax verdict passed, a host was read, the probe port and the empty path
-# survived, and no userinfo, query or fragment appeared.
+# syntax verdict passed, the scheme and a host were read, the probe port and the
+# empty path survived, and no userinfo, query or fragment appeared.
 rule_host_whole <- function(p, verdicts) {
   identical(verdicts$layer1, "pass") &&
+    identical(p$scheme, "http") &&
     !is.na(p$host) &&
     identical(as.character(p$port), "1") &&
     identical(p$path, "/") &&

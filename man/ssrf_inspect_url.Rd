@@ -40,8 +40,10 @@ both.}
 classification), or \code{NA}.}
 \item{\code{detail}}{Operator detail for \code{code} or \code{cause}: the address
 category, embedding kind or provider-endpoint kind behind a code, or
-which resolution failure. \code{gate} names the check that refused and
-\code{tier} its rank, a lower one winning, as \code{ssrfr}'s design
+which resolution failure. For a provider endpoint found inside another
+address, \code{endpoint} is its address and \code{prefix_length} the length of
+the NAT64 prefix in front of it. \code{gate} names the check that refused
+and \code{tier} its rank, a lower one winning, as \code{ssrfr}'s design
 specification numbers them.}
 \item{\code{layer}}{\code{"L0"} or \code{"L1"}, the layer inspected.}
 \item{\code{url}}{The URL for display, as \code{rurl} writes it, without
@@ -103,7 +105,9 @@ or on its serialization; a single trailing root dot is no empty label.
 Checks run in the order of a guarded hop, and the first one that applies
 names the reason code: the length limit and the parse, the scheme, embedded
 credentials, the port, an ambiguous numeric host spelling, the hostname
-rules, and the address rules.
+rules, and the address rules. A scheme other than \code{http} and \code{https} comes
+before the two checks of the labels, so \verb{ftp://evil.example../} is
+\code{"scheme"}; one that only the policy leaves out comes after them.
 A relative reference, such as a redirect's \code{Location}, is resolved against
 \code{base} first.
 

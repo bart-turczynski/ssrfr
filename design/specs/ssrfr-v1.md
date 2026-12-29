@@ -1223,7 +1223,7 @@ domain-to-ASCII fails", pending `RURL-vicyvlvh`; narrowed by the maintainer on
 2026-09-30; `SSRF-imtdxdym`).
 
 A host carrying an empty label refuses as `parse` at the parse boundary (§12
-step 2), before steps 3–6: `evil.example..`, `evil..example`, `.evil.example`,
+step 2), before steps 3–6 but after `rurl`'s scheme verdict (below): `evil.example..`, `evil..example`, `.evil.example`,
 and a host whose empty label appears only after UTS #46 mapping, such as one
 ending in two ideographic full stops or holding a label of only ignored code
 points (`evil.example.\u{00AD}.`). One trailing root dot after a non-empty
@@ -1239,6 +1239,16 @@ P0121–P0126 and P0136), rather than splitting labels itself (§4). `rurl`
 P0127–P0135); a later `rurl` admits it, and only the serialization carries the
 diagnostic **[verified]** (rurl 3.1.0.9000, 2026-11-02). *Amended 2026-11-02* (was silent, so these hosts skipped
 gates 4 and 5; maintainer decision of 2026-11-02, `SSRF-qopriinc`).
+
+**The scheme verdict comes before both label checks.** The parse boundary reads
+`rurl`'s layer-1 verdict, then its layer-2 verdict, which is about the scheme
+(§4.2), then its diagnostics, for a label that is not a genuine A-label and then
+for an empty one. A URL whose scheme `rurl` does not admit, anything but `http`
+and `https`, therefore refuses as `scheme`, at step 3, whatever its labels are:
+`ftp://a.test../` and `ftp://xn--a.test/` do. The policy's `allow_schemes` is not
+that verdict: it is read after the parse boundary, so under a policy that allows
+only `http`, `https://a.test../` refuses as `parse`. *Amended 2026-12-29* (was
+"before steps 3–6" with no exception; maintainer decision of 2026-12-29, #73).
 
 Case folding MUST be ASCII-only, as WHATWG host processing is, and MUST NOT depend
 on the session locale. `rurl` shipped the Turkish-I defect (`RURL-ugfpuotu`), and

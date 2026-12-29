@@ -38,10 +38,10 @@ Under the default \code{records = FALSE}, what the chain's last call
 returned, told apart by class: the final response, class
 \code{ssrfr_response}, as \code{\link[=ssrf_fetch]{ssrf_fetch()}} describes it; the refusal that
 ended the chain, class \code{ssrfr_refusal}, such as \code{"redirect-limit"},
-\code{"downgrade"} or an address refusal on any hop; or the operational
-failure that ended it, class \code{ssrfr_failure}. A refusal and a failure
-name the hop, and the host and address where they are known, for the
-operator; project them with \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted
+\code{"redirect-body"}, \code{"downgrade"} or an address refusal on any hop; or the
+operational failure that ended it, class \code{ssrfr_failure}. A refusal and a
+failure name the hop, and the host and address where they are known, for
+the operator; project them with \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} before an untrusted
 party sees them. A misuse, such as a request plan that breaks a header
 rule, is the error \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} raises.
 
@@ -70,7 +70,12 @@ ends the chain and is returned as it is, a \code{304} or a \code{302} without
 \code{Location} included. Once the chain has followed the policy's
 \code{max_redirects} redirects, \code{\link[=ssrf_fetch]{ssrf_fetch()}} refuses the next \verb{3xx} as
 \code{"redirect-limit"}, which ends the chain too; the helper keeps no count
-of its own.
+of its own. A redirect to another origin that keeps the method of a request
+with a body ends it as \code{"redirect-body"}, as \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} explains.
+
+Each hop looks its name up again. Over \code{http} nothing proves that the same
+machine answers the next hop, even at the same origin, so send no secrets
+over it.
 
 By default it returns only the last outcome. Under \code{records = TRUE} it
 also returns the record of every hop it prepared, as \code{\link[=ssrf_hop_record]{ssrf_hop_record()}}

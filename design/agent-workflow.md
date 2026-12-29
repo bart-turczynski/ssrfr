@@ -125,7 +125,8 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
   7.0.0), webfakes (>= 1.4.0) and the fleet packages postdate the last
   snapshot inside R 4.1's support window, and rurl comes from a commit until
   CRAN serves its R 4.1 IPv6 fix. `x-floor` (on `.t2-job`) keeps the former
-  `floor-check` unchanged; `.gitlab-ci.yml` has the detail.
+  `floor-check`, and runs the whole suite (`NOT_CRAN`, below); `.gitlab-ci.yml`
+  has the detail.
   It runs with incoming off: `.t2-job` also runs it in `v*` tag pipelines,
   where incoming warns "Insufficient package version"; `t2-ascran` covers it.
 - **No sanitizer leg (`FLEET_SANITIZERS: "false"`).** ssrfr has no compiled
@@ -163,7 +164,7 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
   `tr_TR.ISO8859-9` leg fails the same way, on the literals outside
   Latin-5. The hostile locales, the Latin-5 ones among them, run inside
   `test-locale.R` whatever the leg.
-- **`NOT_CRAN=true` in T1 and the T2 check legs.** The former `verify` ran
+- **`NOT_CRAN=true` in T1, the T2 check legs and `x-floor`.** The former `verify` ran
   its tests with `NOT_CRAN=true` and its check with `NOT_CRAN=false`; now
   one check, with `NOT_CRAN=true`, does both, so the `skip_on_cran()` tests
   (`test-fetch-tls.R`, `test-header.R`) run in it. The T2 check legs also
@@ -173,6 +174,10 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
   run them. T1 also excludes `test-integration.R`, the L4 layer, which runs
   only locally under `SSRFR_INTEGRATION_TESTS` and skips in the T2 legs
   (`r-binding.md` §7). A skipped test still fails T1: `allowed_skips` is empty.
+  `x-floor` skips those three too: `rosv` is not installed there, and the job
+  drops the OSS Index credentials, as the template's own jobs do. It also skips
+  what needs a hostile locale (above) or the built vignette. The rest of the suite
+  passed on R 4.1.3 on 2026-12-29 (#71).
 - **No incoming check before a merge.** T1's check runs with
   `_R_CHECK_CRAN_INCOMING_=false`; the incoming feasibility and URL checks
   the former `verify` ran on every push run in `t2-ascran` (T2 and T3), and

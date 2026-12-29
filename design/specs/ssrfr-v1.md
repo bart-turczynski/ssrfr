@@ -358,6 +358,11 @@ libcurl parses (§4.2). The fragment inheritance RFC 9110 §10.2.2 asks of a use
 agent changes only the reference, never the target URI, and `ssrfr` does not
 perform it.
 
+The URL is exact as handed to libcurl. libcurl 8.14.1 leaves out an empty query
+when it writes the request line: for `http://example.com/x?` it asks for `/x`.
+Other versions tried, before and after it, ask for `/x?`. Host and path are the
+same either way, so `ssrfr` accepts both. *Added 2026-12-29* (#79).
+
 Binding the full URL closes the substitution surface. The path is not an
 independently authorized network target: for `http`/`https` it cannot be one, and
 the CRLF-in-selector chain that reaches Redis is a `gopher://` property removed by

@@ -1738,6 +1738,8 @@ answered <- function(status, location, request = list(), policy, url = NULL) {
 # §2.3's table of the hops that stop, written out: a redirect to another origin
 # of a request with a body. An empty body is a body, and `post` is not `POST`.
 test_that("a hop that keeps its method but not its body is refused", {
+  # All 240 cases; the tests below run on CRAN too.
+  skip_on_cran()
   seen <- mock_answers("93.184.216.34")
   policy <- ssrf_policy()
   stops <- list(

@@ -122,8 +122,9 @@ A redirect to another origin (another scheme, host or port) sends no body
 and drops every header field but those \code{carry} nominated; \code{Authorization},
 \code{Proxy-Authorization} and \code{Cookie} never cross. \code{example.com} and
 \code{example.com.}, with a dot at the end, are two hosts here, so two origins.
-A hop that sends no body drops the fields that describe one, such as
-\code{Content-Type} and \code{Content-MD5}, even when nominated. The binding's
+The fields that describe a body, such as \code{Content-Type} and \code{Content-MD5},
+never cross either, even when nominated. At the same origin they go after a
+\code{303}, and after a \code{301} or \code{302} that turns \code{POST} into \code{GET}. The binding's
 \code{redirect} field records what was dropped.
 
 When a redirect to another origin keeps the method of a request that has a

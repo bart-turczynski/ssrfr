@@ -5,8 +5,8 @@
 * A `307` or `308` redirect to another origin (a `301` or `302` after methods but `POST`) of a request with a body is refused as `"redirect-body"`, a new reason code (#77).
 * `ssrf_vocabulary("reason_codes")` is now version 2, with `"redirect-body"` (#77).
 * A redirect between `example.com` and `example.com.` now goes to another origin, so only the header fields in `carry` go along (#76).
-* An `IPv6` address that has the `IPv4` address of a cloud-metadata endpoint where NAT64 puts it is now refused as `"cloud-metadata"`, whatever its prefix; `detail` names the `endpoint` and the `prefix_length` (#80).
-* A redirect hop without a body no longer carries `Content-MD5` (#78).
+* An `IPv6` address that has the `IPv4` address of a cloud-metadata endpoint where NAT64 puts it is now refused as `"cloud-metadata"`, whatever its prefix (#80).
+* A redirect that drops the body now drops `Content-MD5` too, as it does `Content-Type` (#78).
 
 # ssrfr 1.1.0
 

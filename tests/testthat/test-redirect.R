@@ -1634,7 +1634,11 @@ test_that("a dropped body takes every field that describes it", {
   bare <- modifyList(plan, list(method = "GET", body = NULL))
   out <- redirect_plan(bare, 303L, cross_origin = FALSE)
   expect_named(out$plan$headers, "X-Trace")
-  # A kept body keeps them.
+  # A hop to the same origin that keeps the method keeps them, with a body and
+  # without one.
+  bare <- modifyList(plan, list(method = "GET", body = NULL))
+  out <- redirect_plan(bare, 307L, cross_origin = FALSE)
+  expect_identical(out$plan$headers, plan$headers)
   out <- redirect_plan(plan, 307L, cross_origin = FALSE)
   expect_identical(out$plan$headers, plan$headers)
 })

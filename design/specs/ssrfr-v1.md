@@ -509,10 +509,12 @@ again with a list of changes, and leaving out the content while keeping the meth
 is not among them; the Fetch Standard §4.5 stops with a network error when it
 cannot send the body again.
 
-**A hop without a body sends no field that describes one.** This holds for a 303,
-for a `POST` after a 301 or 302, and for every hop to another origin: such a hop
-MUST drop each of these fields, nominated or not, whether or not the previous plan
-had a body, and whatever the new method is, a `GET` after a 303 included:
+**The fields that describe a body go with it.** This holds for a 303, for a `POST`
+after a 301 or 302, and for every hop to another origin, and for no other hop: a
+hop to the same origin that keeps the method keeps its plan whole, these fields
+included, even when the plan has no body. A hop it holds for MUST drop each of
+these fields, nominated or not, whether or not the previous plan had a body, and
+whatever the new method is, a `GET` after a 303 included:
 `Content-Type`, `Content-Encoding`, `Content-Language`, `Content-Location`,
 `Content-Length` (the transport's own, never in a plan), `Content-Range`,
 `Content-Disposition`, `Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`
@@ -3452,8 +3454,9 @@ address MUST have the carried value extracted and classified independently. The
 carried value is not always the destination: IPv4-mapped and NAT64 forms carry
 the address the connection reaches, while the 6to4 `V4ADDR`, Teredo's server and
 client fields and the ISATAP locator are tunnel underlay (§5.1). The refusal is
-the same either way, and its code names the embedding kind (§6.5). A
-registry-driven "globally reachable" flag does **not** cover this: IANA correctly
+the same either way, and its code follows the precedence of §6.5: `cloud-metadata`
+where gate 2 comes first, else the embedding kind. *Corrected 2026-12-29* (was
+"names the embedding kind"; #80). A registry-driven "globally reachable" flag does **not** cover this: IANA correctly
 marks the NAT64 well-known prefix as globally reachable, because it maps onto
 global IPv4 — so the wrapper is reachable while what it *wraps* may not be.
 In `ssrfr`, `raddr` extracts and `ssrfr` evaluates both (§5.2).

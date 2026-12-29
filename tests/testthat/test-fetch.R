@@ -1975,7 +1975,13 @@ test_that("an empty query is sent or left out, and changes nothing else", {
       loopback_policy(server$port)
     )
     expect_identical(r$status, 200L, label = path)
-    recorded_head(server)[[1L]]
+    head <- recorded_head(server)
+    expect_identical(
+      head[startsWith(head, "Host:")],
+      paste0("Host: ", pinned_host, ":", server$port),
+      label = path
+    )
+    head[[1L]]
   }
   expect_true(asks("/x?") %in% c("GET /x HTTP/1.1", "GET /x? HTTP/1.1"))
   expect_identical(asks("/x?a"), "GET /x?a HTTP/1.1")

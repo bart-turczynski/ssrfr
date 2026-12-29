@@ -124,8 +124,9 @@ look_at_limits <- function() {
 #' and drops every header field but those `carry` nominated; `Authorization`,
 #' `Proxy-Authorization` and `Cookie` never cross. `example.com` and
 #' `example.com.`, with a dot at the end, are two hosts here, so two origins.
-#' A hop that sends no body drops the fields that describe one, such as
-#' `Content-Type` and `Content-MD5`, even when nominated. The binding's
+#' The fields that describe a body, such as `Content-Type` and `Content-MD5`,
+#' never cross either, even when nominated. At the same origin they go after a
+#' `303`, and after a `301` or `302` that turns `POST` into `GET`. The binding's
 #' `redirect` field records what was dropped.
 #'
 #' When a redirect to another origin keeps the method of a request that has a

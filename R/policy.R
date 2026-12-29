@@ -49,10 +49,12 @@
 #' For provider endpoints `ssrfr` needs no such entry. It refuses the `IPv4`
 #' address of one wherever NAT64 can put it in an `IPv6` address (RFC 6052),
 #' whatever the prefix is, as `"cloud-metadata"`: `2001:db8::a9fe:a9fe` carries
-#' `169.254.169.254`, for example. `detail$endpoint` and `detail$prefix_length`
-#' say what was found. No range and no entry of `allow_provider_endpoints`
-#' reopens such an address, only the endpoint itself. By chance, about one
-#' address in 89 million is refused for this.
+#' `169.254.169.254`, for example. No range and no entry of
+#' `allow_provider_endpoints` reopens such an address, only the endpoint itself.
+#' By chance, about one address in 89 million is refused for this. When only
+#' this search finds the endpoint, `detail$endpoint` and `detail$prefix_length`
+#' say what was found; a form that `ssrfr` knows by its prefix, such as
+#' `64:ff9b::/96`, refuses without them.
 #'
 #' The range `64:ff9b:1::/48`, for NAT64 inside one network, is refused unless
 #' `allow_ranges` opens it. `ssrfr` reads the `IPv4` address in it as for a

@@ -339,12 +339,31 @@ with `ssrf_extract_sensitive()` (§6.10). *Amended 2026-12-18.*
 - the validated address set, and the selected pinned address
 - the TLS verification settings, which MUST remain bound to the hostname (INV-9)
 
-Two origins are the same when their schemes are equal, their hosts are equal
-after §5.0's hostname normalization (IDNA A-label, ASCII-lowercased, one
-trailing root dot removed), and their effective ports are equal, an omitted port
-counting as the scheme's default. This is the equality INV-8 and §2.6 apply;
-`EXAMPLE.com` and `example.com.:443` are the same `https` origin as
-`example.com`. *Ratified 2026-09-25* (`SSRF-qttneqxp`).
+Two origins are the same when their schemes are equal, their hosts are equal and
+their effective ports are equal. This is the equality INV-8 and §2.6 apply.
+*Ratified 2026-09-25* (`SSRF-qttneqxp`); how two hosts are compared is
+**proposed 2026-12-29** (#76; was "equal after §5.0's hostname normalization
+(IDNA A-label, ASCII-lowercased, one trailing root dot removed)", with
+`example.com.:443` as an example of the same origin):
+
+- **A name** is compared as its IDNA A-label, ASCII-lowercased, with a trailing
+  root dot kept. So `EXAMPLE.com` and `example.com` are one host, while
+  `example.com` and `example.com.` are two, whichever of them redirects to the
+  other. The names compared are those of the parsed host, so a last dot written
+  `%2E` or `。` (U+3002) is that same dot.
+- **An address literal** is compared by value (INV-3). The parse leaves no dot
+  behind one: `10.0.0.1.` is the host `10.0.0.1`.
+- A name and an address literal are never the same host. A host that cannot be
+  read (INV-11) is the same as none, itself included.
+- **The effective port** is unchanged: an omitted port counts as the scheme's
+  default, so `https://example.com` and `https://EXAMPLE.com:443` are one origin.
+
+The dot counts in this comparison and nowhere else. The hostname rules of a
+policy (§5.0), the DNS question (§5.0) and the pin (INV-6) treat both spellings
+as they did before. Reason: RFC 9110 §4.3.1 calls two origins distinct when their
+hosts differ, and §4.2.3 normalizes the case and the default port, not the dot;
+the URL Standard §3.1 calls the two names not equivalent and typically treated as
+distinct; the `Host` field a server receives differs too.
 
 **Request data** — carried, not authorized:
 

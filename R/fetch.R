@@ -35,7 +35,8 @@ connected_cause <- function(error) {
 #' environment says, redirects are not followed, and the request goes over
 #' HTTP/1.1 on a new connection that no other request uses. It is closed when
 #' the fetch returns, except that some versions of libcurl keep an `https`
-#' connection open until R's garbage collector runs.
+#' connection open until R's garbage collector runs. Since no proxy is used, a
+#' `Proxy-Authorization` field goes to the server itself. Leave it out.
 #'
 #' A binding is single-use. `ssrf_fetch()` spends it on entry, so a second
 #' call with the same binding is an error of class
@@ -65,7 +66,9 @@ connected_cause <- function(error) {
 #' another address. An attempt that ran out of time before libcurl began to
 #' connect has nothing to confirm, and counts as a connection that timed out.
 #' From version 8.21 on, libcurl no longer says enough to tell that apart, and
-#' such a fetch fails as `"pin-mismatch"` too.
+#' such a fetch fails as `"pin-mismatch"` too. So does one whose URL has `%00`
+#' in its user name or password, under a policy with `allow_userinfo = TRUE`:
+#' libcurl refuses such a login before it connects, and nothing is sent.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a
@@ -186,12 +189,16 @@ connected_cause <- function(error) {
 #'   A failure carries `cause`, from `ssrf_vocabulary("causes")`:
 #'   `"connect-failed"`, `"timeout"`, `"tls-failed"`, `"pin-mismatch"`,
 #'   `"response-too-large"` or `"protocol-error"`. Its `detail` lists each
-#'   address tried and how the attempt ended, and names the limit that was
-#'   reached; when every address failed or ran into `connect_timeout`,
-#'   `detail$check` is `"failover-exhausted"` and no limit is named. A
-#'   `"response-too-large"` failure whose `detail$check` is `"decoded-bytes"`
-#'   (the body exceeded `max_response_size`) also carries `detail$status`, the
-#'   final response's status, which `binding$state$status` records too, and
+#'   address tried and how the attempt ended. `detail$check` names the check
+#'   that ended the fetch, and `detail$limit` the limit that was reached, as the
+#'   argument of [ssrf_policy()] that sets it. When every address failed or ran
+#'   into `connect_timeout` before `total_timeout` was over, `detail$check` is
+#'   `"failover-exhausted"` and no limit is named. `detail$callback` is there
+#'   only when a function of `ssrfr`'s own, which libcurl calls during the
+#'   transfer, failed, and names each that did. A `"response-too-large"` failure
+#'   whose `detail$check` is `"decoded-bytes"` (the body exceeded
+#'   `max_response_size`) also carries `detail$status`, the final response's
+#'   status, which `binding$state$status` records too, and
 #'   `detail$observed_bytes`, the decoded body bytes read when it passed the
 #'   limit. So a `404` with a large body stays distinguishable from a large
 #'   `200`. A compressed body stopped for its size on the wire
@@ -223,10 +230,15 @@ connected_cause <- function(error) {
 #'   not report the checksum `ssrfr` compares. Both carry the status too: a
 #'   `404` stays a `404` when its body can't be read.
 #'
-#'   The status is left out when libcurl's and the status line's disagree. A
-#'   header limit (`"header"`) records none. A binding whose fetch failed
-#'   records no response and, at these checks, no `Location`, so it is never a
-#'   `from`.
+#'   The status is left out when libcurl reports none, or another than the
+#'   status line's. A header limit (`"header"`) records none. A binding whose
+#'   fetch failed records no response and, at these checks, no `Location`, so it
+#'   is never a `from`.
+#'
+#'   A field of `detail` that a help page or `ssrfr`'s design specification
+#'   names, such as `detail$check`, `detail$limit` or `detail$callback`, keeps
+#'   its name and its meaning. Any other field is for people to read and can
+#'   change in any version. The same holds for the `detail` of a refusal.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.

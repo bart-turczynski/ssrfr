@@ -39,12 +39,16 @@ the default policy a response has neither field.
 A failure carries \code{cause}, from \code{ssrf_vocabulary("causes")}:
 \code{"connect-failed"}, \code{"timeout"}, \code{"tls-failed"}, \code{"pin-mismatch"},
 \code{"response-too-large"} or \code{"protocol-error"}. Its \code{detail} lists each
-address tried and how the attempt ended, and names the limit that was
-reached; when every address failed or ran into \code{connect_timeout},
-\code{detail$check} is \code{"failover-exhausted"} and no limit is named. A
-\code{"response-too-large"} failure whose \code{detail$check} is \code{"decoded-bytes"}
-(the body exceeded \code{max_response_size}) also carries \code{detail$status}, the
-final response's status, which \code{binding$state$status} records too, and
+address tried and how the attempt ended. \code{detail$check} names the check
+that ended the fetch, and \code{detail$limit} the limit that was reached, as the
+argument of \code{\link[=ssrf_policy]{ssrf_policy()}} that sets it. When every address failed or ran
+into \code{connect_timeout} before \code{total_timeout} was over, \code{detail$check} is
+\code{"failover-exhausted"} and no limit is named. \code{detail$callback} is there
+only when a function of \code{ssrfr}'s own, which libcurl calls during the
+transfer, failed, and names each that did. A \code{"response-too-large"} failure
+whose \code{detail$check} is \code{"decoded-bytes"} (the body exceeded
+\code{max_response_size}) also carries \code{detail$status}, the final response's
+status, which \code{binding$state$status} records too, and
 \code{detail$observed_bytes}, the decoded body bytes read when it passed the
 limit. So a \code{404} with a large body stays distinguishable from a large
 \code{200}. A compressed body stopped for its size on the wire
@@ -76,10 +80,15 @@ unpacks with, because all it has were in use, or this version of R does
 not report the checksum \code{ssrfr} compares. Both carry the status too: a
 \code{404} stays a \code{404} when its body can't be read.
 
-The status is left out when libcurl's and the status line's disagree. A
-header limit (\code{"header"}) records none. A binding whose fetch failed
-records no response and, at these checks, no \code{Location}, so it is never a
-\code{from}.
+The status is left out when libcurl reports none, or another than the
+status line's. A header limit (\code{"header"}) records none. A binding whose
+fetch failed records no response and, at these checks, no \code{Location}, so it
+is never a \code{from}.
+
+A field of \code{detail} that a help page or \code{ssrfr}'s design specification
+names, such as \code{detail$check}, \code{detail$limit} or \code{detail$callback}, keeps
+its name and its meaning. Any other field is for people to read and can
+change in any version. The same holds for the \code{detail} of a refusal.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting
@@ -90,7 +99,8 @@ Certificate verification is never weakened, no proxy is used whatever the
 environment says, redirects are not followed, and the request goes over
 HTTP/1.1 on a new connection that no other request uses. It is closed when
 the fetch returns, except that some versions of libcurl keep an \code{https}
-connection open until R's garbage collector runs.
+connection open until R's garbage collector runs. Since no proxy is used, a
+\code{Proxy-Authorization} field goes to the server itself. Leave it out.
 }
 \details{
 A binding is single-use. \code{ssrf_fetch()} spends it on entry, so a second
@@ -121,7 +131,9 @@ address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
 another address. An attempt that ran out of time before libcurl began to
 connect has nothing to confirm, and counts as a connection that timed out.
 From version 8.21 on, libcurl no longer says enough to tell that apart, and
-such a fetch fails as \code{"pin-mismatch"} too.
+such a fetch fails as \code{"pin-mismatch"} too. So does one whose URL has \verb{\%00}
+in its user name or password, under a policy with \code{allow_userinfo = TRUE}:
+libcurl refuses such a login before it connects, and nothing is sent.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a

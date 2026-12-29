@@ -1,6 +1,6 @@
 ---
 status: shipped
-version: 1.6.0-draft
+version: 1.7.0-draft
 date: 2026-09-25
 tracking: SSRF-xrlijlqq, SSRF-ibxdyzcy
 ---
@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. None remains since 2026-12-26 (§8 item 39). *Amended 2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since 2026-12-29 (§8 item 40). *Amended 2026-12-29* (was "None remains since 2026-12-26 (§8 item 39)"), *2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -339,12 +339,31 @@ with `ssrf_extract_sensitive()` (§6.10). *Amended 2026-12-18.*
 - the validated address set, and the selected pinned address
 - the TLS verification settings, which MUST remain bound to the hostname (INV-9)
 
-Two origins are the same when their schemes are equal, their hosts are equal
-after §5.0's hostname normalization (IDNA A-label, ASCII-lowercased, one
-trailing root dot removed), and their effective ports are equal, an omitted port
-counting as the scheme's default. This is the equality INV-8 and §2.6 apply;
-`EXAMPLE.com` and `example.com.:443` are the same `https` origin as
-`example.com`. *Ratified 2026-09-25* (`SSRF-qttneqxp`).
+Two origins are the same when their schemes are equal, their hosts are equal and
+their effective ports are equal. This is the equality INV-8 and §2.6 apply.
+*Ratified 2026-09-25* (`SSRF-qttneqxp`); how two hosts are compared is
+*proposed and ratified 2026-12-29* (§8 item 40, #76; was "equal after §5.0's hostname normalization
+(IDNA A-label, ASCII-lowercased, one trailing root dot removed)", with
+`example.com.:443` as an example of the same origin):
+
+- **A name** is compared as its IDNA A-label, ASCII-lowercased, with a trailing
+  root dot kept. So `EXAMPLE.com` and `example.com` are one host, while
+  `example.com` and `example.com.` are two, whichever of them redirects to the
+  other. The names compared are those of the parsed host, so a last dot written
+  `%2E` or `。` (U+3002) is that same dot.
+- **An address literal** is compared by value (INV-3). The parse leaves no dot
+  behind one: `10.0.0.1.` is the host `10.0.0.1`.
+- A name and an address literal are never the same host. A host that cannot be
+  read (INV-11) is the same as none, itself included.
+- **The effective port** is unchanged: an omitted port counts as the scheme's
+  default, so `https://example.com` and `https://EXAMPLE.com:443` are one origin.
+
+The dot counts in this comparison and nowhere else. The hostname rules of a
+policy (§5.0), the DNS question (§5.0) and the pin (INV-6) treat both spellings
+as they did before. Reason: RFC 9110 §4.3.1 calls two origins distinct when their
+hosts differ, and §4.2.3 normalizes the case and the default port, not the dot;
+the URL Standard §3.1 calls the two names not equivalent and typically treated as
+distinct; the `Host` field a server receives differs too.
 
 **Request data** — carried, not authorized:
 
@@ -357,6 +376,11 @@ first-hop URL and a resolved `Location` alike, before serializing the string
 libcurl parses (§4.2). The fragment inheritance RFC 9110 §10.2.2 asks of a user
 agent changes only the reference, never the target URI, and `ssrfr` does not
 perform it.
+
+The URL is exact as handed to libcurl. libcurl 8.14.1 leaves out an empty query
+when it writes the request line: for `http://example.com/x?` it asks for `/x`.
+Other versions tried, before and after it, ask for `/x?`. Host and path are the
+same either way, so `ssrfr` accepts both. *Added 2026-12-29* (#79).
 
 Binding the full URL closes the substitution surface. The path is not an
 independently authorized network target: for `http`/`https` it cannot be one, and
@@ -436,19 +460,74 @@ The deterministic v1 transformation is:
 
 | Status | Next-hop method and body |
 |---|---|
-| 301 or 302 | `POST` becomes `GET` and its body is dropped; other methods are preserved |
+| 301 or 302 | `POST` becomes `GET` and its body is dropped; every other method is preserved with its body, subject to the cross-origin rule below |
 | 303 | `HEAD` remains `HEAD`; every other method becomes `GET`; the body is dropped |
 | 307 or 308 | method and body are preserved, subject to the cross-origin rule below |
 
 This is the behavior `ssrfr` chooses from RFC 9110 §15.4. The RFC permits, rather
 than requires, the historical POST-to-GET transformation for 301 and 302; 307 and
-308 prohibit changing the method during automatic redirection. Whenever the body
-is dropped, whether by a method transformation or by the cross-origin rule below,
-fields describing that body (`Content-Type`, `Content-Encoding`,
-`Content-Language`, `Content-Length`, and the other content-specific fields RFC
-9110 §15.4 names) MUST also be dropped. Nomination as carryable does not survive
-the body it describes: a cross-origin 307 or 308 therefore sends the preserved
-method with neither the body nor a nominated `Content-Type`.
+308 prohibit changing the method during automatic redirection. Methods are compared
+byte for byte (RFC 9110 §9.1), so `post` is not `POST`.
+
+**A body that cannot go along stops the hop.** *Proposed and ratified
+2026-12-29* (§8 item 40, #77; was "a
+cross-origin 307 or 308 therefore sends the preserved method with neither the body
+nor a nominated `Content-Type`"). A redirect hop refuses as `redirect-body` (§6.5)
+when all three of these hold:
+
+1. the hop goes to another origin than the previous hop's;
+2. the plan of the previous hop has a body;
+3. the status keeps the method: it is 307 or 308, or it is 301 or 302 and the
+   method is not `POST`.
+
+A plan has a body when its `body` is not `NULL`. An empty body, of no bytes, is a
+body and stops the hop like any other. A 303 stops no hop, not even one whose
+method is `GET` already: it asks for a new `GET` in place of the request (RFC
+9110 §15.4.4), not for the request again. So every case is one of these:
+
+| Status, and method of the previous hop | Same origin | Another origin, plan without a body | Another origin, plan with a body |
+|---|---|---|---|
+| 301 or 302, `POST` | `GET`, no body | `GET`, no body | `GET`, no body |
+| 301 or 302, any other method | same method, the body if there is one | same method, no body | refused, `redirect-body` |
+| 303, `HEAD` | `HEAD`, no body | `HEAD`, no body | cannot occur: a `HEAD` plan has no body |
+| 303, any other method | `GET`, no body | `GET`, no body | `GET`, no body |
+| 307 or 308, any method | same method, the body if there is one | same method, no body | refused, `redirect-body` |
+
+The refusal is the last check that needs no lookup. The errors and refusals that
+came before a lookup keep their order and their codes: steps 1 to 5 of §12, then
+the check of the inherited plan under this hop's policy (an error, §2.5), then
+step 6 and, for an address literal, step 8. Only a hop that passes all of them is
+refused as `redirect-body`, and then no name is looked up. The refusal names the
+host, no address, and the step 7 it stops short of; its check is `redirect`. As
+for any refusal at `prepare` there is no binding, so a hop record of it has no
+`redirect` (§6.8), and `from` stays referenceable (§2.5). No policy field and no
+nomination admits such a hop. A caller that wants the body to go to the new
+address starts a new chain there, with a request of its own.
+
+Reason: the body may hold a secret, so it stays (below). What would be left is not
+the request the caller made: RFC 9110 §15.4 has a client send the original request
+again with a list of changes, and leaving out the content while keeping the method
+is not among them; the Fetch Standard §4.5 stops with a network error when it
+cannot send the body again.
+
+**The fields that describe a body go with it.** This holds for a 303, for a `POST`
+after a 301 or 302, and for every hop to another origin, and for no other hop: a
+hop to the same origin that keeps the method keeps its plan whole, these fields
+included, even when the plan has no body. A hop it holds for MUST drop each of
+these fields, nominated or not, whether or not the previous plan had a body, and
+whatever the new method is, a `GET` after a 303 included:
+`Content-Type`, `Content-Encoding`, `Content-Language`, `Content-Location`,
+`Content-Length` (the transport's own, never in a plan), `Content-Range`,
+`Content-Disposition`, `Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`
+and `Last-Modified`. No other field is dropped for this reason. *Proposed
+and ratified 2026-12-29* (§8 item 40, #78; was "fields describing that body (`Content-Type`,
+`Content-Encoding`, `Content-Language`, `Content-Length`, and the other
+content-specific fields RFC 9110 §15.4 names)"): the list is written out, and
+`Content-MD5` is on it, which RFC 2616 §14.15 defines as a digest of the
+entity-body. RFC 9110 §15.4 gives its own list as "including (but not limited
+to)" and names `Digest`, a field of the same kind. Not on the list: `ETag`, which
+describes a response, and `Want-Digest`, `Want-Content-Digest` and
+`Want-Repr-Digest`, which ask for something in the response.
 
 **On a redirect hop the request plan is inherited, not re-supplied.** Exactly one
 of `request` and `from` is required. `request` supplies the first-hop plan and
@@ -467,7 +546,8 @@ that the field contains no credential or origin-scoped secret.
 
 `Authorization`, `Proxy-Authorization`, and `Cookie` are permanently
 non-carryable, case-insensitively, and nomination MUST NOT override that rule. A
-body is also non-carryable across origins in v1. Transport-controlled routing and
+body is also non-carryable across origins in v1: a hop whose method needs it is
+refused (above). Transport-controlled routing and
 framing fields MUST NOT be accepted as caller-supplied headers at all, matched
 case-insensitively: `Host`, `Connection`, `Proxy-Connection`, `Keep-Alive`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Content-Length`,
@@ -1008,7 +1088,7 @@ differently and MUST be separately testable.
 | 1a. Outer reachability | address | `raddr` fact | outer category is `multicast` or `addr_global_reachability(addr)` is `FALSE` | 4 |
 | 1b. Indeterminate reachability | address | `raddr` fact | reachability is `NA` for a non-multicast outer address or for any embedding | 1 |
 | 1c. Embedded reachability | address | `raddr` fact | any row of `addr_embeddings(addr)` is `FALSE` | 1 |
-| 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table | 4, reopened only by `allow_provider_endpoints` (§5.0) |
+| 2. Provider endpoints | address | built-in `ssrfr` data | the address is in the provider-endpoint table, or carries one that is (below) | 4, reopened only by `allow_provider_endpoints` (§5.0); 1 for one that is carried |
 | 3. Range rules | address | caller policy | the address, or an address embedded in it, matches `deny_ranges` | 2 |
 | 4. Hostname rules | hostname | caller policy | matches `deny_hosts` | 2 |
 | 5. Metadata hostnames | hostname | built-in `ssrfr` data | matches the built-in metadata hostname list | 4 |
@@ -1032,7 +1112,8 @@ operator's network-specific prefix (RFC 6052 §2.2) is invisible in the address,
 so an address under one is graded as its outer address only. `raddr` can read an
 address under a prefix the caller asserts, but v1 exposes no policy field for it.
 `ssrfr`'s embedding guarantee is limited to recognized prefixes and MUST be
-documented that way. In the local-use range `64:ff9b:1::/48` `raddr` reads the
+documented that way. For the addresses of provider endpoints, and for no others,
+gate 2 closes this residual (*ratified 2026-12-29*, #80, below). In the local-use range `64:ff9b:1::/48` `raddr` reads the
 layout of a 48-bit prefix only. The range is refused by default; for an operator
 who uses a longer prefix there and opens the range, the embedded address is misread,
 which MUST be documented too (*noted 2026-12-26*, #58).
@@ -1074,6 +1155,73 @@ tunnel underlay, not a destination (INV-13, corollary), so
 `2002:a9fe:a9fe::1` refuses as `6to4`, not `cloud-metadata`. *Amended
 2026-09-25* (was "every row"; `SSRF-qttneqxp`).
 
+**A provider endpoint under any NAT64 prefix.** *Proposed and ratified
+2026-12-29* (§8 item 40, #80). An IPv6 address does not show whether
+a network operator translates it, or which prefix the operator chose. So gate 2
+also reads each IPv6 address as a translator would under every prefix length that
+RFC 6052 §2.2 allows. Bit 0 is the most significant, and the bits are read in the
+order given:
+
+| Prefix length | Where the IPv4 address stands |
+|---|---|
+| 32 | bits 32–63 |
+| 40 | bits 40–63, then 72–79 |
+| 48 | bits 48–63, then 72–87 |
+| 56 | bits 56–63, then 72–95 |
+| 64 | bits 72–103 |
+| 96 | bits 96–127 |
+
+The address refuses as `cloud-metadata`, at gate 2 and tier 1, when one of these
+six IPv4 addresses is an address of the provider-endpoint table.
+
+- **Nothing else in the address counts:** not the bits before the IPv4 address,
+  the prefix, nor those after it, the suffix, nor bits 64–71. RFC 6052 §2.2 says
+  that bits 64–71 MUST be zero in an address that is formed. But its rule for
+  taking the IPv4 address out (§2.3) removes them without looking at them, and it
+  tells a translator to ignore a suffix that is not zero. A translator may
+  therefore accept an address in which they are set, and `ssrfr` refuses it. The
+  same holds at length 96, where they belong to the prefix.
+- **Every IPv6 address is read so,** whatever its category and wherever it comes
+  from: a literal, an answer of the resolver, a redirect. An IPv4 address is not.
+- **An address that is itself in the table is not read so.** `fe80::a9fe:a9fe` and
+  `fd00:c1::a9fe:a9fe` have `169.254.169.254` in bits 96–127. They are judged as
+  the rows they are, at tier 4, and `allow_provider_endpoints` reopens them.
+- **It is the last check of tier 1.** An address that tier 1 refuses without it
+  keeps its gate and its code: `2002:a9fe:a9fe::1` is `6to4`,
+  `2001:0:a83f:8110::1`, with a provider endpoint as the Teredo server, is
+  `teredo`, and `64:ff9b:1::a9fe:a9fe` is `nat64`. Being in tier 1, it comes
+  before every check of tiers 2 to 4, `deny_ranges` included.
+- **No allow rule reopens it,** as for the NAT64 forms `raddr` recognizes (§5.0).
+  `allow_provider_endpoints = "169.254.169.254"` reopens that address, not an IPv6
+  address that carries it, and `allow_ranges` reopens neither.
+- **Only gate 2 reads it.** Gates 1b, 1c and 3 go on reading the rows of
+  `addr_embeddings()` alone. A private address, or one in `deny_ranges`, under an
+  operator's own prefix stays the residual named above, because too many ordinary
+  addresses would look like one.
+- **`raddr` takes the IPv4 address out,** not `ssrfr` (§5.2):
+  `addr_nat64_embeddings()`, given the address with bits 64–71 set to zero and,
+  for each length, the prefix the address itself begins with. `ssrfr` first has
+  `raddr` give the 16 octets of the address, and asks for the six readings only
+  when each octet value of one IPv4 address of the table is among them, in any
+  place and any order; a value that the IPv4 address has twice, as `192.0.0.192`
+  has 192 and 0, need be there only once. An address without them has no endpoint
+  at any position, so it passes this check unread. When a call that is made fails, or gives something
+  that is not an IPv4 address, the address refuses as `malformed-address`
+  (INV-11). So when only the six readings fail, only an address with those
+  octets refuses for it; when the octets can't be had, every IPv6 address that
+  gets this far does.
+- The refusal's detail names the endpoint and the prefix length. When several
+  lengths give one, it is the first in the order of the table above.
+
+Cost: with the eight IPv4 addresses in the table, about 1.1 in 100 million
+addresses of `2000::/3` are refused by chance, one in 89,478,912 **[verified]**
+(`design/evidence/2026-12-29-rfc6052-positions.R`). Addresses are not handed out
+at random, though. At length 32 the IPv4 address lies wholly in the first 64 bits,
+so a subnet with such bits is refused whole. And `192.0.0.192`, which is
+`c000:c0` in an IPv6 address, looks like an interface number that a person might
+write: `2001:db8::c000:c0` is refused. The table is kept short for these reasons
+too.
+
 Gate 3 reads the address and every row of `addr_embeddings(addr)`, of any kind,
 as gate 1c does, and refuses as `range-denied` when any of them lies in a deny
 range (INV-13, INV-14). A tunnel's underlay counts here, unlike in gate 2:
@@ -1083,17 +1231,17 @@ only, so it says nothing about the IPv4 address on its own. An operator's own
 NAT64 prefix stays a residual here too: to close it, the operator denies that
 prefix. *Amended 2026-12-26*.
 
-**ISATAP-wrapped provider endpoints are a documented residual.** An ISATAP
-address under a global prefix whose locator is WireServer `168.63.129.16`, such
-as `2600::5efe:a83f:8110`, passes every gate: `raddr` 0.1.2 grades both the outer
-and the embedded address globally reachable **[verified]**
-(`design/evidence/2026-09-25-embedding-kinds.R`). An IPv6 packet to it travels to the locator
-encapsulated as IPv4 protocol 41, not as a TCP connection to the locator's
-services, so it cannot reach WireServer's HTTP endpoint unless that host
-decapsulates tunnel traffic, which nothing documents. `ssrfr` MUST document this
-residual. The verdict vectors carry a 6to4, a Teredo and an ISATAP row wrapping
-a table address, each expecting its embedding kind's code, and a NAT64 wrapper
-of WireServer expecting `cloud-metadata`.
+**ISATAP-wrapped provider endpoints.** *Proposed and ratified 2026-12-29*
+(§8 item 40, #80; was "are a
+documented residual"). An ISATAP address has its locator in bits 96–127, where a
+96-bit prefix has its IPv4 address. So one whose locator is an IPv4 address of the
+table refuses at tier 1 in every case. The code is `isatap` when `raddr` grades
+the locator not globally reachable, as for `169.254.169.254` (gate 1c comes
+first), and `cloud-metadata` for WireServer `168.63.129.16`, whose address is
+globally reachable, as in `2600::5efe:a83f:8110`. This follows from the rule above
+and adds nothing to it. The verdict vectors carry a 6to4, a Teredo and an ISATAP
+row wrapping `169.254.169.254`, each expecting its embedding kind's code, and a
+NAT64 and an ISATAP wrapper of WireServer expecting `cloud-metadata`.
 
 **Gate 5 is justified by endpoint identity, not by missing link-local
 addresses.** A hostname entry is admitted only when current vendor documentation
@@ -1130,7 +1278,7 @@ dimension.
 
 | Tier | Address dimension | Hostname dimension |
 |---|---|---|
-| **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2) | — |
+| **1. Non-overridable** | reachability `NA` except on outer multicast (§5.1); reachability `FALSE` derived from an embedded address (§5.2); a provider endpoint inside another address (§5, gate 2) | — |
 | **2. Caller deny** | `deny_ranges`, for the address and for any address embedded in it (§5, gate 3) | `deny_hosts` |
 | **3. Caller allow** | `allow_ranges` — overrides tier 4 for the matched addresses only | `allow_hosts` — overrides tier 4 for the matched name only |
 | **4. Built-in** | `addr_global_reachability()` is `FALSE`; multicast | the built-in metadata hostname list |
@@ -1223,7 +1371,7 @@ domain-to-ASCII fails", pending `RURL-vicyvlvh`; narrowed by the maintainer on
 2026-09-30; `SSRF-imtdxdym`).
 
 A host carrying an empty label refuses as `parse` at the parse boundary (§12
-step 2), before steps 3–6: `evil.example..`, `evil..example`, `.evil.example`,
+step 2), before steps 3–6 but after `rurl`'s scheme verdict (below): `evil.example..`, `evil..example`, `.evil.example`,
 and a host whose empty label appears only after UTS #46 mapping, such as one
 ending in two ideographic full stops or holding a label of only ignored code
 points (`evil.example.\u{00AD}.`). One trailing root dot after a non-empty
@@ -1239,6 +1387,16 @@ P0121–P0126 and P0136), rather than splitting labels itself (§4). `rurl`
 P0127–P0135); a later `rurl` admits it, and only the serialization carries the
 diagnostic **[verified]** (rurl 3.1.0.9000, 2026-11-02). *Amended 2026-11-02* (was silent, so these hosts skipped
 gates 4 and 5; maintainer decision of 2026-11-02, `SSRF-qopriinc`).
+
+**The scheme verdict comes before both label checks.** The parse boundary reads
+`rurl`'s layer-1 verdict, then its layer-2 verdict, which is about the scheme
+(§4.2), then its diagnostics, for a label that is not a genuine A-label and then
+for an empty one. A URL whose scheme `rurl` does not admit, anything but `http`
+and `https`, therefore refuses as `scheme`, at step 3, whatever its labels are:
+`ftp://a.test../` and `ftp://xn--a.test/` do. The policy's `allow_schemes` is not
+that verdict: it is read after the parse boundary, so under a policy that allows
+only `http`, `https://a.test../` refuses as `parse`. *Amended 2026-12-29* (was
+"before steps 3–6" with no exception; maintainer decision of 2026-12-29, #73).
 
 Case folding MUST be ASCII-only, as WHATWG host processing is, and MUST NOT depend
 on the session locale. `rurl` shipped the Turkish-I defect (`RURL-ugfpuotu`), and
@@ -1318,10 +1476,12 @@ a *known* range or name; it is not a license to permit input the classifier coul
 not decode. Reading it as one would reinstate exactly the malformed-literal
 fail-open that ADR 0001 §3 closed.
 
-*Consequence, recorded 2026-09-24:* `raddr` maps IANA's "Globally Reachable: N/A"
-to `NA`, with no argument that changes it. Four registry blocks carry it: 6to4
-`2002::/16`, Teredo `2001::/32`, and the deprecated `192.88.99.0/24` and ORCHID
-`2001:10::/28` **[verified]** (evidence script, block 2). Every 6to4 and Teredo
+*Consequence, recorded 2026-09-24:* `raddr` maps IANA's "Globally Reachable: N/A",
+and an empty field, to `NA`, with no argument that changes it. Two registry blocks
+say `N/A`: 6to4 `2002::/16` and Teredo `2001::/32`. For the deprecated
+`192.88.99.0/24` and ORCHID `2001:10::/28` the field is empty **[verified]**
+(evidence script, block 2; IANA's registries as read on 2026-12-29). *Corrected
+2026-12-29* (was "Four registry blocks carry it"; #74). Every 6to4 and Teredo
 address therefore refuses at tier 1, whatever it wraps — `2002:808:808::1`, the
 6to4 image of `8.8.8.8`, included — and no allow rule can reach them.
 
@@ -1335,6 +1495,11 @@ destination (the 6to4 V4ADDR is the encapsulating router; Teredo carries
 separate server and client fields). Grading 6to4 by its embedding instead was
 considered and declined on 2026-09-24 (`SSRF-foggmyfe`). The reason codes are `6to4` and `teredo`
 (§6.5).
+
+Where IANA says `True`, `ssrfr` follows it, also for two blocks whose RFCs call
+their addresses non-routable: ORCHIDv2 `2001:20::/28` (RFC 7343 §1) and the drone
+tags `2001:30::/28` (RFC 9374 §1). Gate 1 admits them; `deny_ranges` refuses them.
+*Recorded 2026-12-29* (#80).
 
 ### 5.2 Embeddings belong to `raddr`
 
@@ -1714,13 +1879,24 @@ reference pages list the same set is unchecked.
 | `redirect-limit` | a 3xx arrived after the chain's redirect budget was spent, including any 3xx under `max_redirects = 0` | §2.5, §5.3 |
 | `reserved` | reserved, documentation, benchmarking, IETF-protocol and other special-purpose space no code above names | ADR 0004, superseding ADR 0001 §2.2's `private` for this space |
 
+**Addition, ratified 2026-12-29** (§8 item 40, #77, `reason_codes` version 2).
+
+| Code | Meaning | Source |
+|---|---|---|
+| `redirect-body` | a redirect to another origin keeps the method of a request whose body cannot go along | §2.3 |
+
+The name follows `redirect-limit`, the other code for a redirect that is refused
+for what it asks and not for where it leads.
+
 `unresolvable` and `pin-mismatch` were listed here in the retired guard spec.
 They are operational causes (§6.6), not policy refusals: a DNS failure and a
 connection-integrity failure are not policy decisions, and listing them here
 contradicted §6.2.
 
 **Mapping from `raddr` facts.** When several facts apply, the most specific
-wins: gate 2's `cloud-metadata`, then an embedding kind, then the category. The
+wins: gate 2's `cloud-metadata`, then an embedding kind, then the category; an
+endpoint that only the reading under any NAT64 prefix finds comes after what tier 1
+refuses without it (§5, gate 2; *ratified 2026-12-29*, #80). The
 code names the embedding kind (`nat64`) rather than the decoded category
 (`link-local`) because the consumers already publish the embedding-kind codes;
 the decoded category is carried in operator detail (§6.4).
@@ -2514,6 +2690,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
 | 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
 | 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). Ratified later that day: one helper for one hop at a time, at most 10 in a call, and what §14.1 says about time |
+| 40 | Four amendments for 1.1.0: the trailing root dot counts when two origins are compared (§2.3, #76); a redirect hop that would keep its method and lose its body refuses as the new code `redirect-body` (§2.3, §6.5, §12, INV-8, #77); `Content-MD5` is among the fields that go with a body, and the list is written out (§2.3, #78); a provider endpoint is refused at every position of RFC 6052 under any prefix (§5 gate 2, §5.0, §6.5, #80) | **closed — ratified** 2026-12-29 by the maintainer ("yes, I approve the four rules"; #73, comment of that day): these texts, and with them the name `redirect-body`, an empty body counting as a body, bits 64–71 not being read, and the place of both new checks in the order: `redirect-body` after every other check that needs no lookup, the endpoint under any prefix last in tier 1 |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -2836,6 +3013,16 @@ From 2026-09-30 they are also logged here:
   §6.6 (libcurl 8.21.0 and later; a system without IPv6), INV-10 (settings that move no connection).
 - **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
   fewer than two slashes names no host, so no numeric spelling is looked for in it.
+- **2026-12-29** (#73). §5.0: `rurl`'s scheme verdict comes before the two label
+  checks, as the maintainer decided that day. No behavior changes. Verdict vectors
+  V0582 and V0583.
+- **2026-12-29** (#74, #79, and the note on ORCHIDv2 and drone tags of #80).
+  Corrections and records that change no behavior: §5.1 (which registry blocks say
+  `N/A`, and two that IANA calls globally reachable), §2.3 (an empty query on the
+  wire).
+- **2026-12-29** (#76, #77, #78, #80), proposed and ratified that day. §8 item 40 lists them. Verdict
+  vectors V0199, V0217 and V0223 are superseded by V0584 to V0586, and V0587
+  onward pin the positions. `reason_codes` goes to version 2.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -2932,7 +3119,9 @@ are ordering errors.
                     §2.4), unless that string repeats its base's scheme
                     and names no host; then the hostname dimension of
                     §5.0                                                 (INV-14)
- 7. RESOLVE         exactly once; keep every address the call returns    (INV-4, INV-5)
+ 7. RESOLVE         on a redirect hop whose body cannot go along, refuse as
+                    `redirect-body` instead (§2.3); else exactly once;
+                    keep every address the call returns                  (INV-4, INV-5)
  8. CLASSIFY        every address and each of its embeddings (§5);
                     refuse wholesale on any failure                      (INV-4)
  9. PIN             connect only to a validated address, unambiguously    (INV-6)
@@ -2957,6 +3146,10 @@ a divergence there shows as drift (§7) rather than as a runtime refusal.
 - **Scheme before resolve.** Resolving a `file://` host is wasted work and can
   itself leak (a DNS query to an attacker-controlled zone confirms reachability).
 - **Port before resolve**, same reason.
+- **`redirect-body` before resolve**, and after everything that shows without a
+  lookup, so that a hop with another fault keeps that fault's code. For an address
+  literal, which needs no lookup, step 8 is done first. *Ratified 2026-12-29*
+  (#77).
 - **Classification after resolution, never instead of it.** L0 host-string
   classification does not replace step 8.
 - **Step 11 is not optional but is also not sufficient.** It is a detector; the
@@ -3141,7 +3334,8 @@ inherits it, and the redirect status is the one the transport observed. The
 complete rules — carry allowlist, non-carryable and transport-owned fields,
 refused field syntax, and the 301/302/303/307/308 transformation — are §2.3 and
 are not restated here. `Authorization`, `Proxy-Authorization` and `Cookie` MUST
-NOT be nominated as carryable.
+NOT be nominated as carryable. A hop that would keep its method and lose its body
+is refused (§2.3; *ratified 2026-12-29*, #77).
 
 **Rationale.** A working token-replay PoC was filed against the reference Ruby
 implementation. Its fix, in 1.5.0 (April 2026), strips `authorization` and
@@ -3272,8 +3466,9 @@ address MUST have the carried value extracted and classified independently. The
 carried value is not always the destination: IPv4-mapped and NAT64 forms carry
 the address the connection reaches, while the 6to4 `V4ADDR`, Teredo's server and
 client fields and the ISATAP locator are tunnel underlay (§5.1). The refusal is
-the same either way, and its code names the embedding kind (§6.5). A
-registry-driven "globally reachable" flag does **not** cover this: IANA correctly
+the same either way, and its code follows the precedence of §6.5: `cloud-metadata`
+where gate 2 comes first, else the embedding kind. *Corrected 2026-12-29* (was
+"names the embedding kind"; #80). A registry-driven "globally reachable" flag does **not** cover this: IANA correctly
 marks the NAT64 well-known prefix as globally reachable, because it maps onto
 global IPv4 — so the wrapper is reachable while what it *wraps* may not be.
 In `ssrfr`, `raddr` extracts and `ssrfr` evaluates both (§5.2).

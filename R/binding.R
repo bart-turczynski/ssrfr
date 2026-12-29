@@ -120,11 +120,25 @@ look_at_limits <- function() {
 #'     without a body;
 #'   \item a `307` or `308` keeps the method and the body.
 #' }
-#' A redirect to another origin (another scheme, host or port) drops the
-#' body and every header field but those `carry` nominated; `Authorization`,
-#' `Proxy-Authorization` and `Cookie` never cross. Whenever the body is
-#' dropped, so are the fields that describe it, such as `Content-Type`, even
-#' when nominated. The binding's `redirect` field records what was dropped.
+#' A redirect to another origin (another scheme, host or port) sends no body
+#' and drops every header field but those `carry` nominated; `Authorization`,
+#' `Proxy-Authorization` and `Cookie` never cross. `example.com` and
+#' `example.com.`, with a dot at the end, are two hosts here, so two origins.
+#' The fields that describe a body, such as `Content-Type` and `Content-MD5`,
+#' never cross either, even when nominated. At the same origin they go after a
+#' `303`, and after a `301` or `302` that turns `POST` into `GET`. The binding's
+#' `redirect` field records what was dropped.
+#'
+#' When a redirect to another origin keeps the method of a request that has a
+#' body, even an empty one, the hop is refused as `"redirect-body"`, before the
+#' new name is looked up. That is a `307` or `308`, and a `301` or `302` after
+#' any method but `POST`. To send the body to the new address, start a new
+#' chain there with a `request` of your own.
+#'
+#' Each hop looks its name up again, so one origin can be two machines. Over
+#' `http` nothing proves that the same machine answers the next hop, so send no
+#' secrets over it.
+#'
 #' The plan the redirect hop sends is checked under that hop's policy before
 #' the new name is resolved, so a field it keeps and that policy refuses,
 #' such as a metadata-service marker, is an error of class
@@ -348,15 +362,17 @@ prepare_hop <- function(url, policy, plan, started, from = NULL) {
     base_scheme = from$origin$scheme
   )
   redirect <- NULL
+  body_blocks <- FALSE
   checks <- NULL
   if (is.null(hop$finding)) {
     if (!is.null(from)) {
       inherited <- prepare_hop_redirect(hop, plan, policy, from)
       plan <- inherited$plan
       redirect <- inherited$redirect
+      body_blocks <- inherited$body_blocks
     }
     late <- function() hop_time(from, started) >= policy$total_timeout
-    checks <- check_hop(hop, policy, late = late)
+    checks <- check_hop(hop, policy, late = late, body_blocks = body_blocks)
   }
   list(
     hop = hop,

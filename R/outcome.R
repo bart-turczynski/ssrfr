@@ -22,6 +22,8 @@ display_detail_keys <- c(
   "embedding_kind",
   "category",
   "provider_kind",
+  "endpoint",
+  "prefix_length",
   "attempts",
   "callback",
   "status",

@@ -80,8 +80,8 @@ policy, and fetches it through a connection pinned to an address it validated.
   connection, and whoever sets them controls the R process. On Windows `ssrfr`
   chooses the TLS library itself.
 - An IPv6 address under a NAT64 prefix that a network operator chose, which
-  shows nothing of the IPv4 address in it, and an ISATAP address that carries
-  the address of a provider endpoint. `?ssrf_policy` says more.
+  shows nothing of the IPv4 address in it, unless that is the address of a
+  provider endpoint. `?ssrf_policy` says more.
 - The residuals the
   [v1 specification](https://gitlab.com/bart-turczynski/ssrfr/-/blob/main/design/specs/ssrfr-v1.md)
   documents as outside v1, such as the host's own public addresses when they

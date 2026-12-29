@@ -43,18 +43,24 @@ rurl_parse_args <- c(
   )
 )
 
-# Calls `fn(...)` and returns its value when `valid()` accepts it, else NULL. A
-# caller's time limit is no failure of the dependency and ends the call
-# (catch_error()). One that a dependency catches itself is lost.
+# Calls `fn(...)` and returns its value when `valid()` accepts it, else NULL.
+# `valid` checks everything that is used of the value: its type, its length and
+# missing values. No answer has dimensions. A method that reading it runs is the
+# dependency's code too, so what calls one belongs in `fn` or `valid`, never
+# after the call. A caller's time limit is no failure of the dependency and ends
+# the call (catch_error()). One that a dependency catches itself is lost.
 dep_call <- function(fn, ..., valid) {
   catch_error(
     {
-      out <- withCallingHandlers(
-        fn(...),
+      withCallingHandlers(
+        {
+          out <- fn(...)
+          usable <- !is.null(out) && is.null(dim(out)) && isTRUE(valid(out))
+          if (usable) out else NULL
+        },
         warning = function(w) invokeRestart("muffleWarning"),
         message = function(m) invokeRestart("muffleMessage")
       )
-      if (!is.null(out) && isTRUE(valid(out))) out else NULL
     },
     function(cnd) NULL
   )
@@ -67,6 +73,55 @@ is_string <- function(x) {
 # NULL, or a single string, for an optional component of curl_parse_url().
 is_optional_string <- function(x) {
   is.null(x) || is_string(x)
+}
+
+# Whether `x` is a bare vector, with no class and no dimensions.
+is_plain <- function(x) {
+  !is.object(x) && is.null(dim(x))
+}
+
+# Whether `x` is a single, non-NA logical.
+is_flag <- function(x) {
+  is.logical(x) && is_plain(x) && length(x) == 1L && !is.na(x)
+}
+
+# The fields `names` of the list `x` in a list without its class, NULL for one
+# that isn't there, or NULL when `x` is no list or a field has dimensions. The
+# names are exact, where `$` would take a longer one that starts the same. This
+# runs inside dep_call().
+exact_fields <- function(x, names) {
+  if (is.list(x)) {
+    x <- unclass(x)
+    fields <- stats::setNames(lapply(names, function(name) x[[name]]), names)
+    if (all(vapply(fields, function(field) is.null(dim(field)), NA))) fields
+  }
+}
+
+# The one element of the list `x`, or NULL, also when the list has dimensions.
+# This runs inside dep_call().
+only_element <- function(x) {
+  if (is.list(x) && is.null(dim(x)) && length(x) == 1L) unclass(x)[[1L]]
+}
+
+# The `n` labels, a factor or a character vector with no NA, as a character
+# vector, or NULL. Reading a factor can fail, so this runs inside dep_call().
+as_labels <- function(x, n) {
+  if ((is.factor(x) || is.character(x)) && is.null(dim(x))) {
+    x <- as.character(x)
+    if (is.character(x) && is_plain(x) && length(x) == n && !anyNA(x)) x
+  }
+}
+
+# Whether `x` holds `n` addresses as raddr parsed them, or NAs in their place.
+is_addresses <- function(x, n) {
+  inherits(x, "raddr_address") && length(x) == n
+}
+
+# Whether each of the `n` addresses `x` is missing, or NULL when raddr doesn't
+# say so for each of them. This runs inside dep_call().
+are_missing <- function(x, n) {
+  missing <- is.na(x)
+  if (is.logical(missing) && length(missing) == n && !anyNA(missing)) missing
 }
 
 # --- rurl -------------------------------------------------------------------
@@ -140,6 +195,20 @@ dep_raddr_within_any <- function(x, blocks) {
 
 dep_raddr_format <- function(x) {
   raddr::addr_format(x)
+}
+
+# The address as its 4 or 16 bytes, and back: a list with a raw vector for each
+# address.
+dep_raddr_bytes <- function(x) {
+  raddr::addr_to_bytes(x)
+}
+
+dep_raddr_from_bytes <- function(bytes) {
+  raddr::bytes_to_addr(bytes)
+}
+
+dep_raddr_nat64 <- function(x, prefix) {
+  raddr::addr_nat64_embeddings(x, prefix)
 }
 
 # --- the system resolver ------------------------------------------------------
@@ -553,39 +622,50 @@ dep_curl_options <- function() {
 # Each returns the value in the shape ssrfr reads, or NULL.
 
 read_verdicts <- function(url) {
-  v <- dep_call(dep_rurl_verdicts, url, valid = function(v) {
-    is.data.frame(v) &&
-      nrow(v) == 1L &&
-      is_string(v$layer1_syntax_verdict) &&
-      is_string(v$layer2_policy_verdict)
-  })
-  if (is.null(v)) {
-    return(NULL)
-  }
-  list(
-    layer1 = v$layer1_syntax_verdict,
-    layer2 = v$layer2_policy_verdict
+  fields <- c("layer1_syntax_verdict", "layer2_policy_verdict")
+  v <- dep_call(
+    function() {
+      v <- dep_rurl_verdicts(url)
+      if (is.data.frame(v) && nrow(v) == 1L) exact_fields(v, fields)
+    },
+    valid = function(v) all(vapply(v, is_string, NA))
   )
+  if (!is.null(v)) stats::setNames(v, c("layer1", "layer2"))
 }
 
 # rurl's parse of `url`: the host and whether it is an address, then the other
-# components as rurl gives them, NA for an absent one. No shape is checked for
-# those, so their readers (rule_host(), record_url()) check what they use.
+# components, NA for an absent one. NULL as well when a component is not there
+# or not of its type.
 read_rurl_parse <- function(url) {
-  p <- dep_call(dep_rurl_parse, url, valid = function(p) {
-    is.list(p) &&
-      is.character(p$host) &&
-      length(p$host) == 1L &&
-      is.logical(p$is_ip_host) &&
-      length(p$is_ip_host) == 1L
-  })
-  if (is.null(p)) {
-    return(NULL)
-  }
-  c(
-    list(host = p$host, is_ip = isTRUE(p$is_ip_host)),
-    p[c("scheme", "port", "path", "user", "password", "query", "fragment")]
+  fields <- c("host", "is_ip_host", "port", rurl_texts)
+  p <- dep_call(
+    function() exact_fields(dep_rurl_parse(url), fields),
+    valid = read_rurl_parse_valid
   )
+  if (!is.null(p)) {
+    c(list(is_ip = p$is_ip_host), p[c("host", "port", rurl_texts)])
+  }
+}
+
+# The components that are text, besides the host.
+rurl_texts <- c("scheme", "path", "user", "password", "query", "fragment")
+
+# Whether safe_parse_url() answered in the shape ssrfr reads: a flag that says
+# whether the host is an address, a port or NA, and for the rest a single text
+# or NA.
+read_rurl_parse_valid <- function(p) {
+  is_text <- function(x) is.character(x) && length(x) == 1L
+  is_flag(p$is_ip_host) &&
+    is_port_or_na(p$port) &&
+    all(vapply(p[c("host", rurl_texts)], is_text, NA))
+}
+
+# Whether `x` is a whole number a port can have, or NA.
+is_port_or_na <- function(x) {
+  is.numeric(x) &&
+    length(x) == 1L &&
+    !is.nan(x) &&
+    (is.na(x) || x >= 0 && x <= 65535 && x == trunc(x))
 }
 
 # The display form of `url`, without userinfo, or NULL when rurl cannot parse
@@ -609,26 +689,21 @@ read_diagnostics <- function(url) {
 }
 
 read_curl_parse <- function(url) {
-  p <- dep_call(dep_curl_parse, url, valid = read_curl_parse_valid)
-  if (is.null(p)) {
-    return(NULL)
-  }
-  p[c("scheme", "host", "port", "user", "password")]
+  fields <- c("scheme", "host", "port", "user", "password")
+  dep_call(
+    function() exact_fields(dep_curl_parse(url), fields),
+    valid = read_curl_parse_valid
+  )
 }
 
-# Whether curl_parse_url() answered in the shape ssrfr reads: a list with a
-# scheme string, and NULL or a string for each optional component.
+# Whether curl_parse_url() answered in the shape ssrfr reads: a scheme string,
+# and NULL or a string for each optional component, the port one of digits
+# alone: as a number, a fraction would be cut to another port.
 read_curl_parse_valid <- function(p) {
-  is.list(p) && is_string(p$scheme) && read_curl_parse_valid_optional(p)
-}
-
-# Whether each optional component of the list `p` (host, port, user,
-# password) is NULL or a string.
-read_curl_parse_valid_optional <- function(p) {
-  is_optional_string(p$host) &&
-    is_optional_string(p$port) &&
-    is_optional_string(p$user) &&
-    is_optional_string(p$password)
+  optional <- p[c("host", "port", "user", "password")]
+  is_string(p$scheme) &&
+    all(vapply(optional, is_optional_string, NA)) &&
+    (is.null(p$port) || grepl("^[0-9]{1,5}$", p$port))
 }
 
 # The resolver's answer set for one query: a character vector, possibly
@@ -643,7 +718,7 @@ read_answers <- function(query) {
 # errors, returns the wrong shape, or cannot read the text (NA).
 read_address <- function(text) {
   dep_call(dep_raddr_pton, text, valid = function(a) {
-    inherits(a, "raddr_address") && length(a) == 1L && !is.na(a)
+    is_addresses(a, 1L) && isFALSE(are_missing(a, 1L))
   })
 }
 
@@ -659,23 +734,25 @@ read_is_address <- function(text) {
 # raddr's reading of one text, NA when it is not an address, or NULL when the
 # call fails.
 read_pton <- function(text) {
-  dep_call(dep_raddr_pton, text, valid = function(a) {
-    inherits(a, "raddr_address") && length(a) == 1L
-  })
+  dep_call(dep_raddr_pton, text, valid = function(a) is_addresses(a, 1L))
 }
 
 # Whether `a`, a read_pton() value, is an address: TRUE, FALSE when it is NA,
 # or NULL when raddr can't say.
 pton_is_address <- function(a) {
-  missing <- catch_error(is.na(a), function(cnd) NULL)
-  if (!is.logical(missing) || length(missing) != 1L || is.na(missing)) {
-    return(NULL)
-  }
-  !missing
+  missing <- dep_call(are_missing, a, 1L, valid = is_flag)
+  if (!is.null(missing)) !missing
 }
 
 read_format <- function(x) {
-  dep_call(dep_raddr_format, x, valid = is_string)
+  read_texts(x, 1L)
+}
+
+# The canonical texts of the `n` addresses `x`, none of them NA, or NULL.
+read_texts <- function(x, n) {
+  dep_call(dep_raddr_format, x, valid = function(text) {
+    is.character(text) && is_plain(text) && length(text) == n && !anyNA(text)
+  })
 }
 
 # The canonical text of the address `text` spells (r-binding.md §2.6): NULL
@@ -697,22 +774,26 @@ canonical_address <- function(text) {
 
 read_reachability <- function(x, n = 1L) {
   dep_call(dep_raddr_reachability, x, valid = function(r) {
-    is.logical(r) && length(r) == n
+    is.logical(r) && is_plain(r) && length(r) == n
   })
 }
 
 read_category <- function(x) {
-  out <- dep_call(dep_raddr_category, x, valid = function(k) {
-    (is.factor(k) || is.character(k)) && length(k) == 1L && !is.na(k)
-  })
-  if (is.null(out)) NULL else as.character(out)
+  read_labels(dep_raddr_category, x, 1L)
 }
 
+# raddr's word for the family: "v4", "v6", or "v6_4in6" for an IPv4-mapped
+# address. A caller takes whatever isn't "v4" for IPv6, so another word is no
+# answer.
 read_family <- function(x) {
-  out <- dep_call(dep_raddr_family, x, valid = function(f) {
-    (is.factor(f) || is.character(f)) && length(f) == 1L && !is.na(f)
-  })
-  if (is.null(out)) NULL else as.character(out)
+  family <- read_labels(dep_raddr_family, x, 1L)
+  if (!is.null(family) && family %in% c("v4", "v6", "v6_4in6")) family
+}
+
+# What the raddr wrapper `fn` answers about each of the `n` addresses `x`, as a
+# character vector, or NULL.
+read_labels <- function(fn, x, n) {
+  dep_call(function() as_labels(fn(x), n), valid = is.character)
 }
 
 # The embedding rows of one address as a data frame: kind, role, address (as
@@ -721,16 +802,15 @@ read_family <- function(x) {
 # raddr_embedding is a record whose fields are kind, role, address and
 # category.
 read_embeddings <- function(x) {
-  e <- dep_call(dep_raddr_embeddings, x, valid = read_embeddings_valid)
-  if (is.null(e)) {
+  rows <- dep_call(
+    function() only_element(dep_raddr_embeddings(x)),
+    valid = read_embeddings_valid
+  )
+  fields <- if (!is.null(rows)) read_embeddings_fields(rows)
+  if (is.null(fields)) {
     return(NULL)
   }
-  rows <- e[[1L]]
-  n <- length(rows)
-  fields <- catch_error(read_embeddings_fields(rows, n), function(cnd) NULL)
-  if (is.null(fields) || anyNA(fields$address)) {
-    return(NULL)
-  }
+  n <- length(fields$kind)
   reach <- if (n) read_reachability(rows, n) else logical()
   if (is.null(reach)) {
     return(NULL)
@@ -743,38 +823,100 @@ read_embeddings <- function(x) {
   )
 }
 
-# Whether addr_embeddings() answered with one raddr_embedding record.
-read_embeddings_valid <- function(e) {
-  is.list(e) && length(e) == 1L && inherits(e[[1L]], "raddr_embedding")
+# The bytes of one address, or NULL.
+read_bytes <- function(x) {
+  dep_call(
+    function() only_element(dep_raddr_bytes(x)),
+    valid = function(b) is.raw(b) && is_plain(b)
+  )
 }
 
-# The kind, role and address (as text) columns of the `n` embedding `rows`,
-# or NULL when the record lacks a field, a field has the wrong length, or a
-# kind is NA. The caller catches an error.
-read_embeddings_fields <- function(rows, n) {
-  f <- unclass(rows)
-  if (read_embeddings_shaped(f, n)) {
-    list(
-      kind = as.character(f$kind),
-      role = as.character(f$role),
-      address = if (n) format(f$address) else character()
-    )
+# The IPv4 addresses, as text, that the IPv6 address of these 16 `bytes` carries
+# under its own first bits as a NAT64 prefix (RFC 6052 §2.2), one for each of
+# the prefix `lengths`, or NULL when raddr fails on any of them. raddr takes
+# them out (§5.2). It refuses a 96-bit prefix whose bits 64-71 are not zero, and
+# skips those bits in an address under a shorter one, so they are zeroed here:
+# §5 reads none of them.
+read_nat64_addresses <- function(bytes, lengths) {
+  bytes[[9L]] <- as.raw(0L)
+  prefixes <- lapply(lengths, function(length) {
+    replace(bytes, seq(length / 8 + 1, 16), as.raw(0L))
+  })
+  n <- length(lengths) + 1L
+  made <- dep_call(
+    dep_raddr_from_bytes,
+    c(list(bytes), prefixes),
+    valid = function(x) is_addresses(x, n)
+  )
+  text <- if (!is.null(made)) read_texts(made, n)
+  if (is.null(text)) {
+    return(NULL)
   }
+  out <- character()
+  for (prefix in sprintf("%s/%d", text[-1L], lengths)) {
+    address <- read_nat64_address(made, prefix)
+    if (is.null(address)) {
+      return(NULL)
+    }
+    out <- c(out, address)
+  }
+  # Only text that raddr reads as an IPv4 address is an answer.
+  if (all_ipv4(out)) out
 }
 
-# Whether the unclassed record `f` has kind, role and address fields of
-# length `n`, and no NA kind.
-read_embeddings_shaped <- function(f, n) {
-  is.list(f) &&
-    all(c("kind", "role", "address") %in% names(f)) &&
-    read_embeddings_lengths(f, n) &&
-    !anyNA(f$kind)
+# The address, as text, that raddr takes out of the first of `addresses` under
+# the NAT64 `prefix`, or NULL.
+read_nat64_address <- function(addresses, prefix) {
+  rows <- dep_call(
+    function() only_element(dep_raddr_nat64(addresses[1L], prefix)),
+    valid = read_embeddings_valid
+  )
+  fields <- if (!is.null(rows)) read_embeddings_fields(rows)
+  if (is_string(fields$address)) fields$address
 }
 
-# Whether the kind, role and address fields of the record `f` each have
-# length `n`.
-read_embeddings_lengths <- function(f, n) {
-  length(f$kind) == n && length(f$role) == n && length(f$address) == n
+# Whether raddr reads each of these `texts` as an IPv4 address. FALSE when a
+# call fails.
+all_ipv4 <- function(texts) {
+  n <- length(texts)
+  read <- dep_call(dep_raddr_pton, texts, valid = function(a) {
+    missing <- are_missing(a, n)
+    is_addresses(a, n) && !is.null(missing) && !any(missing)
+  })
+  family <- if (!is.null(read)) read_labels(dep_raddr_family, read, n)
+  !is.null(family) && all(family == "v4")
+}
+
+# Whether `rows` is a raddr_embedding record.
+read_embeddings_valid <- function(rows) {
+  inherits(rows, "raddr_embedding")
+}
+
+# The kind, role and address (as canonical text) columns of the embedding
+# `rows`, none of them with an NA, or NULL when the record lacks a field, or a
+# field is of another type or length.
+read_embeddings_fields <- function(rows) {
+  f <- dep_call(
+    function() {
+      f <- exact_fields(rows, c("kind", "role", "address"))
+      n <- length(rows)
+      list(
+        n = n,
+        kind = as_labels(f$kind, n),
+        role = as_labels(f$role, n),
+        address = f$address
+      )
+    },
+    valid = function(f) {
+      is.character(f$kind) &&
+        is.character(f$role) &&
+        is_addresses(f$address, f$n)
+    }
+  )
+  text <- if (!is.null(f)) {
+    if (f$n) read_texts(f$address, f$n) else character()
+  }
+  if (!is.null(text)) list(kind = f$kind, role = f$role, address = text)
 }
 
 # A transfer for `attempt`, a new_attempt(), opened through
@@ -849,9 +991,23 @@ run_round_waits <- function(wait) {
 }
 
 # What an ended transfer did, or NULL when the wrapper fails or answers in the
-# wrong shape. It stays open.
+# wrong shape. It stays open. `overdue` is the helper process's alone.
 read_transfer <- function(transfer) {
-  dep_call(transfer$result, valid = read_transfer_valid)
+  fields <- c(
+    "aborted",
+    "failed",
+    "error",
+    "multiple_location",
+    "overdue",
+    "status",
+    "headers",
+    "connect",
+    "times"
+  )
+  dep_call(
+    function() exact_fields(transfer$result(), fields),
+    valid = read_transfer_valid
+  )
 }
 
 # Closes a transfer, and says whether that worked. When it did not, it is tried
@@ -876,30 +1032,29 @@ read_transfer_valid <- function(t) {
 
 # Whether the fields saying how the transfer ended are well formed: `aborted`
 # a flag, `failed` NULL or callback labels, `error` NULL or a curl class,
-# `multiple_location` NULL (read as FALSE) or a flag, never curl's message.
+# `multiple_location` NULL (read as FALSE) or a flag, never curl's message, and
+# `overdue` the same.
 read_transfer_valid_ending <- function(t) {
-  read_transfer_is_flag(t$aborted) &&
+  is_flag(t$aborted) &&
     (is.null(t$failed) || is.character(t$failed) && !anyNA(t$failed)) &&
     (is.null(t$error) || is_string(t$error)) &&
-    read_transfer_is_optional_flag(t$multiple_location)
+    read_transfer_is_optional_flag(t$multiple_location) &&
+    read_transfer_is_optional_flag(t$overdue)
 }
 
 # Whether the fields read from the response are well formed: `status` and
-# `connect` single numbers, `headers` raw bytes.
+# `connect` single numbers, `headers` raw bytes, `times` NULL or numbers, each
+# of which attempt_times() checks.
 read_transfer_valid_response <- function(t) {
   read_transfer_is_number(t$status) &&
     is.raw(t$headers) &&
-    read_transfer_is_number(t$connect)
-}
-
-# Whether `x` is a single, non-NA logical.
-read_transfer_is_flag <- function(x) {
-  is.logical(x) && length(x) == 1L && !is.na(x)
+    read_transfer_is_number(t$connect) &&
+    (is.null(t$times) || is.numeric(t$times) && is_plain(t$times))
 }
 
 # Whether `x` is NULL or a single, non-NA logical.
 read_transfer_is_optional_flag <- function(x) {
-  is.null(x) || read_transfer_is_flag(x)
+  is.null(x) || is_flag(x)
 }
 
 # Whether `x` is a single, non-NA number.
@@ -912,10 +1067,13 @@ read_transfer_is_number <- function(x) {
 # builder then falls back to the forms every supported libcurl accepts
 # (R/transport.R).
 read_curl_capabilities <- function() {
-  v <- dep_call(dep_curl_version, valid = function(v) {
-    is.list(v) && is_string(v$version)
+  v <- dep_call(
+    function() exact_fields(dep_curl_version(), "version"),
+    valid = function(v) is_string(v$version)
+  )
+  o <- dep_call(dep_curl_options, valid = function(o) {
+    is.character(o) && !anyNA(o)
   })
-  o <- dep_call(dep_curl_options, valid = is.character)
   if (is.null(v) || is.null(o)) {
     return(NULL)
   }
@@ -948,7 +1106,5 @@ read_within_any <- function(x, blocks) {
   if (!length(blocks)) {
     return(FALSE)
   }
-  dep_call(dep_raddr_within_any, x, blocks, valid = function(w) {
-    is.logical(w) && length(w) == 1L && !is.na(w)
-  })
+  dep_call(dep_raddr_within_any, x, blocks, valid = is_flag)
 }

@@ -417,7 +417,7 @@ test_that("every redirect verdict vector is decided through the guarded hop", {
   ports <- local_corpus_servers()
   v <- read_corpus("verdict-vectors.tsv")
   rows <- v[v$group == "redirect" & v$status == "active", ]
-  expect_identical(nrow(rows), 33L)
+  expect_identical(nrow(rows), 34L)
   via <- character()
   for (i in seq_len(nrow(rows))) {
     label <- paste(rows$id[i], rows$input[i], rows$policy[i], rows$hop[i])
@@ -430,7 +430,7 @@ test_that("every redirect verdict vector is decided through the guarded hop", {
       rows$verdict[i] == "refuse" && inspect_row(rows[i, ]) != "-"
     expect_length(got$queries, if (decided_early) 0L else 1L)
   }
-  expect_identical(sum(via == "from"), 30L)
+  expect_identical(sum(via == "from"), 31L)
   expect_identical(sum(via == "fetch"), 2L)
   expect_identical(sum(via == "first"), 1L)
 })

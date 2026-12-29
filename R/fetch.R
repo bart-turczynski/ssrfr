@@ -212,7 +212,8 @@ connected_cause <- function(error) {
 #'   `200` to a `HEAD` whose `Content-Length` is `5abc` or `5, 10`, for example.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
-#'   two `Location` fields that differ. The failure names no status;
+#'   more than one `Location` field, even with equal values. The failure names
+#'   no status;
 #'   `binding$state$status` has it.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body

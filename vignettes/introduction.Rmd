@@ -186,8 +186,10 @@ its `Location` in `binding$state$location`. To follow it, prepare the next
 hop with `from = binding`. The `Location` may be relative; it is resolved
 against the previous hop's URL, and the new URL is checked from the start.
 The request plan is inherited, never restated: a redirect to another origin
-drops the body and every header field the plan did not nominate in `carry`,
-and `Authorization`, `Proxy-Authorization` and `Cookie` never cross. This is
+drops every header field the plan did not nominate in `carry`, and
+`Authorization`, `Proxy-Authorization` and `Cookie` never cross. Neither does
+the body: when such a redirect keeps the method of a request with a body, the
+hop is refused as `"redirect-body"`. This is
 the loop `ssrf_fetch_chain()` runs. An application that must log every hop,
 as OWASP's "log all accepted and blocked network flows" asks, calls
 `ssrf_fetch_chain(records = TRUE)`, which returns the last outcome as
@@ -234,7 +236,8 @@ outcome <- if (inherits(result, "ssrfr_response")) {
 The loop, like `ssrf_fetch_chain()`, ends with `result` holding the chain's
 final outcome: a response, a refusal or a failure, whichever call returned
 it. A redirect hop can be refused like any other: `"downgrade"` for `https`
-to `http` (unless the policy sets `allow_downgrade = TRUE`), or any code a first hop can get. Log a refusal's `code` or a
+to `http` (unless the policy sets `allow_downgrade = TRUE`), `"redirect-body"`
+for a body that cannot go along, or any code a first hop can get. Log a refusal's `code` or a
 failure's `cause` for the operator, and show an untrusted party only
 `ssrf_public_reason(result)`. The `url` of a redirect hop is the `Location`
 exactly as `binding$state$location` holds it; a different URL is an error,

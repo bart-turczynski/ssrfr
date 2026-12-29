@@ -118,11 +118,25 @@ keeps any other method;
 without a body;
 \item a \code{307} or \code{308} keeps the method and the body.
 }
-A redirect to another origin (another scheme, host or port) drops the
-body and every header field but those \code{carry} nominated; \code{Authorization},
-\code{Proxy-Authorization} and \code{Cookie} never cross. Whenever the body is
-dropped, so are the fields that describe it, such as \code{Content-Type}, even
-when nominated. The binding's \code{redirect} field records what was dropped.
+A redirect to another origin (another scheme, host or port) sends no body
+and drops every header field but those \code{carry} nominated; \code{Authorization},
+\code{Proxy-Authorization} and \code{Cookie} never cross. \code{example.com} and
+\code{example.com.}, with a dot at the end, are two hosts here, so two origins.
+The fields that describe a body, such as \code{Content-Type} and \code{Content-MD5},
+never cross either, even when nominated. At the same origin they go after a
+\code{303}, and after a \code{301} or \code{302} that turns \code{POST} into \code{GET}. The binding's
+\code{redirect} field records what was dropped.
+
+When a redirect to another origin keeps the method of a request that has a
+body, even an empty one, the hop is refused as \code{"redirect-body"}, before the
+new name is looked up. That is a \code{307} or \code{308}, and a \code{301} or \code{302} after
+any method but \code{POST}. To send the body to the new address, start a new
+chain there with a \code{request} of your own.
+
+Each hop looks its name up again, so one origin can be two machines. Over
+\code{http} nothing proves that the same machine answers the next hop, so send no
+secrets over it.
+
 The plan the redirect hop sends is checked under that hop's policy before
 the new name is resolved, so a field it keeps and that policy refuses,
 such as a metadata-service marker, is an error of class

@@ -15,6 +15,11 @@
 * A response with a contradicting or too large `Content-Length`, or a carriage return inside a header value, now fails as `"protocol-error"` with every libcurl; its body could be cut short unnoticed (#60).
 * A redirect to a numeric host written `\\134744072`, `/\134744072` or `///134744072` is now refused as `"numeric-literal"`, as `//134744072` was (#25).
 * A time limit set with `setTimeLimit()` now ends any call that inspects, prepares or fetches a URL with R's error, not with a refusal or a failure (#39).
+* A `307` or `308` redirect to another origin (a `301` or `302` after methods but `POST`) of a request with a body is refused as `"redirect-body"`, a new reason code (#77).
+* `ssrf_vocabulary("reason_codes")` is now version 2, with that code added (#77).
+* A redirect between `example.com` and `example.com.` now goes to another origin, so only the header fields in `carry` go along (#76).
+* An `IPv6` address that has the `IPv4` address of a cloud-metadata endpoint where NAT64 puts it is now refused as `"cloud-metadata"`, whatever its prefix (#80).
+* A redirect that drops the body now drops `Content-MD5` too, as it does `Content-Type` (#78).
 
 ## New features
 
@@ -75,7 +80,7 @@ First release: an SSRF guard for R code that fetches URLs an attacker can influe
 * `ssrf_inspect_url()` reports what a URL is under a policy, with no network I/O.
 * A URL refuses as `"parse"` unless libcurl gets printable ASCII, so a U-label host reaches it only as its A-label.
 * A host with an `xn--` label that is not a genuine A-label refuses as `"parse"`; `ssrfr` requires `rurl` >= 3.1.0.
-* A host with an empty label, such as `evil.example..`, refuses as `"parse"` before the scheme, credential and port checks, instead of passing the hostname rules.
+* A host with an empty label, such as `evil.example..`, refuses as `"parse"` before the policy's scheme, credential and port checks, instead of passing the hostname rules.
 * `ssrf_inspect_url(layer = "L1")` also resolves the name and classifies every address.
 
 ## Policy

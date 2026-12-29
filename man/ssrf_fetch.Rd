@@ -65,7 +65,8 @@ counts. What libcurl itself refuses is a \code{"protocol-error"} too, with
 \code{200} to a \code{HEAD} whose \code{Content-Length} is \verb{5abc} or \verb{5, 10}, for example.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
-two \code{Location} fields that differ. The failure names no status;
+more than one \code{Location} field, even with equal values. The failure names
+no status;
 \code{binding$state$status} has it.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body

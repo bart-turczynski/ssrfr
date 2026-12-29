@@ -217,6 +217,7 @@ test_that("no reading of a dependency takes a time limit for a failure", {
   })
   redirect <- function() ssrf_prepare_hop("/next", policy, from = from)
   inspect <- function() ssrf_inspect_url("http://a.test/")
+  carrying <- function() ssrf_inspect_url("http://[2600:1f00:64::a9fe:a9fe]/")
   reaches <- list(
     dep_rurl_verdicts = prepare,
     dep_rurl_parse = prepare,
@@ -230,6 +231,9 @@ test_that("no reading of a dependency takes a time limit for a failure", {
     dep_raddr_family = prepare,
     dep_raddr_embeddings = prepare,
     dep_raddr_within_any = prepare,
+    dep_raddr_bytes = carrying,
+    dep_raddr_from_bytes = carrying,
+    dep_raddr_nat64 = carrying,
     dep_nslookup = prepare,
     dep_curl_version = prepare,
     dep_curl_options = prepare

@@ -98,7 +98,9 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #' Checks run in the order of a guarded hop, and the first one that applies
 #' names the reason code: the length limit and the parse, the scheme, embedded
 #' credentials, the port, an ambiguous numeric host spelling, the hostname
-#' rules, and the address rules.
+#' rules, and the address rules. A scheme other than `http` and `https` comes
+#' before the two checks of the labels, so `ftp://evil.example../` is
+#' `"scheme"`; one that only the policy leaves out comes after them.
 #' A relative reference, such as a redirect's `Location`, is resolved against
 #' `base` first.
 #'
@@ -147,9 +149,11 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'       classification), or `NA`.}
 #'     \item{`detail`}{Operator detail for `code` or `cause`: the address
 #'       category, embedding kind or provider-endpoint kind behind a code, or
-#'       which resolution failure. `gate` names the check that refused and
-#'       `tier` its rank, a lower one winning, as `ssrfr`'s design
-#'       specification numbers them.}
+#'       which resolution failure. For a provider endpoint that only the search
+#'       under every NAT64 prefix finds (see [ssrf_policy()]), `endpoint` is its
+#'       address and `prefix_length` the length of the prefix in front of it.
+#'       `gate` names the check that refused and `tier` its rank, a lower one
+#'       winning, as `ssrfr`'s design specification numbers them.}
 #'     \item{`layer`}{`"L0"` or `"L1"`, the layer inspected.}
 #'     \item{`url`}{The URL for display, as `rurl` writes it, without
 #'       userinfo. The inspection prints it with its query as

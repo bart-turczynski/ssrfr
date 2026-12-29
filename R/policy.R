@@ -46,16 +46,27 @@
 #' NAT64. A network operator can choose another prefix for NAT64, which looks
 #' like any other address. If your network has one, name it in `deny_ranges`.
 #'
+#' For provider endpoints `ssrfr` needs no such entry. It refuses the `IPv4`
+#' address of one wherever NAT64 can put it in an `IPv6` address (RFC 6052),
+#' whatever the prefix is: `2001:db8::a9fe:a9fe` carries `169.254.169.254`, for
+#' example. The code is `"cloud-metadata"`, unless the address is refused for
+#' the form it has already, as `"isatap"` for example. No range and no entry of
+#' `allow_provider_endpoints` reopens such an address, only the endpoint itself.
+#' By chance, about one address in 89 million is refused for this. When only
+#' this search finds the endpoint, `detail$endpoint` and `detail$prefix_length`
+#' say what was found; one that `ssrfr` finds by a prefix it knows, such as
+#' `64:ff9b::/96`, is refused without them.
+#'
 #' The range `64:ff9b:1::/48`, for NAT64 inside one network, is refused unless
 #' `allow_ranges` opens it. `ssrfr` reads the `IPv4` address in it as for a
 #' prefix of 48 bits. If your network uses a longer one, `ssrfr` reads the wrong
 #' address, and allowing this range can open every `IPv4` address behind it, one
-#' in `deny_ranges` too.
+#' in `deny_ranges` too, but not a provider endpoint.
 #'
-#' An ISATAP address that carries the address of a provider endpoint, such as
-#' `2600::5efe:a83f:8110` for `168.63.129.16`, is not refused as one. A
-#' connection to it does not reach that endpoint; its packets would go there
-#' inside a tunnel, for a host that unpacks them.
+#' Whether an address is reachable follows IANA's registries. They call two
+#' blocks globally reachable whose addresses are not meant to be routed, so
+#' `ssrfr` admits them: ORCHIDv2, `2001:20::/28` (RFC 7343), and the tags of
+#' drones, `2001:30::/28` (RFC 9374). Name them in `deny_ranges` to refuse them.
 #'
 #' @param allow_schemes Schemes a URL may use, a subset of `"http"` and
 #'   `"https"`.
@@ -73,7 +84,9 @@
 #'   reopens a provider endpoint, so a `/32` or `/128` entry equal to one is an
 #'   error that points to `allow_provider_endpoints`.
 #' @param allow_userinfo Whether a URL may carry embedded credentials
-#'   (`user:password@`). `TRUE` or `FALSE`.
+#'   (`user:password@`). `TRUE` or `FALSE`. This holds for the URL of a
+#'   redirect too, so under `TRUE` a server can choose the credentials of the
+#'   next request.
 #' @param max_redirects Redirects a chain may follow. `0` refuses every `3xx`
 #'   response, one that is no redirect too, such as a `304`.
 #' @param connect_timeout Seconds allowed for each connection attempt.
@@ -101,13 +114,15 @@
 #'   admits it as any other hop: every other check still applies, and
 #'   `Authorization`, `Cookie` and every field not nominated in `carry` are
 #'   still dropped, since the hop always crosses an origin. The request,
-#'   with any fields nominated in `carry`, and the response then travel in
-#'   plaintext, with no confidentiality or integrity protection.
+#'   with the fields of `carry` that may cross one (see [ssrf_prepare_hop()]),
+#'   and the response then travel in plaintext, with no confidentiality or
+#'   integrity protection.
 #' @param allow_provider_endpoints Provider endpoints to reopen: addresses of
 #'   `ssrf_vocabulary("provider_endpoints")`, such as `"169.254.169.254"`,
-#'   written without a prefix length. Only this field reopens one, and a
-#'   caller deny range still wins. When it names any endpoint, a request plan
-#'   may also carry the metadata-service request markers of
+#'   written without a prefix length. Only this field reopens one, not an
+#'   `IPv6` address that carries it, and a caller deny range still wins. When
+#'   it names any endpoint, a request plan may also carry the metadata-service
+#'   request markers of
 #'   `ssrf_vocabulary("metadata_headers")`. Empty by default: a guard for
 #'   untrusted URLs rarely has reason to reach a metadata service.
 #'
@@ -421,10 +436,11 @@ rule_host <- function(name) {
 }
 
 # Whether rule_host()'s probe parsed with the whole name as its host: the
-# syntax verdict passed, a host was read, the probe port and the empty path
-# survived, and no userinfo, query or fragment appeared.
+# syntax verdict passed, the scheme and a host were read, the probe port and the
+# empty path survived, and no userinfo, query or fragment appeared.
 rule_host_whole <- function(p, verdicts) {
   identical(verdicts$layer1, "pass") &&
+    identical(p$scheme, "http") &&
     !is.na(p$host) &&
     identical(as.character(p$port), "1") &&
     identical(p$path, "/") &&

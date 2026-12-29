@@ -358,12 +358,12 @@ parse_boundary_fields <- function(wire, ours, theirs, readings) {
   )
 }
 
-# The effective port: libcurl's port as an integer (NA when it is not one),
-# or, when libcurl read none, the scheme's default, NA for a scheme without
-# one.
+# The effective port: libcurl's port, digits alone (read_curl_parse()), as an
+# integer, or, when libcurl read none, the scheme's default, NA for a scheme
+# without one.
 parse_boundary_port <- function(port, scheme) {
   if (!is.null(port)) {
-    return(suppressWarnings(as.integer(port)))
+    return(as.integer(port))
   }
   if (scheme %in% names(default_ports)) default_ports[[scheme]] else NA_integer_
 }

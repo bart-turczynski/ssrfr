@@ -63,13 +63,17 @@ reason_code_meanings <- c(
   parse = "syntax failure, or the two parsers disagree on the host",
   multicast = "multicast address",
   "redirect-limit" = "a redirect arrived after the redirect budget was spent",
+  "redirect-body" = paste(
+    "a redirect to another origin keeps the method",
+    "of a request whose body cannot go along"
+  ),
   reserved = "reserved or other special-purpose address space"
 )
 
 domain_reason_codes <- function() {
   closed_domain(
     "reason_codes",
-    1L,
+    2L,
     data.frame(
       code = names(reason_code_meanings),
       meaning = unname(reason_code_meanings)

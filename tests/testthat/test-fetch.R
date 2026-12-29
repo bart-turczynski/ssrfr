@@ -1959,3 +1959,31 @@ test_that("a limit stop never surfaces as an interrupt", {
   )
   expect_identical(nrow(server$stop()), 20L)
 })
+
+# §2.3 (#79): libcurl 8.14.1 leaves an empty query out of the request line,
+# the versions before and after it send it. The path and the host are the same
+# either way, and a query that is not empty always goes along.
+test_that("an empty query is sent or left out, and changes nothing else", {
+  skip_on_cran()
+  mock_answers("127.0.0.1")
+  asks <- function(path) {
+    server <- local_raw_server(wire(
+      "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    ))
+    r <- guarded_get(
+      pinned_url(server$port, path),
+      loopback_policy(server$port)
+    )
+    expect_identical(r$status, 200L, label = path)
+    head <- recorded_head(server)
+    expect_identical(
+      head[startsWith(head, "Host:")],
+      paste0("Host: ", pinned_host, ":", server$port),
+      label = path
+    )
+    head[[1L]]
+  }
+  expect_true(asks("/x?") %in% c("GET /x HTTP/1.1", "GET /x? HTTP/1.1"))
+  expect_identical(asks("/x?a"), "GET /x?a HTTP/1.1")
+  expect_identical(asks("/x"), "GET /x HTTP/1.1")
+})

@@ -26,7 +26,12 @@
 #' `Location` included. Once the chain has followed the policy's
 #' `max_redirects` redirects, [ssrf_fetch()] refuses the next `3xx` as
 #' `"redirect-limit"`, which ends the chain too; the helper keeps no count
-#' of its own.
+#' of its own. A redirect to another origin that keeps the method of a request
+#' with a body ends it as `"redirect-body"`, as [ssrf_prepare_hop()] explains.
+#'
+#' Each hop looks its name up again. Over `http` nothing proves that the same
+#' machine answers the next hop, even at the same origin, so send no secrets
+#' over it.
 #'
 #' By default it returns only the last outcome. Under `records = TRUE` it
 #' also returns the record of every hop it prepared, as [ssrf_hop_record()]
@@ -61,10 +66,10 @@
 #'   returned, told apart by class: the final response, class
 #'   `ssrfr_response`, as [ssrf_fetch()] describes it; the refusal that
 #'   ended the chain, class `ssrfr_refusal`, such as `"redirect-limit"`,
-#'   `"downgrade"` or an address refusal on any hop; or the operational
-#'   failure that ended it, class `ssrfr_failure`. A refusal and a failure
-#'   name the hop, and the host and address where they are known, for the
-#'   operator; project them with [ssrf_public_reason()] before an untrusted
+#'   `"redirect-body"`, `"downgrade"` or an address refusal on any hop; or the
+#'   operational failure that ended it, class `ssrfr_failure`. A refusal and a
+#'   failure name the hop, and the host and address where they are known, for
+#'   the operator; project them with [ssrf_public_reason()] before an untrusted
 #'   party sees them. A misuse, such as a request plan that breaks a header
 #'   rule, is the error [ssrf_prepare_hop()] raises.
 #'

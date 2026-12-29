@@ -15,7 +15,8 @@ followed_statuses <- c(301L, 302L, 303L, 307L, 308L)
 # §15.4's content-specific fields, a list it gives as "including (but not
 # limited to)"; Content-Range, which places the body within a whole (RFC
 # 9110 §14.4); Content-Disposition, which names the body as a file (RFC
-# 6266); and Content-Digest and Repr-Digest, which RFC 9530 made of Digest.
+# 6266); Content-Digest and Repr-Digest, which RFC 9530 made of Digest; and
+# Content-MD5, a digest of the body as well (RFC 2616 §14.15).
 # Content-Length is transport-owned and never in a plan.
 body_content_fields <- c(
   "content-type",
@@ -25,6 +26,7 @@ body_content_fields <- c(
   "content-length",
   "content-range",
   "content-disposition",
+  "content-md5",
   "digest",
   "content-digest",
   "repr-digest",
@@ -124,7 +126,9 @@ redirect_limit_refusal <- function(binding) {
 }
 
 # The host of an origin as §2.3 compares it: an address literal as its
-# canonical text (INV-3), a name in §5.0's matching form. NA when a raddr
+# canonical text (INV-3); a name ASCII-lowercased, a trailing root dot kept,
+# since `example.com` and `example.com.` are two origins. The host is libcurl's
+# parse of the wire string, so its labels are A-labels already. NA when a raddr
 # call fails, which then matches nothing.
 origin_host_key <- function(host) {
   if (!is_string(host)) {
@@ -134,11 +138,11 @@ origin_host_key <- function(host) {
   if (!is.null(address)) {
     return(address)
   }
-  paste0("name:", normalize_host_name(host))
+  paste0("name:", ascii_lower(host))
 }
 
-# Whether two origins are the same (§2.3): equal schemes, hosts equal after
-# §5.0's normalization, and equal effective ports. Anything unreadable is a
+# Whether two origins are the same (§2.3): equal schemes, hosts equal by
+# origin_host_key(), and equal effective ports. Anything unreadable is a
 # different origin, so a doubt strips rather than carries (INV-8).
 same_origin <- function(a, b) {
   ka <- origin_host_key(a$host)
@@ -154,8 +158,9 @@ same_origin <- function(a, b) {
 # The plan a redirect hop inherits from `plan`, the previous hop's sanitized
 # plan, for the previous response's `status` (§2.3). Returns `plan`, the
 # new hop's plan; `kept`, the positions in the old plan's headers of the
-# fields the new one keeps, in order; and `record`, what the transformation
-# did, naming fields, never values:
+# fields the new one keeps, in order; `record`, what the transformation
+# did, naming fields, never values; and `body_blocks`, whether the hop keeps its
+# method and loses its body, for which it is refused as `redirect-body`:
 #   301, 302  POST becomes GET without its body; other methods are kept
 #   303       HEAD stays HEAD; every other method becomes GET; no body
 #   307, 308  the method and the body are kept
@@ -170,11 +175,13 @@ redirect_plan <- function(plan, status, cross_origin) {
   } else if (status == 303L && !identical(method, "HEAD")) {
     to <- "GET"
   }
+  # Whether the status asks for a new request without a body, not for the
+  # previous one again.
+  new_request <- status == 303L ||
+    (status %in% c(301L, 302L) && identical(method, "POST"))
   # The hop sends no body: the content fields go whether or not the plan
   # had one, and the record says a body was dropped only when it had.
-  no_body <- cross_origin ||
-    status == 303L ||
-    (status %in% c(301L, 302L) && identical(method, "POST"))
+  no_body <- cross_origin || new_request
   headers <- plan$headers
   lower <- ascii_lower(names(headers))
   keep <- rep(TRUE, length(headers))
@@ -200,14 +207,17 @@ redirect_plan <- function(plan, status, cross_origin) {
       body_dropped = no_body && !is.null(plan$body),
       dropped = unique(lower[!keep])
     ),
-    kept = which(keep)
+    kept = which(keep),
+    body_blocks = cross_origin && !new_request && !is.null(plan$body)
   )
 }
 
 # A redirect hop's plan (§2.3): `from`'s plan transformed for the previous
 # response and the new origin, then checked under this hop's policy, which
 # raises on a field it refuses. Returns a list: `plan`, what the hop sends,
-# and `redirect`, the binding's record of the redirect.
+# `redirect`, the binding's record of the redirect, and `body_blocks`, whether
+# the hop is refused as `redirect-body` once every check without a lookup has
+# passed (check_hop(), R/checks.R).
 prepare_hop_redirect <- function(hop, plan, policy, from) {
   origin <- list(scheme = hop$scheme, host = hop$host, port = hop$port)
   inherited <- redirect_plan(
@@ -231,6 +241,7 @@ prepare_hop_redirect <- function(hop, plan, policy, from) {
   })
   list(
     plan = check_request(inherited$plan, policy, label),
-    redirect = c(list(from_hop = from$hop), inherited$record)
+    redirect = c(list(from_hop = from$hop), inherited$record),
+    body_blocks = inherited$body_blocks
   )
 }

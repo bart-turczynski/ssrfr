@@ -1335,11 +1335,11 @@ test_that("every dimension is revalidated on every hop", {
 
 # --- INV-8 --------------------------------------------------------------------
 
-# r-binding.md §7, L3: after a cross-origin 307, the raw request bytes carry
+# r-binding.md §7, L3: after a cross-origin hop, the raw request bytes carry
 # no Authorization, Cookie, Proxy-Authorization, unnominated field or body,
-# and no nominated Content-Type without the body it described (§2.3).
-test_that("credentials are absent after a cross-origin hop in the raw bytes", {
-  skip_if_no_webfakes()
+# and no nominated Content-Type, which describes a body (§2.3): after a 307 of
+# a POST without one, and after a 302, which turns a POST with one into a GET.
+raw_cross_origin_hop <- function(status, body, first_line, length_field) {
   web <- local_redirect_server()
   port <- web$get_port()
   landing <- local_raw_server(wire(
@@ -1364,16 +1364,16 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
       `X-Trace` = "trace-1",
       `Content-Type` = "text/plain"
     ),
-    body = "s3cret-body",
+    body = body,
     carry = c("X-Trace", "Content-Type")
   )
   to <- pinned_url(landing$port, "/landing", host = other_host)
   b1 <- ssrf_prepare_hop(
-    pinned_url(port, paste0("/r/307?to=", utils::URLencode(to, TRUE))),
+    pinned_url(port, paste0("/r/", status, "?to=", URLencode(to, TRUE))),
     policy,
     request = request
   )
-  expect_identical(ssrf_fetch(b1)$status, 307L)
+  expect_identical(ssrf_fetch(b1)$status, status)
   b2 <- ssrf_prepare_hop(b1$state$location, policy, from = b1)
   expect_s3_class(b2, "ssrfr_binding")
   r <- ssrf_fetch(b2)
@@ -1384,13 +1384,11 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
     expect_false(grepl(s, text, fixed = TRUE), label = s)
   }
   head <- recorded_head(landing)
-  # 307 keeps the method, and the body goes with the origin.
-  expect_identical(head[[1L]], "POST /landing HTTP/1.1")
+  expect_identical(head[[1L]], first_line)
   expect_setequal(
     ascii_lower(sub(":.*$", "", head[-1L])),
-    c("host", "user-agent", "accept-encoding", "content-length", "x-trace")
+    c("host", "user-agent", "accept-encoding", length_field, "x-trace")
   )
-  expect_true("Content-Length: 0" %in% head)
   expect_true("X-Trace: trace-1" %in% head)
   expect_identical(
     head[startsWith(head, "Host:")],
@@ -1399,7 +1397,7 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
   # The binding records the drop as a fact (§2.3), naming fields, never
   # values, and prints none of the secrets (INV-12).
   expect_true(b2$redirect$cross_origin)
-  expect_true(b2$redirect$body_dropped)
+  expect_identical(b2$redirect$body_dropped, !is.null(body))
   expect_setequal(
     b2$redirect$dropped,
     c(
@@ -1416,6 +1414,12 @@ test_that("credentials are absent after a cross-origin hop in the raw bytes", {
   for (s in secrets) {
     expect_false(grepl(s, shown, fixed = TRUE), label = s)
   }
+}
+
+test_that("credentials are absent after a cross-origin hop in the raw bytes", {
+  skip_if_no_webfakes()
+  raw_cross_origin_hop(307L, NULL, "POST /landing HTTP/1.1", "content-length")
+  raw_cross_origin_hop(302L, "s3cret-body", "GET /landing HTTP/1.1", NULL)
 })
 
 # §2.3's table, on the wire: each followed status, to the same origin and to
@@ -1461,6 +1465,16 @@ test_that("the method and body transformation follows the status table", {
         )
         expect_identical(ssrf_fetch(b1)$status, status, label = label)
         b2 <- ssrf_prepare_hop(b1$state$location, policy, from = b1)
+        # A hop to another origin that keeps the method of a request with a
+        # body is refused.
+        keeps <- status %in%
+          c(307L, 308L) ||
+          (status != 303L && method != "POST")
+        if (cross && has_body && keeps) {
+          expect_s3_class(b2, "ssrfr_refusal")
+          expect_identical(b2$code, "redirect-body", label = label)
+          next
+        }
         echo <- echo_of(ssrf_fetch(b2))
         # §2.3: 301 and 302 turn POST into GET; 303 turns all but HEAD into
         # GET; 307 and 308 keep the method.
@@ -1516,9 +1530,9 @@ test_that("a host raddr failed to read is no origin's", {
   }
 })
 
-# §2.3: two origins are the same when scheme, host (A-label, lowercase, no
-# trailing root dot) and effective port are equal.
-test_that("origin equality is scheme, normalized host and effective port", {
+# §2.3: two origins are the same when scheme, host (A-label, lowercase, a
+# trailing root dot kept) and effective port are equal.
+test_that("origin equality is scheme, host and effective port", {
   same <- function(a, b) {
     same_origin(
       list(scheme = a[[1]], host = a[[2]], port = a[[3]]),
@@ -1527,7 +1541,20 @@ test_that("origin equality is scheme, normalized host and effective port", {
   }
   expect_true(same(
     list("https", "EXAMPLE.com", 443L),
+    list("https", "example.com", 443L)
+  ))
+  expect_true(same(
+    list("https", "EXAMPLE.com.", 443L),
     list("https", "example.com.", 443L)
+  ))
+  # A trailing dot makes another origin, whichever side has it.
+  expect_false(same(
+    list("https", "example.com", 443L),
+    list("https", "example.com.", 443L)
+  ))
+  expect_false(same(
+    list("https", "example.com.", 443L),
+    list("https", "example.com", 443L)
   ))
   expect_true(same(list("http", "[::1]", 80L), list("http", "[0:0::1]", 80L)))
   expect_true(same(
@@ -1572,8 +1599,8 @@ test_that("origin equality is scheme, normalized host and effective port", {
 
 # §2.3: whenever the body is dropped, every field describing it goes too,
 # nominated or not: RFC 9110 §15.4's content fields, Content-Range (RFC 9110
-# §14.4), Content-Disposition (RFC 6266), and Content-Digest and Repr-Digest
-# (RFC 9530).
+# §14.4), Content-Disposition (RFC 6266), Content-MD5 (RFC 2616 §14.15), and
+# Content-Digest and Repr-Digest (RFC 9530).
 test_that("a dropped body takes every field that describes it", {
   content <- c(
     `Content-Type` = "text/plain",
@@ -1582,6 +1609,7 @@ test_that("a dropped body takes every field that describes it", {
     `Content-Location` = "/doc",
     `Content-Range` = "bytes 0-6/7",
     `Content-Disposition` = "attachment; filename=a.txt",
+    `Content-MD5` = "eA==",
     Digest = "sha-256=x",
     `Content-Digest` = "sha-256=:x:",
     `Repr-Digest` = "sha-256=:x:",
@@ -1602,7 +1630,15 @@ test_that("a dropped body takes every field that describes it", {
   plan$method <- "PUT"
   out <- redirect_plan(plan, 307L, cross_origin = TRUE)
   expect_named(out$plan$headers, "X-Trace")
-  # A kept body keeps them.
+  # Nor does a plan that had no body to begin with, after a 303 to a GET.
+  bare <- modifyList(plan, list(method = "GET", body = NULL))
+  out <- redirect_plan(bare, 303L, cross_origin = FALSE)
+  expect_named(out$plan$headers, "X-Trace")
+  # A hop to the same origin that keeps the method keeps them, with a body and
+  # without one.
+  bare <- modifyList(plan, list(method = "GET", body = NULL))
+  out <- redirect_plan(bare, 307L, cross_origin = FALSE)
+  expect_identical(out$plan$headers, plan$headers)
   out <- redirect_plan(plan, 307L, cross_origin = FALSE)
   expect_identical(out$plan$headers, plan$headers)
 })
@@ -1676,6 +1712,225 @@ test_that("the record names a dropped body only when there was one", {
   shown <- paste(format(b2), collapse = "\n")
   expect_match(shown, "cross-origin; dropped content-type", fixed = TRUE)
   expect_false(grepl("body dropped", shown, fixed = TRUE))
+})
+
+# --- a body that cannot go along (§2.3, #77) ----------------------------------
+
+# A binding that was fetched and answered with `status` and `location`, without
+# a server.
+answered <- function(status, location, request = list(), policy, url = NULL) {
+  if (is.null(url)) {
+    url <- "https://first.example/a"
+  }
+  from <- ssrf_prepare_hop(url, policy, request = request)
+  set_state(
+    from,
+    fetchable = FALSE,
+    fetched = TRUE,
+    status = status,
+    location = location,
+    location_count = 1L,
+    outcome = "response"
+  )
+  from
+}
+
+# §2.3's table of the hops that stop, written out: a redirect to another origin
+# of a request with a body. An empty body is a body, and `post` is not `POST`.
+test_that("a hop that keeps its method but not its body is refused", {
+  # All 240 cases. Smaller tests of redirect-body, below, run on CRAN too.
+  skip_on_cran()
+  seen <- mock_answers("93.184.216.34")
+  policy <- ssrf_policy()
+  stops <- list(
+    "301" = c("GET", "PUT", "PATCH", "DELETE", "post"),
+    "302" = c("GET", "PUT", "PATCH", "DELETE", "post"),
+    "303" = character(),
+    "307" = c("GET", "POST", "PUT", "PATCH", "DELETE", "post"),
+    "308" = c("GET", "POST", "PUT", "PATCH", "DELETE", "post")
+  )
+  bodies <- list(none = NULL, empty = "", empty_raw = raw(), some = "payload")
+  for (status in names(stops)) {
+    for (method in stops[["307"]]) {
+      for (body in names(bodies)) {
+        for (to in c("https://second.example/b", "/b")) {
+          label <- paste(status, method, body, to)
+          request <- list(method = method, body = bodies[[body]])
+          from <- answered(as.integer(status), to, request, policy)
+          seen$queries <- character()
+          hop <- ssrf_prepare_hop(to, policy, from = from)
+          if (to != "/b" && body != "none" && method %in% stops[[status]]) {
+            expect_s3_class(hop, "ssrfr_refusal")
+            expect_identical(hop$code, "redirect-body", label = label)
+            expect_identical(hop$hop, 2L, label = label)
+            # Nothing is looked up for it.
+            expect_identical(seen$queries, character(), label = label)
+          } else {
+            expect_s3_class(hop, "ssrfr_binding")
+            expect_length(seen$queries, 1L)
+          }
+        }
+      }
+    }
+  }
+})
+
+test_that("each part of an origin counts for redirect-body", {
+  mock_answers("93.184.216.34")
+  policy <- ssrf_policy(allow_downgrade = TRUE, allow_ports = c(80, 443, 8443))
+  code <- function(to) {
+    from <- answered(307L, to, list(method = "PUT", body = "x"), policy)
+    hop <- ssrf_prepare_hop(to, policy, from = from)
+    if (inherits(hop, "ssrfr_refusal")) hop$code else class(hop)[[1L]]
+  }
+  for (to in c(
+    "http://first.example/b",
+    "https://first.example:8443/b",
+    "https://www.first.example/b",
+    "https://first.example./b",
+    "//second.example/b",
+    "https://93.184.216.34/b"
+  )) {
+    expect_identical(code(to), "redirect-body", label = to)
+  }
+  for (to in c("https://FIRST.example:443/b", "//first.example/b", "b?x=1")) {
+    expect_identical(code(to), "ssrfr_binding", label = to)
+  }
+})
+
+# The place in the order (§12): every other fault that shows without a lookup
+# keeps its code, and the refusal says what it did not reach.
+test_that("redirect-body comes after every other check without a lookup", {
+  seen <- mock_answers("10.0.0.5")
+  policy <- ssrf_policy(deny_hosts = "denied.example")
+  plan <- list(
+    method = "POST",
+    headers = c(`X-Trace` = "t1"),
+    body = "s3cret-body",
+    carry = "X-Trace"
+  )
+  first <- "https://93.184.216.34/a"
+  hop_to <- function(to) {
+    from <- answered(307L, to, plan, policy, first)
+    ssrf_prepare_hop(to, policy, from = from)
+  }
+  others <- c(
+    "https://a..example/" = "parse",
+    "ftp://second.example/" = "scheme",
+    "http://second.example/" = "downgrade",
+    "https://u:p@second.example/" = "userinfo",
+    "https://second.example:22/" = "port",
+    "https://denied.example/" = "host-denied",
+    "https://metadata.google.internal/" = "cloud-metadata",
+    "https://0x7f.1/" = "numeric-literal",
+    "https://10.0.0.5/" = "private",
+    "https://[2600:1f00:64::a9fe:a9fe]/" = "cloud-metadata"
+  )
+  for (to in names(others)) {
+    expect_identical(hop_to(to)$code, others[[to]], label = to)
+  }
+  # A name that would refuse on its answer is not looked up.
+  for (to in c("https://second.example/b?k=s3cret", "https://9.9.9.9/b")) {
+    hop <- hop_to(to)
+    expect_identical(hop$code, "redirect-body", label = to)
+    expect_identical(hop$detail, list(step = 7L, check = "redirect"))
+    expect_identical(hop$address, NA_character_)
+    expect_false(any(grepl("s3cret", format(hop), fixed = TRUE)))
+  }
+  expect_identical(seen$queries, character())
+})
+
+test_that("a hop refused as redirect-body leaves its from as it was", {
+  seen <- mock_answers("93.184.216.34")
+  policy <- ssrf_policy()
+  to <- "https://second.example/b"
+  from <- answered(308L, to, list(method = "PUT", body = "x"), policy)
+  one <- ssrf_prepare_hop(to, policy, from = from)
+  expect_identical(one$code, "redirect-body")
+  expect_identical(ssrf_prepare_hop(to, policy, from = from), one)
+  # The private preparation gives the same outcome.
+  private <- ssrf_prepare_hop_diagnostic(to, policy, from = from)
+  expect_identical(private$value$code, "redirect-body")
+  # A record of it has the shape of any hop refused at prepare (§6.8).
+  record <- ssrf_hop_record(NULL, one)
+  expect_identical(record$code, "redirect-body")
+  expect_null(record$redirect)
+  # An inspection has no request, so it cannot know.
+  expect_identical(
+    ssrf_inspect_url(to, policy, base = "https://first.example/a")$code,
+    NA_character_
+  )
+})
+
+test_that("an inherited plan the policy refuses is an error first", {
+  mock_answers("93.184.216.34")
+  open <- ssrf_policy(allow_provider_endpoints = "169.254.169.254")
+  to <- "https://second.example/b"
+  from <- answered(
+    307L,
+    to,
+    list(
+      method = "PUT",
+      headers = c(`Metadata-Flavor` = "Google"),
+      body = "x",
+      carry = "Metadata-Flavor"
+    ),
+    open
+  )
+  expect_identical(
+    ssrf_prepare_hop(to, open, from = from)$code,
+    "redirect-body"
+  )
+  expect_error(
+    ssrf_prepare_hop(to, ssrf_policy(), from = from),
+    class = "ssrfr_error_invalid_request"
+  )
+})
+
+# --- the trailing dot (§2.3, #76) ---------------------------------------------
+
+test_that("a redirect to the name with a dot at the end is cross-origin", {
+  seen <- mock_answers("93.184.216.34")
+  policy <- ssrf_policy()
+  request <- list(headers = c(Authorization = "Bearer t"))
+  hop <- function(first, to) {
+    from <- answered(302L, to, request, policy, first)
+    seen$queries <- character()
+    ssrf_prepare_hop(to, policy, from = from)
+  }
+  plain_url <- "https://first.example/a"
+  dotted_url <- "https://first.example./a"
+  crossing <- list(
+    c(plain_url, dotted_url),
+    c(dotted_url, plain_url),
+    c(plain_url, "https://first.example%2E/a"),
+    c(plain_url, "https://first.example\u3002/a"),
+    c(plain_url, "//FIRST.example.:443/a")
+  )
+  for (case in crossing) {
+    b <- hop(case[[1L]], case[[2L]])
+    expect_true(b$redirect$cross_origin, label = case[[2L]])
+    expect_length(b$request$headers, 0L)
+    # The question for the resolver is the same with the dot and without.
+    expect_identical(seen$queries, "first.example.", label = case[[2L]])
+  }
+  same <- list(
+    c(plain_url, "https://FIRST.example:443/b"),
+    c(dotted_url, "https://First.Example./b"),
+    c(dotted_url, "https://first.example%2e/b"),
+    c("https://93.184.216.34/a", "https://93.184.216.34./b")
+  )
+  for (case in same) {
+    b <- hop(case[[1L]], case[[2L]])
+    expect_false(b$redirect$cross_origin, label = case[[2L]])
+    expect_named(b$request$headers, "Authorization")
+  }
+  # A hostname rule goes on reading both names as one.
+  denied <- ssrf_policy(deny_hosts = "first.example")
+  for (url in c(plain_url, dotted_url)) {
+    refused <- ssrf_prepare_hop(url, denied, request = list())
+    expect_identical(refused$code, "host-denied", label = url)
+  }
 })
 
 # --- the Location value -------------------------------------------------------
@@ -1893,7 +2148,7 @@ test_that("a binding prints field names and sizes, never values", {
   policy <- loopback_policy(port)
   to <- pinned_url(port, "/echo", host = other_host)
   b <- ssrf_prepare_hop(
-    pinned_url(port, paste0("/r/307?to=", URLencode(to, TRUE))),
+    pinned_url(port, paste0("/r/302?to=", URLencode(to, TRUE))),
     policy,
     request = list(
       method = "POST",
@@ -1912,12 +2167,12 @@ test_that("a binding prints field names and sizes, never values", {
   expect_match(first, "^  body: 13 bytes \\(withheld\\)$", all = FALSE)
   expect_match(first, "^  carry: x-trace$", all = FALSE, ignore.case = TRUE)
   expect_false(any(grepl("token-value|trace-value|payload-bytes", first)))
-  expect_identical(ssrf_fetch(b)$status, 307L)
+  expect_identical(ssrf_fetch(b)$status, 302L)
   b2 <- ssrf_prepare_hop(b$state$location, policy, from = b)
   second <- format(b2)
   expect_match(
     second,
-    "^  redirect: 307 from hop 1, cross-origin; dropped x-token; body dropped$",
+    "^  redirect: 302 from hop 1, cross-origin; dropped x-token; body dropped$",
     all = FALSE
   )
   expect_match(second, "^  body: none$", all = FALSE)

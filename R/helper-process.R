@@ -578,7 +578,7 @@ helper_for <- function(fetch, pool, ms = 0L) {
       # Another hop's may come free, if there is one.
       return(if (length(pool$all)) NA else FALSE)
     }
-    started <- dep_call(helper_started, fetch$helper, ms, valid = is.logical)
+    started <- dep_call(helper_started, fetch$helper, ms, valid = is_flag)
     if (!is.null(started)) {
       return(if (started) TRUE else NA)
     }
@@ -611,7 +611,7 @@ helper_take <- function(pool) {
     }
     helper <- helper_from_idle()
     if (is.null(helper) && !pool$failed) {
-      helper <- dep_call(helper_start, valid = is.environment)
+      helper <- dep_call(helper_start, valid = helper_whole)
       pool$failed <- is.null(helper)
     }
     if (!is.null(helper)) {
@@ -620,6 +620,16 @@ helper_take <- function(pool) {
     }
     helper
   })
+}
+
+# Whether `helper` is one that this process started, with the flags that say
+# what may be done with it.
+helper_whole <- function(helper) {
+  is.environment(helper) &&
+    identical(helper$owner, Sys.getpid()) &&
+    is_flag(helper$lost) &&
+    is_flag(helper$busy) &&
+    is_flag(helper$clean)
 }
 
 # Takes the helper of a hop that needs it no more (service_fetch(), R/engine.R):

@@ -1516,9 +1516,9 @@ test_that("a host raddr failed to read is no origin's", {
   }
 })
 
-# §2.3: two origins are the same when scheme, host (A-label, lowercase, no
-# trailing root dot) and effective port are equal.
-test_that("origin equality is scheme, normalized host and effective port", {
+# §2.3: two origins are the same when scheme, host (A-label, lowercase, a
+# trailing root dot kept) and effective port are equal.
+test_that("origin equality is scheme, host and effective port", {
   same <- function(a, b) {
     same_origin(
       list(scheme = a[[1]], host = a[[2]], port = a[[3]]),
@@ -1527,7 +1527,20 @@ test_that("origin equality is scheme, normalized host and effective port", {
   }
   expect_true(same(
     list("https", "EXAMPLE.com", 443L),
+    list("https", "example.com", 443L)
+  ))
+  expect_true(same(
+    list("https", "EXAMPLE.com.", 443L),
     list("https", "example.com.", 443L)
+  ))
+  # A trailing dot makes another origin, whichever side has it.
+  expect_false(same(
+    list("https", "example.com", 443L),
+    list("https", "example.com.", 443L)
+  ))
+  expect_false(same(
+    list("https", "example.com.", 443L),
+    list("https", "example.com", 443L)
   ))
   expect_true(same(list("http", "[::1]", 80L), list("http", "[0:0::1]", 80L)))
   expect_true(same(
@@ -1676,6 +1689,71 @@ test_that("the record names a dropped body only when there was one", {
   shown <- paste(format(b2), collapse = "\n")
   expect_match(shown, "cross-origin; dropped content-type", fixed = TRUE)
   expect_false(grepl("body dropped", shown, fixed = TRUE))
+})
+
+# A binding that was fetched and answered with `status` and `location`, without
+# a server.
+answered <- function(status, location, request = list(), policy, url = NULL) {
+  if (is.null(url)) {
+    url <- "https://first.example/a"
+  }
+  from <- ssrf_prepare_hop(url, policy, request = request)
+  set_state(
+    from,
+    fetchable = FALSE,
+    fetched = TRUE,
+    status = status,
+    location = location,
+    location_count = 1L,
+    outcome = "response"
+  )
+  from
+}
+
+# --- the trailing dot (§2.3, #76) ---------------------------------------------
+
+test_that("a redirect to the name with a dot at the end is cross-origin", {
+  seen <- mock_answers("93.184.216.34")
+  policy <- ssrf_policy()
+  request <- list(headers = c(Authorization = "Bearer t"))
+  hop <- function(first, to) {
+    from <- answered(302L, to, request, policy, first)
+    seen$queries <- character()
+    ssrf_prepare_hop(to, policy, from = from)
+  }
+  plain_url <- "https://first.example/a"
+  dotted_url <- "https://first.example./a"
+  crossing <- list(
+    c(plain_url, dotted_url),
+    c(dotted_url, plain_url),
+    c(plain_url, "https://first.example%2E/a"),
+    c(plain_url, "https://first.example\u3002/a"),
+    c(plain_url, "//FIRST.example.:443/a")
+  )
+  for (case in crossing) {
+    b <- hop(case[[1L]], case[[2L]])
+    expect_true(b$redirect$cross_origin, label = case[[2L]])
+    expect_length(b$request$headers, 0L)
+    # The question for the resolver is the same with the dot and without.
+    expect_identical(seen$queries, "first.example.", label = case[[2L]])
+  }
+  same <- list(
+    c(plain_url, "https://FIRST.example:443/b"),
+    c(dotted_url, "https://First.Example./b"),
+    c(dotted_url, "https://first.example%2e/b"),
+    c("https://93.184.216.34/a", "https://93.184.216.34./b")
+  )
+  for (case in same) {
+    b <- hop(case[[1L]], case[[2L]])
+    expect_false(b$redirect$cross_origin, label = case[[2L]])
+    expect_named(b$request$headers, "Authorization")
+  }
+  # A hostname rule goes on reading both names as one.
+  denied <- ssrf_policy(deny_hosts = "first.example")
+  for (url in c(plain_url, dotted_url)) {
+    refused <- ssrf_prepare_hop(url, denied, request = list())
+    expect_identical(refused$code, "host-denied", label = url)
+  }
 })
 
 # --- the Location value -------------------------------------------------------

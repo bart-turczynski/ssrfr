@@ -124,7 +124,9 @@ redirect_limit_refusal <- function(binding) {
 }
 
 # The host of an origin as §2.3 compares it: an address literal as its
-# canonical text (INV-3), a name in §5.0's matching form. NA when a raddr
+# canonical text (INV-3); a name ASCII-lowercased, a trailing root dot kept,
+# since `example.com` and `example.com.` are two origins. The host is libcurl's
+# parse of the wire string, so its labels are A-labels already. NA when a raddr
 # call fails, which then matches nothing.
 origin_host_key <- function(host) {
   if (!is_string(host)) {
@@ -134,11 +136,11 @@ origin_host_key <- function(host) {
   if (!is.null(address)) {
     return(address)
   }
-  paste0("name:", normalize_host_name(host))
+  paste0("name:", ascii_lower(host))
 }
 
-# Whether two origins are the same (§2.3): equal schemes, hosts equal after
-# §5.0's normalization, and equal effective ports. Anything unreadable is a
+# Whether two origins are the same (§2.3): equal schemes, hosts equal by
+# origin_host_key(), and equal effective ports. Anything unreadable is a
 # different origin, so a doubt strips rather than carries (INV-8).
 same_origin <- function(a, b) {
   ka <- origin_host_key(a$host)

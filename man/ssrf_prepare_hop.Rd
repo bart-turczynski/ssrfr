@@ -120,8 +120,9 @@ without a body;
 }
 A redirect to another origin (another scheme, host or port) drops the
 body and every header field but those \code{carry} nominated; \code{Authorization},
-\code{Proxy-Authorization} and \code{Cookie} never cross. Whenever the body is
-dropped, so are the fields that describe it, such as \code{Content-Type}, even
+\code{Proxy-Authorization} and \code{Cookie} never cross. \code{example.com} and
+\code{example.com.}, with a dot at the end, are two hosts here, so two origins.
+Whenever the body is dropped, so are the fields that describe it, such as \code{Content-Type}, even
 when nominated. The binding's \code{redirect} field records what was dropped.
 
 Each hop looks its name up again, so one origin can be two machines. Over

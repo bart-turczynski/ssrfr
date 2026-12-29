@@ -1,3 +1,9 @@
+# ssrfr (development version)
+
+## Changes that can stop working code
+
+* A redirect between `example.com` and `example.com.` now goes to another origin, so only the header fields in `carry` go along (#76).
+
 # ssrfr 1.1.0
 
 ## Changes that can stop working code

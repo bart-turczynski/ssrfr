@@ -1,6 +1,6 @@
 ---
 status: shipped
-version: 1.6.0-draft
+version: 1.7.0-draft
 date: 2026-09-25
 tracking: SSRF-xrlijlqq, SSRF-ibxdyzcy
 ---
@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. None remains since 2026-12-26 (§8 item 39). *Amended 2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. Pending since 2026-12-29: §8 item 40, four amendments, each marked *Proposed 2026-12-29* where it applies. *Amended 2026-12-29* (was "None remains since 2026-12-26 (§8 item 39)"), *2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -2676,6 +2676,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 37 | Fetching several prepared hops at once (§2.7), and naming §6.10's capture points by role | **closed — ratified** 2026-12-24 by the maintainer, after a second opinion that agreed on the call: a blocking batch of prepared hops, `ssrf_fetch_batch(hops, max_active)`, under a cap from 1 to 100 that the caller sets, on one engine with `ssrf_fetch()`; plain fetches only. An interrupt leaves every binding in the batch spent. Declined: a batch of whole chains, a pool the caller drives, promises (ADR 0009). §6.10's wording changes, its meaning does not — #16, #5 |
 | 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
 | 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). Ratified later that day: one helper for one hop at a time, at most 10 in a call, and what §14.1 says about time |
+| 40 | Four amendments for the version after 1.1.0: the trailing root dot counts when two origins are compared (§2.3, #76); a redirect hop that would keep its method and lose its body refuses as the new code `redirect-body` (§2.3, §6.5, §12, INV-8, #77); `Content-MD5` is among the fields that go with a body, and the list is written out (§2.3, #78); a provider endpoint is refused at every position of RFC 6052 under any prefix (§5 gate 2, §5.0, §6.5, #80) | **open — proposed** 2026-12-29. The maintainer said yes to #80 on that day, and to the direction of the others. To ratify: these texts, and with them the name `redirect-body`, an empty body counting as a body, bits 64–71 not being read, and the place of both new checks in the order. The code follows the texts on one unmerged branch and does not merge before they are ratified |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -2998,6 +2999,16 @@ From 2026-09-30 they are also logged here:
   §6.6 (libcurl 8.21.0 and later; a system without IPv6), INV-10 (settings that move no connection).
 - **2026-12-26** (#57). §12 step 6: a reference that repeats its base's scheme with
   fewer than two slashes names no host, so no numeric spelling is looked for in it.
+- **2026-12-29** (#73). §5.0: `rurl`'s scheme verdict comes before the two label
+  checks, as the maintainer decided that day. No behavior changes. Verdict vectors
+  V0582 and V0583.
+- **2026-12-29** (#74, #79, and the note on ORCHIDv2 and drone tags of #80).
+  Corrections and records that change no behavior: §5.1 (which registry blocks say
+  `N/A`, and two that IANA calls globally reachable), §2.3 (an empty query on the
+  wire).
+- **2026-12-29** (#76, #77, #78, #80), proposed. §8 item 40 lists them. Verdict
+  vectors V0199, V0217 and V0223 are superseded by V0584 to V0586, and V0587
+  onward pin the positions. `reason_codes` goes to version 2.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

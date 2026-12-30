@@ -48,7 +48,7 @@
 * A redirect to a path written with its scheme, such as `https:/2024/05/post`, is no longer refused as a numeric host (#57).
 * A method, a `layer` or another string that carries a name or a class, such as `cfg["method"]`, is read as the plain value: a `POST` was sent again after a `302` (#50).
 * A header value of only spaces or tabs is sent as an empty field; it was left out of the request (#58).
-* `?ssrf_fetch` says which fields of a refusal's or a failure's `detail` keep their name and meaning: those a help page or the design specification names (#86).
+* `?ssrf_fetch` lists the fields of a refusal's or a failure's `detail` that keep their name and what they report, and says what can change (#86).
 * The introduction and `?ssrf_prepare_hop` say how a long crawl can limit the memory that `rurl` takes to remember the URLs it parsed (#32).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability.
 * Printed bindings, refusals, failures and inspections now show the query of a URL as `?<query withheld>` and drop its fragment, as hop records already did.

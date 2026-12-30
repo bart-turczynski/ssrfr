@@ -85,10 +85,14 @@ status line's. A header limit (\code{"header"}) records none. A binding whose
 fetch failed records no response and, at these checks, no \code{Location}, so it
 is never a \code{from}.
 
-A field of \code{detail} that a help page or \code{ssrfr}'s design specification
-names, such as \code{detail$check}, \code{detail$limit} or \code{detail$callback}, keeps
-its name and its meaning. Any other field is for people to read and can
-change in any version. The same holds for the \code{detail} of a refusal.
+These fields of \code{detail} keep their name and what they report: \code{step},
+\code{check}, \code{limit}, \code{callback}, \code{attempts}, \code{status}, \code{observed_bytes},
+\code{endpoint}, \code{prefix_length}, \code{gate} and \code{tier}. A \code{check} value that the
+help names keeps its spelling and meaning; new ones can appear. \code{step} is 1
+to 8 while a request is prepared and 9 to 13 while it is fetched. The values
+of \code{gate} and \code{tier}, the names in \code{callback}, the wording in \code{attempts} and
+all other fields can change in any version. The same holds for the \code{detail}
+of a refusal.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting

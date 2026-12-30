@@ -235,10 +235,14 @@ connected_cause <- function(error) {
 #'   fetch failed records no response and, at these checks, no `Location`, so it
 #'   is never a `from`.
 #'
-#'   A field of `detail` that a help page or `ssrfr`'s design specification
-#'   names, such as `detail$check`, `detail$limit` or `detail$callback`, keeps
-#'   its name and its meaning. Any other field is for people to read and can
-#'   change in any version. The same holds for the `detail` of a refusal.
+#'   These fields of `detail` keep their name and what they report: `step`,
+#'   `check`, `limit`, `callback`, `attempts`, `status`, `observed_bytes`,
+#'   `endpoint`, `prefix_length`, `gate` and `tier`. A `check` value that the
+#'   help names keeps its spelling and meaning; new ones can appear. `step` is 1
+#'   to 8 while a request is prepared and 9 to 13 while it is fetched. The values
+#'   of `gate` and `tier`, the names in `callback`, the wording in `attempts` and
+#'   all other fields can change in any version. The same holds for the `detail`
+#'   of a refusal.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.

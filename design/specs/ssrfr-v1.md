@@ -67,6 +67,8 @@ a batch (§2.7, #64), the two cases of `protocol-error` that depend on libcurl's
 version (§6.6, #63), and one passage in INV-5. **Ratified 2026-12-29:** the texts
 added, corrected or clarified from 2026-12-25 to 2026-12-29 that §10 lists under
 that date, and four additions (§2.3, §5.3, §6.4, §6.8; #86, #87, #89; #90).
+**Ratified 2026-12-30:** §6.4's list of the fields of `detail` that keep their
+name and what they report, in place of the 2026-12-29 addition there (#91).
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -1809,10 +1811,15 @@ result.
 application, which is the operator; there is no signal distinguishing a trusted
 caller from an untrusted one. Therefore:
 
-- `ssrfr` MUST return the full factual record to its caller. A field of `detail`
-  that this document or a help page names, such as `detail$check`, keeps its name
-  and its meaning. Any other field is for people to read and can change in any
-  version. *Added and ratified 2026-12-29* (the last two sentences; #86).
+- `ssrfr` MUST return the full factual record to its caller. These fields of
+  `detail` keep their name and what they report: `step`, `check`, `limit`,
+  `callback`, `attempts`, `status`, `observed_bytes`, `endpoint`,
+  `prefix_length`, `gate` and `tier`. A `check` value that the help names keeps
+  its spelling and meaning; new ones can appear. `step` is 1 to 8 while a request
+  is prepared and 9 to 13 while it is fetched. The values of `gate` and `tier`,
+  the names in `callback`, the wording in `attempts` and all other fields can
+  change in any version. *Added 2026-12-29* (#86); *replaced and ratified
+  2026-12-30* (all but the first sentence; #91).
 - `ssrfr` MUST ship a named minimizing projection — e.g.
   `ssrf_public_reason(refusal)` — reducing a refusal to a value carrying no
   predicate, no address, and no hop index.
@@ -3041,6 +3048,10 @@ From 2026-09-30 they are also logged here:
   (a parser's warning refuses nothing, #89), §6.4 (which fields of `detail` keep
   their names, #86) and §6.8 (an empty query is not in a record, #87). No behavior,
   reason code, cause, check or misuse class changes.
+- **2026-12-30** (#91). §6.4: the maintainer ratified a list of the eleven fields of
+  `detail` that keep their name and what they report, and of what can change. It
+  replaces the two sentences of 2026-12-29 (#86), which promised every field that
+  this document or a help page names. No behavior changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:

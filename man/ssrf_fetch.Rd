@@ -72,8 +72,8 @@ for example.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a response
 with more than one \code{Location} field, even with equal values: a \verb{3xx}, or
-one with another status. The failure names no status; \code{binding$state$status}
-has it.
+one with another status. The failure names no status;
+\code{binding$state$status} has it.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
 that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
@@ -91,10 +91,10 @@ These fields of \code{detail} keep their name and what they report: \code{step},
 \code{check}, \code{limit}, \code{callback}, \code{attempts}, \code{status}, \code{observed_bytes},
 \code{endpoint}, \code{prefix_length}, \code{gate} and \code{tier}. A \code{check} value that the
 help names keeps its spelling and meaning; new ones can appear. \code{step} is 1
-to 8 while a request is prepared and 9 to 13 while it is fetched. The values
-of \code{gate} and \code{tier}, the names in \code{callback}, the wording in \code{attempts} and
-all other fields can change in any version. The same holds for the \code{detail}
-of a refusal.
+to 8 while a request is prepared and 9 to 13 while it is fetched. The
+values of \code{gate} and \code{tier}, the names in \code{callback}, the wording in
+\code{attempts} and all other fields can change in any version. The same holds
+for the \code{detail} of a refusal.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting

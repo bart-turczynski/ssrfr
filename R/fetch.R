@@ -222,8 +222,8 @@ connected_cause <- function(error) {
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a response
 #'   with more than one `Location` field, even with equal values: a `3xx`, or
-#'   one with another status. The failure names no status; `binding$state$status`
-#'   has it.
+#'   one with another status. The failure names no status;
+#'   `binding$state$status` has it.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
 #'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
@@ -241,10 +241,10 @@ connected_cause <- function(error) {
 #'   `check`, `limit`, `callback`, `attempts`, `status`, `observed_bytes`,
 #'   `endpoint`, `prefix_length`, `gate` and `tier`. A `check` value that the
 #'   help names keeps its spelling and meaning; new ones can appear. `step` is 1
-#'   to 8 while a request is prepared and 9 to 13 while it is fetched. The values
-#'   of `gate` and `tier`, the names in `callback`, the wording in `attempts` and
-#'   all other fields can change in any version. The same holds for the `detail`
-#'   of a refusal.
+#'   to 8 while a request is prepared and 9 to 13 while it is fetched. The
+#'   values of `gate` and `tier`, the names in `callback`, the wording in
+#'   `attempts` and all other fields can change in any version. The same holds
+#'   for the `detail` of a refusal.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.

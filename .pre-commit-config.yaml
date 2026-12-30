@@ -24,7 +24,7 @@ repos:
     hooks:
       - id: check-added-large-files
         args: ['--maxkb=5120']
-      # .fleet-ci/ is fleet-ci's bin/vendor output, which seor's fleet checker
+      # .fleet-ci/ is fleet-ci's bin/vendor output, which rseo's fleet checker
       # requires byte for byte; re-run bin/vendor rather than editing it. So
       # no fixer, formatter or speller here touches it.
       - id: end-of-file-fixer
@@ -49,7 +49,7 @@ repos:
   # British spellings in code, comments, string literals, test names, fixture
   # notes, tooling and design prose, which spelling::spell_check_package() (the
   # gate's spelling check, .fleet-ci.yml) never reads: it covers DESCRIPTION, roxygen,
-  # vignettes, README and NEWS only (SEOR-xtmnpmae; seor design/fleet.md
+  # vignettes, README and NEWS only (SEOR-xtmnpmae; rseo design/fleet.md
   # "Prose language"). Only the en-GB_to_en-US dictionary is enabled, so this
   # is not a general typo checker. codespell skips dotfiles unless given
   # --check-hidden.
@@ -84,8 +84,8 @@ repos:
         stages: [pre-push]
       # DESCRIPTION's BugReports:, codemeta.json and every tracker link
       # (.bestpractices.json, CONTRIBUTING.md, SECURITY.md) name /-/work_items,
-      # and no human-facing file may carry a /-/issues link (seor ADR 0011).
-      # Ported from seor's v2; stdlib-only and offline.
+      # and no human-facing file may carry a /-/issues link (rseo ADR 0011).
+      # Ported from rseo's v2; stdlib-only and offline.
       - id: check-bugreports
         name: BugReports and tracker links name /-/work_items
         entry: python3 scripts/check-bugreports.py
@@ -102,8 +102,8 @@ repos:
         stages: [pre-push]
       # Every top-level NEWS.md bullet is one terse line: one source line, at
       # most 32 words besides one trailing reference, no housekeeping and no
-      # Internal section (seor design/fleet-standard.md, "NEWS.md bullets").
-      # Ported from seor byte for byte; stdlib-only and offline.
+      # Internal section (rseo design/fleet-standard.md, "NEWS.md bullets").
+      # Ported from rseo byte for byte; stdlib-only and offline.
       - id: news-terse
         name: NEWS.md bullets are one terse line
         entry: python3 scripts/check-news.py NEWS.md
@@ -146,7 +146,7 @@ repos:
       # CITATION.cff's `version:` and .zenodo.json's `"version"` must name the
       # release DESCRIPTION's Version points at; a package that never released
       # carries the development version verbatim and no DOI. Vendored from
-      # seor (its design/adr/0001); offline and stdlib-only. CI runs it in the
+      # rseo (its design/adr/0001); offline and stdlib-only. CI runs it in the
       # `citation-version` job of every T2 and T3 pipeline.
       - id: check-citation
         name: citation metadata vs DESCRIPTION

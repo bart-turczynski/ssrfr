@@ -19,7 +19,7 @@ Design docs never live in `docs/`, which belongs to pkgdown.
 - [`references.md`](references.md) — pinned source URLs for `[sourced]` claims,
   keyed by spec section. Non-normative.
 - [`release-deltas.md`](release-deltas.md) — the CRAN release checklist, beside
-  the fleet one in seor.
+  the fleet one in rseo.
 
 See also [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the structural map.
 

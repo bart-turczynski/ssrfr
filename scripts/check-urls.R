@@ -11,12 +11,12 @@
 # incoming feasibility off, so it never calls check_url_db(); and even where
 # `R CMD check --as-cran` does (T2's t2-ascran), a dead link is only a NOTE,
 # and the checks fail on warnings, not notes. The fleet standard adds this
-# stage to every package (seor design/fleet-standard.md, "Local pre-push
+# stage to every package (rseo design/fleet-standard.md, "Local pre-push
 # gate"). Copied from punycoder's
 # scripts/check-urls.R, itself ported from sitemapr's `urls` stage in
 # tools/verify.R; the three functions below are its verify_classify_urls(),
 # verify_url_self_test() and verify_urls(), with the /-/issues 404 exemption
-# removed (SEOR-sptibjph, seor ADR 0011). The r-universe helpers below were
+# removed (SEOR-sptibjph, rseo ADR 0011). The r-universe helpers below were
 # added here first (SEOR-uzqwlehl), and that fleet issue carries them to the
 # other copies.
 #
@@ -68,7 +68,7 @@
 # There is no other exemption. Until SEOR-sptibjph, DESCRIPTION's BugReports
 # kept GitLab's `/-/issues` form, which 404s for a non-browser client, and its
 # 404 was waved through (SEOR-ocbtrrnl). BugReports now names
-# `/-/work_items`, as CRAN invited on 2026-10-23 (seor ADR 0011), so a
+# `/-/work_items`, as CRAN invited on 2026-10-23 (rseo ADR 0011), so a
 # `/-/issues` 404 is red like any other.
 verify_classify_urls <- function(bad, confirmed = logical(nrow(bad))) {
   stopifnot(is.logical(confirmed), length(confirmed) == nrow(bad))

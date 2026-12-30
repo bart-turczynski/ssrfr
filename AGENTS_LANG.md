@@ -137,7 +137,7 @@ One terse line, no wrapping, no rationale prose; where a standard decides it,
 a short clause citation such as "(RFC 3986 §2.2)"; at most one issue or MR
 reference, in parentheses, at the end. No bullet for logos, image or repository
 metadata, badges, README cosmetics, CI, gates, lint sets, spelling sweeps,
-agent files or other housekeeping, and no `## Internal` section (seor's
+agent files or other housekeeping, and no `## Internal` section (rseo's
 `AGENTS_LANG.md`). The pre-push `news-terse` hook (`scripts/check-news.py`)
 enforces it. The gate's `scripts/check-news-version.R` checks that the top `NEWS.md` heading is `(development version)` or the
 `DESCRIPTION` `Version`, so bump both together.

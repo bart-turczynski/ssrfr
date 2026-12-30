@@ -64,13 +64,15 @@ body ends, since a body cut short could then look whole: its
 \code{Content-Length} values differ, are no number or are too large, or a
 \code{Content-Length} or \code{Transfer-Encoding} goes on in a second line. From
 version 8.18 on, libcurl joins such lines, and only the joined value
-counts. What libcurl itself refuses is a \code{"protocol-error"} too, with
-\code{detail$check} \code{"transport"}. Newer versions refuse more: from 8.17 on, a
-\code{200} to a \code{HEAD} whose \code{Content-Length} is \verb{5abc} or \verb{5, 10}, for example.
+counts. A response also fails so when libcurl reports no status, or another
+than the status line's. What libcurl itself refuses is a \code{"protocol-error"}
+too, with \code{detail$check} \code{"transport"}. Newer versions refuse more: from
+8.17 on, a \code{200} to a \code{HEAD} whose \code{Content-Length} is \verb{5abc} or \verb{5, 10},
+for example.
 
-A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
-more than one \code{Location} field, even with equal values. The failure names
-no status;
+A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a response
+with more than one \code{Location} field, even with equal values: a \verb{3xx}, or
+one with another status. The failure names no status;
 \code{binding$state$status} has it.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
@@ -85,10 +87,14 @@ status line's. A header limit (\code{"header"}) records none. A binding whose
 fetch failed records no response and, at these checks, no \code{Location}, so it
 is never a \code{from}.
 
-A field of \code{detail} that a help page or \code{ssrfr}'s design specification
-names, such as \code{detail$check}, \code{detail$limit} or \code{detail$callback}, keeps
-its name and its meaning. Any other field is for people to read and can
-change in any version. The same holds for the \code{detail} of a refusal.
+These fields of \code{detail} keep their name and what they report: \code{step},
+\code{check}, \code{limit}, \code{callback}, \code{attempts}, \code{status}, \code{observed_bytes},
+\code{endpoint}, \code{prefix_length}, \code{gate} and \code{tier}. A \code{check} value that the
+help names keeps its spelling and meaning; new ones can appear. \code{step} is 1
+to 8 while a request is prepared and 9 to 13 while it is fetched. The
+values of \code{gate} and \code{tier}, the names in \code{callback}, the wording in
+\code{attempts} and all other fields can change in any version. The same holds
+for the \code{detail} of a refusal.
 }
 \description{
 Makes the request a binding from \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} describes, connecting

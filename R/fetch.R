@@ -214,13 +214,15 @@ connected_cause <- function(error) {
 #'   `Content-Length` values differ, are no number or are too large, or a
 #'   `Content-Length` or `Transfer-Encoding` goes on in a second line. From
 #'   version 8.18 on, libcurl joins such lines, and only the joined value
-#'   counts. What libcurl itself refuses is a `"protocol-error"` too, with
-#'   `detail$check` `"transport"`. Newer versions refuse more: from 8.17 on, a
-#'   `200` to a `HEAD` whose `Content-Length` is `5abc` or `5, 10`, for example.
+#'   counts. A response also fails so when libcurl reports no status, or another
+#'   than the status line's. What libcurl itself refuses is a `"protocol-error"`
+#'   too, with `detail$check` `"transport"`. Newer versions refuse more: from
+#'   8.17 on, a `200` to a `HEAD` whose `Content-Length` is `5abc` or `5, 10`,
+#'   for example.
 #'
-#'   A `"protocol-error"` whose `detail$check` is `"location"` is a `3xx` with
-#'   more than one `Location` field, even with equal values. The failure names
-#'   no status;
+#'   A `"protocol-error"` whose `detail$check` is `"location"` is a response
+#'   with more than one `Location` field, even with equal values: a `3xx`, or
+#'   one with another status. The failure names no status;
 #'   `binding$state$status` has it.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
@@ -235,10 +237,14 @@ connected_cause <- function(error) {
 #'   fetch failed records no response and, at these checks, no `Location`, so it
 #'   is never a `from`.
 #'
-#'   A field of `detail` that a help page or `ssrfr`'s design specification
-#'   names, such as `detail$check`, `detail$limit` or `detail$callback`, keeps
-#'   its name and its meaning. Any other field is for people to read and can
-#'   change in any version. The same holds for the `detail` of a refusal.
+#'   These fields of `detail` keep their name and what they report: `step`,
+#'   `check`, `limit`, `callback`, `attempts`, `status`, `observed_bytes`,
+#'   `endpoint`, `prefix_length`, `gate` and `tier`. A `check` value that the
+#'   help names keeps its spelling and meaning; new ones can appear. `step` is 1
+#'   to 8 while a request is prepared and 9 to 13 while it is fetched. The
+#'   values of `gate` and `tier`, the names in `callback`, the wording in
+#'   `attempts` and all other fields can change in any version. The same holds
+#'   for the `detail` of a refusal.
 #'
 #' @seealso [ssrf_prepare_hop()], which makes the binding;
 #'   [ssrf_public_reason()] before a failure reaches an untrusted party.

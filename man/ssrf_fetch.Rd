@@ -41,22 +41,26 @@ A failure carries \code{cause}, from \code{ssrf_vocabulary("causes")}:
 \code{"response-too-large"} or \code{"protocol-error"}. Its \code{detail} lists each
 address tried and how the attempt ended. \code{detail$check} names the check
 that ended the fetch, and \code{detail$limit} the limit that was reached, as the
-argument of \code{\link[=ssrf_policy]{ssrf_policy()}} that sets it. When every address failed or ran
-into \code{connect_timeout} before \code{total_timeout} was over, \code{detail$check} is
-\code{"failover-exhausted"} and no limit is named. \code{detail$callback} is there
-only when a function of \code{ssrfr}'s own, which libcurl calls during the
-transfer, failed, and names each that did. A \code{"response-too-large"} failure
-whose \code{detail$check} is \code{"decoded-bytes"} (the body exceeded
-\code{max_response_size}) also carries \code{detail$status}, the final response's
-status, which \code{binding$state$status} records too, and
+argument of \code{\link[=ssrf_policy]{ssrf_policy()}} that sets it. When each address could not be
+connected to or ran into \code{connect_timeout}, before \code{total_timeout} was
+over, \code{detail$check} is \code{"failover-exhausted"} and no limit is named.
+\code{detail$callback} is there only when a function of \code{ssrfr}'s own, which
+libcurl calls during the transfer, failed, and names each that did. A
+\code{"response-too-large"} failure whose \code{detail$check} is \code{"decoded-bytes"}
+(the body exceeded \code{max_response_size}) also carries \code{detail$status}, the
+final response's status, which \code{binding$state$status} records too, and
 \code{detail$observed_bytes}, the decoded body bytes read when it passed the
 limit. So a \code{404} with a large body stays distinguishable from a large
-\code{200}. A compressed body stopped for its size on the wire
+\code{200}. A compressed body stopped for its size on the wire before \code{ssrfr}
+found more than \code{max_response_size} decoded bytes in it
 (\code{"compressed-bytes"}) carries the status alone.
 
 A \code{"pin-mismatch"} whose \code{detail$check} is \code{"no-transfer"} or \code{"no-helper"}
-says nothing about the server: \code{ssrfr} could not run the transfer, or could
-not start the helper process it needs (see below).
+says nothing about the server. \code{"no-transfer"}: the transfer could not be
+opened, run or read, the end of its helper process included. \code{"no-helper"}:
+the hop needs a helper process (see below) and none could be started, the
+one that started would not check certificates as it has to, or there is no
+list of trusted certificates; then nothing was sent.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"header"} is a response whose
 header is not valid HTTP. So is one that does not say plainly where its
@@ -65,10 +69,14 @@ body ends, since a body cut short could then look whole: its
 \code{Content-Length} or \code{Transfer-Encoding} goes on in a second line. From
 version 8.18 on, libcurl joins such lines, and only the joined value
 counts. A response also fails so when libcurl reports no status, or another
-than the status line's. What libcurl itself refuses is a \code{"protocol-error"}
-too, with \code{detail$check} \code{"transport"}. Newer versions refuse more: from
-8.17 on, a \code{200} to a \code{HEAD} whose \code{Content-Length} is \verb{5abc} or \verb{5, 10},
-for example.
+than the status line's. The value of \code{Content-Length} does not matter in a
+response that never has a body: one to a \code{HEAD}, a \code{204} or a \code{304}. Any
+other error that libcurl reports once connected, such as a header it
+refuses or a transfer that breaks off, is a \code{"protocol-error"} too, with
+\code{detail$check} \code{"transport"}. Exceptions are a TLS failure and a timeout,
+which have a \code{cause} of their own, and a second \code{Location} (below). Newer
+versions refuse more: from 8.17 on, a \code{200} to a \code{HEAD} whose
+\code{Content-Length} is \verb{5abc} or \verb{5, 10}, for example.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a response
 with more than one \code{Location} field, even with equal values: a \verb{3xx}, or
@@ -76,11 +84,12 @@ one with another status. The failure names no status;
 \code{binding$state$status} has it.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
-that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}
-the body is not at fault: R could not open the connections \code{ssrfr}
-unpacks with, because all it has were in use, or this version of R does
-not report the checksum \code{ssrfr} compares. Both carry the status too: a
-\code{404} stays a \code{404} when its body can't be read.
+with a coding that \code{ssrfr} does not take, or a \code{gzip} body that is damaged,
+breaks off or has more after it. With \code{"unpack-error"} the body is not at
+fault: R could not open the connections \code{ssrfr} unpacks with, because all
+it has were in use, or this version of R does not report the checksum
+\code{ssrfr} compares. Both carry the status too: a \code{404} stays a \code{404} when its
+body can't be read.
 
 The status is left out when libcurl reports none, or another than the
 status line's. A header limit (\code{"header"}) records none. A binding whose
@@ -221,9 +230,10 @@ process forked from that still runs then, with that process.
 fetched, how much of it and for how long is decided in your session. What the
 two exchange goes through pipes, never through a file. It starts in a
 fraction of a second, which counts towards neither \code{connect_timeout} nor
-\code{total_timeout}. When it can't be started, the fetch fails as
-\code{"pin-mismatch"} with the \code{detail$check} \code{"no-helper"}, and nothing has been
-sent.
+\code{total_timeout}. When none can be started, the one that started would not
+check certificates as it has to, or there is no list of trusted certificates,
+the fetch fails as \code{"pin-mismatch"} with the \code{detail$check} \code{"no-helper"},
+and nothing has been sent.
 }
 
 \section{Testing against a local server}{

@@ -95,6 +95,9 @@ tried and reverted (`19f08fb`).
 - `scripts/check-readme-drift.sh`, `scripts/check-news-version.R`,
   `scripts/check-urls.R` — gate checks: `README.md` against a fresh knit, the
   `NEWS.md` heading against the version, every declared URL.
+- `scripts/closed-network.sh`, `scripts/closed-network.R` — run
+  `test-closed-network.R`, the default address rules in a container without
+  internet, by hand (`r-binding.md` §7).
 - `scripts/check-locale-legs.R` — the gate's and `t2-locale`'s assertion that
   `test-locale.R` ran its hostile-locale legs.
 - `docs/` — pkgdown output (`_pkgdown.yml`), git-ignored; the CI `pages` job

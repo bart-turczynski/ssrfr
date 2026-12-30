@@ -83,3 +83,5 @@
 ^tests/testthat/helper-security\.R$
 ^tests/testthat/test-(osv|security|security-allowlist)\.R$
 ^tests/testthat/fixtures/guide-component-report\.json$
+# Runs by hand only, in a container without internet (scripts/closed-network.sh).
+^tests/testthat/test-closed-network\.R$

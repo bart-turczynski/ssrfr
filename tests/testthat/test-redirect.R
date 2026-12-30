@@ -1333,6 +1333,63 @@ test_that("every dimension is revalidated on every hop", {
   expect_s3_class(up, "ssrfr_binding")
 })
 
+# INV-7 with a listener at the forbidden address: these spellings all reach
+# 127.0.0.1, and `allow_ranges` for 127.0.0.0/8 opens none of them (§5.0). An
+# unguarded handle does reach the listener by each, so its silence counts.
+# Windows connects to none of them, whatever the guard does.
+expect_silent_loopback <- function(targets) {
+  web <- local_redirect_server()
+  listener <- local_listener()
+  mock_answers("127.0.0.1")
+  policy <- ssrf_policy(
+    allow_ranges = "127.0.0.0/8",
+    allow_ports = c(web$get_port(), listener$port),
+    total_timeout = 60
+  )
+  for (host in names(targets)) {
+    target <- paste0("http://", host, ":", listener$port, "/")
+    control <- curl::new_handle(
+      connect_only = TRUE,
+      connecttimeout = 5,
+      noproxy = "*"
+    )
+    try(curl::curl_fetch_memory(target, handle = control), silent = TRUE)
+    expect_true(connection_arrives(listener$socket, 3), label = target)
+    close(socketAccept(listener$socket, timeout = 5))
+
+    url <- pinned_url(
+      web$get_port(),
+      paste0("/r/302?to=", utils::URLencode(target, reserved = TRUE))
+    )
+    loop <- follow_chain(url, policy)
+    expect_length(loop$bindings, 1L)
+    for (r in list(loop$result, ssrf_fetch_chain(url, policy, list()))) {
+      expect_s3_class(r, "ssrfr_refusal")
+      expect_identical(r$code, targets[[host]], label = target)
+      expect_identical(r$hop, 2L, label = target)
+    }
+    expect_false(connection_arrives(listener$socket, 1), label = target)
+  }
+}
+
+test_that("a redirect to 0.0.0.0 never reaches a loopback listener", {
+  skip_on_cran()
+  skip_on_os("windows")
+  skip_if_no_webfakes()
+  expect_silent_loopback(c("0.0.0.0" = "unspecified"))
+})
+
+test_that("a redirect to a mapped loopback never reaches its listener", {
+  skip_on_cran()
+  skip_on_os("windows")
+  skip_if_no_webfakes()
+  skip_if_no_ipv6_socket()
+  expect_silent_loopback(c(
+    "[::ffff:127.0.0.1]" = "ipv4-mapped",
+    "[::ffff:7f00:1]" = "ipv4-mapped"
+  ))
+})
+
 # --- INV-8 --------------------------------------------------------------------
 
 # r-binding.md §7, L3: after a cross-origin hop, the raw request bytes carry

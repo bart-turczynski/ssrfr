@@ -64,14 +64,16 @@ body ends, since a body cut short could then look whole: its
 \code{Content-Length} values differ, are no number or are too large, or a
 \code{Content-Length} or \code{Transfer-Encoding} goes on in a second line. From
 version 8.18 on, libcurl joins such lines, and only the joined value
-counts. What libcurl itself refuses is a \code{"protocol-error"} too, with
-\code{detail$check} \code{"transport"}. Newer versions refuse more: from 8.17 on, a
-\code{200} to a \code{HEAD} whose \code{Content-Length} is \verb{5abc} or \verb{5, 10}, for example.
+counts. A response also fails so when libcurl reports no status, or another
+than the status line's. What libcurl itself refuses is a \code{"protocol-error"}
+too, with \code{detail$check} \code{"transport"}. Newer versions refuse more: from
+8.17 on, a \code{200} to a \code{HEAD} whose \code{Content-Length} is \verb{5abc} or \verb{5, 10},
+for example.
 
-A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a \verb{3xx} with
-more than one \code{Location} field, even with equal values. The failure names
-no status;
-\code{binding$state$status} has it.
+A \code{"protocol-error"} whose \code{detail$check} is \code{"location"} is a response
+with more than one \code{Location} field, even with equal values: a \verb{3xx}, or
+one with another status. The failure names no status; \code{binding$state$status}
+has it.
 
 A \code{"protocol-error"} whose \code{detail$check} is \code{"content-coding"} is a body
 that is not one whole layer of \code{gzip}, as above. With \code{"unpack-error"}

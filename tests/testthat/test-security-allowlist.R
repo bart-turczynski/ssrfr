@@ -2,8 +2,8 @@
 # rules A, B and C, with `reported_from`.
 #
 # Nothing here needs the network or credentials, and no test skips, so the
-# local gate runs this file: `.fleet-ci.yml`'s `exclude_tests` does not list
-# it, and `allowed_skips` is empty. The credentialed audit of the hard
+# local gate runs this file through scripts/check-audit-tests.R.
+# The credentialed audit of the hard
 # dependencies stays in test-security.R, which the gate excludes.
 #
 # The security-audit job's filter ("security") also matches this file's name,

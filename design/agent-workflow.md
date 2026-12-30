@@ -1,7 +1,7 @@
 # Agent workflow
 
 The gates this repository runs, where each runs, and what a green or an empty
-result means. ssrfr runs fleet-ci's tiered CI (seor ADR 0012):
+result means. ssrfr runs fleet-ci's tiered CI (rseo ADR 0012):
 `.gitlab-ci.yml` includes fleet-ci's `templates/r-package.yml`, pinned by
 commit SHA, and sets only package variables and its `x-*` jobs;
 `.fleet-ci.yml` holds the local gate's settings, and `.fleet-ci/` is
@@ -14,7 +14,7 @@ style, tests and lints are in [`../AGENTS_LANG.md`](../AGENTS_LANG.md).
 | --- | --- | --- |
 | hygiene hooks | pre-commit, at commit and at push | `.pre-commit-config.yaml` (below) |
 | T0 | every push whose diff against `main` is docs-only (`design/**/*.md`, `_pkgdown.yml` and the like), locally, the pre-push hook | the gate's docs tier, `.fleet-ci/gate` in the fleet image: spelling (`scripts/check-spelling.R`) and `pkgdown::check_pkgdown()` |
-| T1 | every other push, locally, the pre-push hook | the gate's full tier: T0's checks, then docs drift (`scripts/check-docs-drift.R`), lintr, README drift (`scripts/check-readme-drift.sh`), the NEWS heading (`scripts/check-news-version.R`), the URL check (`scripts/check-urls.R`), and one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off, under `LC_ALL=C.UTF-8`) followed by the locale assertion (`scripts/check-locale-legs.R`) |
+| T1 | every other push, locally, the pre-push hook | the gate's full tier: T0's checks, then docs drift (`scripts/check-docs-drift.R`), lintr, README drift (`scripts/check-readme-drift.sh`), the NEWS heading (`scripts/check-news-version.R`), the URL check (`scripts/check-urls.R`), the audits' offline tests (`scripts/check-audit-tests.R`), and one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off, under `LC_ALL=C.UTF-8`) followed by the locale assertion (`scripts/check-locale-legs.R`) |
 | T2 | the weekly `deep-check` schedule; every T3 run | `t2-check-release`, `t2-check-oldrel`, `t2-check-devel`, `x-floor` (R 4.1.3, in place of `t2-floor`), `t2-locale`, `t2-ascran` (incoming and URLs on), `coverage` (fails below 95%), `osv-audit`, `security-audit`, `citation-version`, `x-fossa`; on the schedule only, `x-renovate` |
 | T3 | a `RELEASE=1` web pipeline on `main`; a `v*` tag | all of T2 but `x-renovate`, plus `t3-manual` (the PDF manual); the tag, or `RELEASE=1` on a tag, adds `pages` |
 
@@ -66,8 +66,8 @@ exclusions, and why, are commented in the config.
 | Hook | Runs | Guards |
 |---|---|---|
 | `check-design` | `python3 scripts/check-design.py` | frozen ADRs, frontmatter, `ARCHITECTURE.md` naming every source directory, citations of git-ignored working space |
-| `check-bugreports` | `python3 scripts/check-bugreports.py` | `DESCRIPTION`'s `BugReports:`, `codemeta.json` and every tracker link name `/-/work_items`, and no human-facing file links `/-/issues` ([seor ADR 0011](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0011-bugreports-names-work-items.md)); its `--self-test` runs when the script changes |
-| `news-terse` | `python3 scripts/check-news.py NEWS.md` | every top-level `NEWS.md` bullet is one terse line: one source line, at most 32 words besides one trailing reference, no housekeeping, no `Internal` section ([seor's fleet standard](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/fleet-standard.md)); its `--self-test` runs when the script changes |
+| `check-bugreports` | `python3 scripts/check-bugreports.py` | `DESCRIPTION`'s `BugReports:`, `codemeta.json` and every tracker link name `/-/work_items`, and no human-facing file links `/-/issues` ([rseo ADR 0011](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0011-bugreports-names-work-items.md)); its `--self-test` runs when the script changes |
+| `news-terse` | `python3 scripts/check-news.py NEWS.md` | every top-level `NEWS.md` bullet is one terse line: one source line, at most 32 words besides one trailing reference, no housekeeping, no `Internal` section ([rseo's fleet standard](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/fleet-standard.md)); its `--self-test` runs when the script changes |
 | `fleet-ci-hook-installed` | `sh scripts/check-fleet-hook.sh` | refuses the push when this clone's pre-push hook is not fleet-ci's, so the push would run without the gate (seor SEOR-gksaxuoz) |
 | `check-toolchain` | `Rscript scripts/check-toolchain.R` | the machine: roxygen2 against `Config/roxygen2/version`, packages built under a newer R, and the local pandoc against the fleet image's (`.fleet-ci/toolchain`), so a local `devtools::document()` or README knit writes what the gate accepts |
 | `check-citation` | `python3 scripts/check-citation.py` | `CITATION.cff` and `.zenodo.json` name the version `DESCRIPTION` points at, and only URLs it declares |
@@ -164,20 +164,20 @@ pkgdown's default output directory, `docs/`, so `_pkgdown.yml` sets no
   `tr_TR.ISO8859-9` leg fails the same way, on the literals outside
   Latin-5. The hostile locales, the Latin-5 ones among them, run inside
   `test-locale.R` whatever the leg.
-- **`NOT_CRAN=true` in T1, the T2 check legs and `x-floor`.** The former `verify` ran
-  its tests with `NOT_CRAN=true` and its check with `NOT_CRAN=false`; now
-  one check, with `NOT_CRAN=true`, does both, so the `skip_on_cran()` tests
-  (`test-fetch-tls.R`, `test-header.R`) run in it. The T2 check legs also
-  run `test-osv.R` and `test-security.R` against the network (the latter
-  skips there without the OSS Index credentials); T1 excludes both
-  (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit` and `security-audit`
-  run them. T1 also excludes `test-integration.R`, the L4 layer, which runs
-  only locally under `SSRFR_INTEGRATION_TESTS` and skips in the T2 legs
-  (`r-binding.md` §7). A skipped test still fails T1: `allowed_skips` is empty.
-  `x-floor` skips those three too: `rosv` is not installed there, and the job
-  drops the OSS Index credentials, as the template's own jobs do. It also skips
-  what needs a hostile locale (above) or the built vignette. The rest of the suite
-  passed on R 4.1.3 on 2026-12-29 (#71).
+- **`NOT_CRAN=true` in T1, the T2 check legs and `x-floor`.** The former
+  `verify` ran its tests with `NOT_CRAN=true` and its check with
+  `NOT_CRAN=false`; now one check, with `NOT_CRAN=true`, does both, so the
+  `skip_on_cran()` tests (`test-fetch-tls.R`, `test-header.R`) run in it. No
+  check runs the dependency audits: `.Rbuildignore` keeps their tests out of
+  the built package. `osv-audit` and `security-audit` run `test-osv.R` and
+  `test-security.R` from the source tree, and T1 runs the offline ones,
+  `test-guide.R` and `test-security-allowlist.R`, through
+  `scripts/check-audit-tests.R`. T1 excludes `test-integration.R`, the L4
+  layer, which runs only locally under `SSRFR_INTEGRATION_TESTS` and skips in
+  the T2 legs (`r-binding.md` §7). A skipped test still fails T1:
+  `allowed_skips` is empty. `x-floor` skips the L4 layer too. It also skips
+  what needs a hostile locale (above) or the built vignette. The rest of the
+  suite passed on R 4.1.3 on 2026-12-29 (#71).
 - **No incoming check before a merge.** T1's check runs with
   `_R_CHECK_CRAN_INCOMING_=false`; the incoming feasibility and URL checks
   the former `verify` ran on every push run in `t2-ascran` (T2 and T3), and

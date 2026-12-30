@@ -1,6 +1,6 @@
 # The fleet-ci local gate's settings: T0 (docs) and T1 (full) before every
 # push, run by .fleet-ci/gate in the fleet image (fleet-ci README, "The
-# .fleet-ci.yml file"; seor ADR 0012). Read from the pushed commit. The
+# .fleet-ci.yml file"; rseo ADR 0012). Read from the pushed commit. The
 # t2-locale and pages CI jobs read it too.
 version: 1
 
@@ -35,6 +35,8 @@ cheap_gates:
   - sh scripts/check-readme-drift.sh
   - Rscript scripts/check-news-version.R
   - Rscript scripts/check-urls.R
+  # The audits' offline tests: .Rbuildignore keeps them out of R CMD check.
+  - Rscript scripts/check-audit-tests.R
 
 # test-locale.R (REQ-094) runs a leg for each hostile locale the machine
 # has. The gate runs as the invoking user, so it compiles these into its own
@@ -102,7 +104,7 @@ allowed_skips: []
 #    lines (Maintainer, New submission, a .9xxx version), its suggestion of
 #    an /issues path for BugReports' /-/work_items (GitLab serves /-/issues
 #    as 404 to a non-browser client; CRAN invited the /-/work_items form,
-#    seor ADR 0011; cran-comments.md explains it), and URLs that each failed
+#    rseo ADR 0011; cran-comments.md explains it), and URLs that each failed
 #    with Status "Error" and libcurl error 6 (could not resolve host) or 28
 #    (timed out). Any other paragraph fails: a misspelling, an HTTP status,
 #    status 0, another libcurl error.

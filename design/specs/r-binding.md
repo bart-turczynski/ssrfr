@@ -863,6 +863,26 @@ uses (§3). For the same reason the `badssl.com` names other than
 `badssl.com` itself are answered with its real address: NextDNS refuses to
 resolve `self-signed` and `untrusted-root` (category `untrusted-certs`).
 
+### The closed network
+
+`test-closed-network.R` fetches under `ssrf_policy()` with nothing changed. The
+other offline tests that fetch reopen loopback first (below), so without it only
+L4 completes a fetch under the default address rules. `scripts/closed-network.sh`
+runs it by hand, in a container of the fleet image. *Added 2026-12-30* (#83).
+
+- **How it closes.** The container gets `93.184.216.34` as its own address, on a
+  Docker network that is `--internal`. That takes no special right
+  **[verified]** (Docker 29.10 on macOS). Where `NET_ADMIN` is allowed, the
+  address can go on `lo` instead, with every other interface down.
+- **What it proves first.** The kernel lists the address as this machine's own,
+  no route leads anywhere but to the test's own subnet, and connections to
+  `192.0.2.1` and `[2001:db8::1]` fail at once. Every test stops with an error
+  if one of these is false, so nothing reaches the real `93.184.216.34`.
+- **Not in the gate or in CI.** It is not in the built package. A CI job
+  can't choose its container's network. It would need `NET_ADMIN`, which the
+  runner doesn't give, and `unshare --net` is refused under Docker's default
+  rules **[verified]**.
+
 ### Why `.invalid`
 
 RFC 2606 guarantees `.invalid` never resolves. A passing L2 test therefore

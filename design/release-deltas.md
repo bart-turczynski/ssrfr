@@ -1,6 +1,6 @@
 # ssrfr's CRAN release deltas
 
-The fleet checklist is seor's
+The fleet checklist is rseo's
 [`design/release-checklist.md`](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/release-checklist.md).
 The checklist below moved here from `CONTRIBUTING.md` (SEOR-ogreubsr); only
 step 3's `BugReports:` bullet changed (SEOR-sptibjph). It predates the fleet
@@ -39,7 +39,7 @@ both.
      likely be" an `/issues` path. `DESCRIPTION` names `/-/work_items`, which
      answers 200, because GitLab serves `/-/issues` as 404 to a non-browser
      client, and CRAN invited the `/-/work_items` form on 2026-10-23
-     ([seor ADR 0011](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0011-bugreports-names-work-items.md)).
+     ([rseo ADR 0011](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0011-bugreports-names-work-items.md)).
      Keep the `BugReports` section of `cran-comments.md`, which says this;
      the `check-bugreports` hook holds every tracker link on
      `/-/work_items`. Before you submit, check each URL again with
@@ -54,7 +54,7 @@ both.
    `t2-locale`, `t2-ascran` (incoming feasibility and URLs on), `coverage`,
    `osv-audit`, `security-audit`, `citation-version`, `x-fossa` and
    `t3-manual`, without `pages`; it must pass for the exact commit you
-   submit (seor ADR 0012). An API pipeline (`glab ci run`) creates nothing.
+   submit (rseo ADR 0012). An API pipeline (`glab ci run`) creates nothing.
    If the gate is red on a tree nobody changed, see `AGENTS_LANG.md`, "A red
    gate on an untouched tree".
 5. **Check the tarball you will submit**:

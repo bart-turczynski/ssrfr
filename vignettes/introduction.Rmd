@@ -337,3 +337,62 @@ binding <- ssrf_prepare_hop("http://127.0.0.1:8080/health", test_policy,
                             request = list())
 ssrf_fetch(binding)$status
 ```
+
+## Testing that an application uses the guard
+
+The guard protects only the fetches that go through it, so test that yours do.
+An error from the application proves little: it can come after the request was
+sent. Count the requests at a local server instead. Here `fetch_preview()`
+stands for the application's own function:
+
+```{r, eval = FALSE}
+fetch_preview <- function(url, policy = ssrf_policy()) {
+  hop <- ssrf_prepare_hop(url, policy, request = list())
+  if (inherits(hop, "ssrfr_binding")) ssrf_fetch(hop) else hop
+}
+```
+
+The test uses the packages `testthat`, `webfakes` and `curl`:
+
+```{r, eval = FALSE}
+library(testthat)
+
+test_that("fetch_preview() does not reach a local server", {
+  # A server that counts every request but those for the count itself.
+  app <- webfakes::new_app()
+  app$locals$count <- 0
+  app$use(function(req, res) {
+    if (req$path != "/count") {
+      req$app$locals$count <- req$app$locals$count + 1
+    }
+    res$send(as.character(req$app$locals$count))
+  })
+  server <- webfakes::local_app_process(app)
+  count <- function() {
+    response <- curl::curl_fetch_memory(server$url("/count"))
+    as.numeric(rawToChar(response$content))
+  }
+
+  # Without the guard, one fetch counts as 1: the counter works.
+  curl::curl_fetch_memory(server$url("/page"))
+  expect_equal(count(), 1)
+
+  # The policy the application normally uses: the port is refused.
+  try(fetch_preview(server$url("/page")), silent = TRUE)
+  expect_equal(count(), 1)
+
+  # With that port allowed, and nothing else, the address is refused.
+  policy <- ssrf_policy(allow_ports = c(80, 443, server$get_port()))
+  try(fetch_preview(server$url("/page"), policy), silent = TRUE)
+  expect_equal(count(), 1)
+})
+```
+
+The default policy allows only the ports 80 and 443, so a server on another
+port is refused as `"port"` before its address matters. The last step therefore
+adds the server's port to the ports your policy allows. Don't add
+`allow_ranges` here: it would let the request through.
+
+If `fetch_preview()` called `curl::curl_fetch_memory(url)` itself, the count
+would go up and the test would fail. The test covers only the code paths it
+calls, so call every function of the application that fetches a URL.

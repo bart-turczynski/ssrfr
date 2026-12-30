@@ -1,4 +1,4 @@
-# GitLab CI for ssrfr: fleet-ci's template, pinned by commit SHA (seor
+# GitLab CI for ssrfr: fleet-ci's template, pinned by commit SHA (rseo
 # ADR 0012, fleet-ci README "The CI template"). The template owns the event
 # table, the jobs and the images; this file sets only the package's switches
 # and settings, and adds its x-* jobs. A push to main or a branch, and a
@@ -67,10 +67,10 @@ coverage:
 #   rurl back in the CRAN list, drop RURL_SHA and this item, and consider the
 #   template's t2-floor again.
 # - Only what the check needs is installed: the hard dependencies, the test
-#   and vignette Suggests, and rcmdcheck. rosv serves the OSV audit, whose
-#   test skips without it, so _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran
-#   report it as a NOTE instead of stopping. The OSS Index audit's client
-#   needs curl (an Import) and jsonlite (through rmarkdown).
+#   and vignette Suggests, and rcmdcheck. The dependency audits are not in the
+#   built package (.Rbuildignore), so no package is installed for them alone.
+#   _R_CHECK_FORCE_SUGGESTS_=false lets --as-cran report a missing suggested
+#   package as a NOTE instead of stopping.
 # - Vignettes are neither built nor checked, as in pagerankr and punycoder.
 # - No hostile locales are built, so test-locale.R skips its legs here;
 #   t2-locale and the local gate run them.
@@ -103,8 +103,7 @@ x-floor:
       - .cache/R-floor
       - .cache/R-floor-src
   before_script:
-    # With NOT_CRAN and the credentials, which reach every job, test-security.R
-    # would audit the snapshot's old packages. security-audit runs that audit.
+    # The credentials reach every job, and only security-audit needs them.
     - unset OSSINDEX_USER OSSINDEX_TOKEN
     - mkdir -p "$R_LIBS_USER"
   script:
@@ -153,7 +152,7 @@ x-floor:
       - check/
     expire_in: 1 week
 
-# FOSSA license and security scan (seor design/fleet-standard.md, "FOSSA":
+# FOSSA license and security scan (rseo design/fleet-standard.md, "FOSSA":
 # ssrfr is one of the three FOSSA packages), on .t2-job as ADR 0012 says:
 # `fossa analyze` runs on the weekly deep-check and in every release
 # pipeline, not on every merge, so the FOSSA project and the README's
@@ -163,7 +162,7 @@ x-floor:
 # official install script, which ships linux/arm64 builds for this runner.
 # The pipeline is a detached checkout, so the branch and revision are passed
 # rather than inferred; a tag pipeline has no branch and reports main, the
-# branch the released commit is on. Copied from seor's `fossa` job.
+# branch the released commit is on. Copied from rseo's `fossa` job.
 x-fossa:
   extends: .t2-job
   image: debian:trixie-slim

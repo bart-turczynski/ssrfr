@@ -31,8 +31,9 @@
 #
 # WHERE THIS RUNS, AND WHY THE PRECONDITIONS ARE NOT ALWAYS SKIPS.
 #
-# Everywhere ordinary -- a local `testthat::test_local()`, a plain
-# `R CMD check --as-cran` -- a missing precondition is a skip.
+# Everywhere ordinary, such as a local `testthat::test_local()`, a missing
+# precondition is a skip. `R CMD check` never sees this file: .Rbuildignore
+# keeps it out of the built package.
 # That is right: a developer without OSS Index credentials is not a security
 # regression.
 #
@@ -53,7 +54,8 @@
 # (`allowed_skips: []`): a developer without credentials would otherwise be
 # blocked, and this audit is the scheduled `security-audit` job's to run. That
 # job runs this file with OSSINDEX_AUDIT_REQUIRED=true. The offline allow-list
-# tests are in test-security-allowlist.R, which the gate does run.
+# tests are in test-security-allowlist.R, which the gate does run, through
+# scripts/check-audit-tests.R.
 
 test_that("hard dependencies report only allow-listed OSS Index advisories", {
   # The dedicated, credentialed audit job. A precondition it cannot meet is a

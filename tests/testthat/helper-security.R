@@ -27,7 +27,7 @@
 # that version on it is an ordinary row, and stale once it is not reported.
 # Set it only from a measurement on both sides of the boundary.
 #
-# Most reasons cite the CVE's section in seor's
+# Most reasons cite the CVE's section in rseo's
 # design/oss-index-advisories.md, which holds the libcurl facts shared across
 # the fleet (weakness, affected range, prerequisites, why R's curl can or
 # cannot reach it); one with no section there cites curl.se. Each argues only
@@ -52,7 +52,7 @@
 #
 # Adding a row is a decision, not a formality. Rule B is what keeps it one.
 #
-# The reference implementation is seor's.
+# The reference implementation is rseo's.
 
 oss_index_allowlist <- list(
   list(
@@ -61,7 +61,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-18924.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-18924.",
       "Beyond R's curl having no push callback, ssrfr's transport pins",
       "http_version to HTTP/1.1 and sets forbid_reuse (R/transport.R), and",
       "each attempt runs alone in a pool with multiplex = FALSE",
@@ -75,7 +75,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-3783.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-3783.",
       "ssrfr's transport sets netrc = 0 and followlocation = 0",
       "(R/transport.R), so libcurl neither reads .netrc nor follows a",
       "redirect; ssrfr's own redirect hop (redirect_plan(), R/redirect.R)",
@@ -89,7 +89,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86410.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-86410.",
       "The flaw is in the curl command-line tool. ssrfr drives libcurl",
       "through R's curl (R/dependencies.R) and never runs the tool; its",
       "transport also limits protocols and redir_protocols to http,https and",
@@ -104,7 +104,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87865.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-87865.",
       "The SSH key callback cannot be set from R. Independently, ssrfr's",
       "transport limits protocols and redir_protocols to http,https",
       "(R/transport.R), so libcurl never opens an SFTP or SCP transfer, and",
@@ -118,7 +118,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-86414.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-86414.",
       "ssrfr can hand libcurl origin credentials: URL userinfo, when a",
       "policy sets allow_userinfo, goes out as Basic auth (httpauth = 1).",
       "But its transport sets proxy = \"\" and noproxy = \"*\" and netrc = 0",
@@ -133,7 +133,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87864.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-87864.",
       "ssrfr's transport limits protocols and redir_protocols to http,https",
       "(R/transport.R), so libcurl never opens the IMAP transfer an APPEND",
       "needs; it sets neither upload nor crlf, and no caller can set another",
@@ -147,7 +147,7 @@ oss_index_allowlist <- list(
     version_seen = "8.3.0",
     review = as.Date("2027-03-01"),
     reason = paste(
-      "libcurl facts: seor design/oss-index-advisories.md#cve-2026-87863.",
+      "libcurl facts: rseo design/oss-index-advisories.md#cve-2026-87863.",
       "The flaw needs an HSTS cache file (CURLOPT_HSTS), which libcurl",
       "never writes by default. ssrfr reaches curl only through its own",
       "import (rurl, raddr and pslr do not import curl). Its transport sets",

@@ -5,6 +5,7 @@ R package: SSRF guard for apps fetching attacker-supplied URLs (`plumber`, Shiny
 - Only normative document: `design/specs/ssrfr-v1.md`; implement only `[ratified]` sections.
 - Check diffs against INV-1–INV-14 (`ssrfr-v1.md` §13).
 - Reason codes are public API; downstream packages publish them (`ssrfr-v1.md` §6.5).
+- A new reason code or cause: before ssrfr is released with it, a released robotstxtr that uses ssrfr has to know it. robotstxtr stops on one that is missing from its `R/acquire-map.R`.
 - No vendored parser or classifier: `rurl` and libcurl parse, `raddr` classifies.
 - New top-level tooling files need a `.Rbuildignore` entry.
 - `_scratch/` is disposable, uncited; durable notes in `design/`, ideas in `[PARKED]` GitLab issues.

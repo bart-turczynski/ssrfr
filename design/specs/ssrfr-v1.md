@@ -3531,7 +3531,7 @@ SHOULD provide one explicit, unmistakably-named way to disable the guard
 entirely", with the toggle `robotstxtr` and `sitemapr` had then as its example,
 as amended 2026-09-25, §8 item 26, `SSRF-cnljaaek`, ADR 0007). The maintainer
 decided it for all consumers in
-[seor ADR 0016](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0016-one-fetch-safety-model.md),
+[rseo ADR 0016](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/adr/0016-one-fetch-safety-model.md),
 decision 6.
 
 ---

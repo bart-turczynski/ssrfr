@@ -147,9 +147,10 @@ connected_cause <- function(error) {
 #' fetched, how much of it and for how long is decided in your session. What the
 #' two exchange goes through pipes, never through a file. It starts in a
 #' fraction of a second, which counts towards neither `connect_timeout` nor
-#' `total_timeout`. When it can't be started, the fetch fails as
-#' `"pin-mismatch"` with the `detail$check` `"no-helper"`, and nothing has been
-#' sent.
+#' `total_timeout`. When none can be started, the one that started would not
+#' check certificates as it has to, or there is no list of trusted certificates,
+#' the fetch fails as `"pin-mismatch"` with the `detail$check` `"no-helper"`,
+#' and nothing has been sent.
 #'
 #' @section Testing against a local server:
 #' A loopback server is a refused destination, so a test that fetches one
@@ -191,22 +192,26 @@ connected_cause <- function(error) {
 #'   `"response-too-large"` or `"protocol-error"`. Its `detail` lists each
 #'   address tried and how the attempt ended. `detail$check` names the check
 #'   that ended the fetch, and `detail$limit` the limit that was reached, as the
-#'   argument of [ssrf_policy()] that sets it. When every address failed or ran
-#'   into `connect_timeout` before `total_timeout` was over, `detail$check` is
-#'   `"failover-exhausted"` and no limit is named. `detail$callback` is there
-#'   only when a function of `ssrfr`'s own, which libcurl calls during the
-#'   transfer, failed, and names each that did. A `"response-too-large"` failure
-#'   whose `detail$check` is `"decoded-bytes"` (the body exceeded
-#'   `max_response_size`) also carries `detail$status`, the final response's
-#'   status, which `binding$state$status` records too, and
+#'   argument of [ssrf_policy()] that sets it. When each address could not be
+#'   connected to or ran into `connect_timeout`, before `total_timeout` was
+#'   over, `detail$check` is `"failover-exhausted"` and no limit is named.
+#'   `detail$callback` is there only when a function of `ssrfr`'s own, which
+#'   libcurl calls during the transfer, failed, and names each that did. A
+#'   `"response-too-large"` failure whose `detail$check` is `"decoded-bytes"`
+#'   (the body exceeded `max_response_size`) also carries `detail$status`, the
+#'   final response's status, which `binding$state$status` records too, and
 #'   `detail$observed_bytes`, the decoded body bytes read when it passed the
 #'   limit. So a `404` with a large body stays distinguishable from a large
-#'   `200`. A compressed body stopped for its size on the wire
+#'   `200`. A compressed body stopped for its size on the wire before `ssrfr`
+#'   found more than `max_response_size` decoded bytes in it
 #'   (`"compressed-bytes"`) carries the status alone.
 #'
 #'   A `"pin-mismatch"` whose `detail$check` is `"no-transfer"` or `"no-helper"`
-#'   says nothing about the server: `ssrfr` could not run the transfer, or could
-#'   not start the helper process it needs (see below).
+#'   says nothing about the server. `"no-transfer"`: the transfer could not be
+#'   opened, run or read, the end of its helper process included. `"no-helper"`:
+#'   the hop needs a helper process (see below) and none could be started, the
+#'   one that started would not check certificates as it has to, or there is no
+#'   list of trusted certificates; then nothing was sent.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"header"` is a response whose
 #'   header is not valid HTTP. So is one that does not say plainly where its
@@ -215,10 +220,14 @@ connected_cause <- function(error) {
 #'   `Content-Length` or `Transfer-Encoding` goes on in a second line. From
 #'   version 8.18 on, libcurl joins such lines, and only the joined value
 #'   counts. A response also fails so when libcurl reports no status, or another
-#'   than the status line's. What libcurl itself refuses is a `"protocol-error"`
-#'   too, with `detail$check` `"transport"`. Newer versions refuse more: from
-#'   8.17 on, a `200` to a `HEAD` whose `Content-Length` is `5abc` or `5, 10`,
-#'   for example.
+#'   than the status line's. The value of `Content-Length` does not matter in a
+#'   response that never has a body: one to a `HEAD`, a `204` or a `304`. Any
+#'   other error that libcurl reports once connected, such as a header it
+#'   refuses or a transfer that breaks off, is a `"protocol-error"` too, with
+#'   `detail$check` `"transport"`. Exceptions are a TLS failure and a timeout,
+#'   which have a `cause` of their own, and a second `Location` (below). Newer
+#'   versions refuse more: from 8.17 on, a `200` to a `HEAD` whose
+#'   `Content-Length` is `5abc` or `5, 10`, for example.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"location"` is a response
 #'   with more than one `Location` field, even with equal values: a `3xx`, or
@@ -226,11 +235,12 @@ connected_cause <- function(error) {
 #'   `binding$state$status` has it.
 #'
 #'   A `"protocol-error"` whose `detail$check` is `"content-coding"` is a body
-#'   that is not one whole layer of `gzip`, as above. With `"unpack-error"`
-#'   the body is not at fault: R could not open the connections `ssrfr`
-#'   unpacks with, because all it has were in use, or this version of R does
-#'   not report the checksum `ssrfr` compares. Both carry the status too: a
-#'   `404` stays a `404` when its body can't be read.
+#'   with a coding that `ssrfr` does not take, or a `gzip` body that is damaged,
+#'   breaks off or has more after it. With `"unpack-error"` the body is not at
+#'   fault: R could not open the connections `ssrfr` unpacks with, because all
+#'   it has were in use, or this version of R does not report the checksum
+#'   `ssrfr` compares. Both carry the status too: a `404` stays a `404` when its
+#'   body can't be read.
 #'
 #'   The status is left out when libcurl reports none, or another than the
 #'   status line's. A header limit (`"header"`) records none. A binding whose

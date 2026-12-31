@@ -407,7 +407,8 @@ dep_curl_transfer_unworded <- function(outcome, pool, cnd) {
 # (below), until R's garbage collector frees it: curl offers no way to close
 # one. R collects by memory, not by files, so a long batch could leave hundreds
 # behind. Once a process has no file left to open, libcurl can't connect, and
-# the fetch fails as `pin-mismatch`
+# the fetch fails as `pin-mismatch`, or at an IPv6 address, with the versions of
+# no_socket_versions (R/transport.R), as `connect-failed`
 # (design/evidence/2026-12-24-batch-open-files.R).
 #
 # `made` and `freed` count up apart, each written in one place: a finalizer can

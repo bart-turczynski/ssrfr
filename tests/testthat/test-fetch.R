@@ -1115,22 +1115,20 @@ test_that("a missing socket ends the same way in the helper process", {
   expect_identical(r$detail$attempts, "2001:db8::1 pin-mismatch")
 })
 
-# A real refused dial, whose `Trying` line, here, is in words ssrfr doesn't
-# know. libcurl's other lines still show that it dialed.
-test_that("a refused dial in other words is no missing socket", {
+# A real refused dial, whose `Trying` line, here, doesn't arrive. libcurl's other
+# lines still show that it dialed.
+test_that("a refused dial without its line is no missing socket", {
   skip_on_cran()
   skip_if_no_ipv6_socket()
   transfer <- dep_curl_transfer
   local_mocked_bindings(
     dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
-      reworded <- function(type, msg) {
-        if (type == 0L) {
-          text <- sub("^[ *]*Trying ", "Dialing ", rawToChar(msg))
-          msg <- charToRaw(text)
+      without <- function(type, msg) {
+        if (type != 0L || !grepl("^[ *]*Trying ", rawToChar(msg))) {
+          debug(type, msg)
         }
-        debug(type, msg)
       }
-      transfer(opts, on_body, reworded, progress, ...)
+      transfer(opts, on_body, without, progress, ...)
     }
   )
   mock_answers(c("::1", "127.0.0.1"))
@@ -1564,13 +1562,16 @@ test_that("an empty delivery does not start the body", {
 })
 
 # Without an IPv6 socket, `::1` is not even dialed, and only some versions of
-# libcurl say enough for the next address to be tried (#61).
+# libcurl say enough for the next address to be tried (#61). One built without
+# IPv6 refuses the pin itself.
 test_that("failover reaches the listener after a dead address", {
   skip_if_no_webfakes()
   dials <- has_ipv6_socket()
   if (!dials) {
     libcurl <- session_curl_capabilities()$version
-    told <- libcurl >= "7.88.0" && libcurl < "8.21.0"
+    told <- isTRUE(curl::curl_version()$ipv6) &&
+      libcurl >= "7.88.0" &&
+      libcurl < "8.21.0"
     skip_if(on_cran() || !told, "no IPv6 socket")
   }
   web <- local_test_server()

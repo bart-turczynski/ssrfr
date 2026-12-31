@@ -103,9 +103,9 @@ loopback_answers <- function(port) {
   FALSE
 }
 
-# Whether an IPv6 socket can be had. There is none when libcurl was built without
-# IPv6 or the kernel started without it. libcurl then dials nothing and writes no
-# `Trying` line (#61). The probe is a plain curl handle, not ssrfr's.
+# Whether an IPv6 socket can be had. There is none when libcurl was built
+# without IPv6 or the kernel started without it. libcurl then dials nothing and
+# writes no `Trying` line (#61). The probe is a plain curl handle, not ssrfr's.
 has_ipv6_socket <- function() {
   said <- new.env(parent = emptyenv())
   said$lines <- character()

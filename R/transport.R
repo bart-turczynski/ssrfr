@@ -253,17 +253,18 @@ pin_taken <- function(lines, address) {
 # The versions of libcurl whose words no_socket_said() knows, from the first up
 # to but not including the last, and the first that says why it has no socket.
 # Before 7.88.0, libcurl doesn't say that it failed to connect. From 8.21.0 on,
-# it doesn't say that it took the pin (pin_taken()). A later version that says so
-# again has to be read before it is let in here.
+# it doesn't say that it took the pin (pin_taken()). A later version that says
+# so again has to be read before it is let in here.
 no_socket_versions <- c(from = "7.88.0", reason = "8.17.0", until = "8.21.0")
 
 # Whether `lines`, all that libcurl `version` said during one attempt, say that
 # it failed to connect to `address` and `port` because it got no socket, and
-# nothing else. From 8.17.0 on libcurl gives that reason, so it has to be there.
-# Before, a missing socket is the only cause that leaves just these lines: a dial
-# writes a `Trying` line first, and one that fails nearly always another, whatever
-# the words. A proxy is named in the line that says what failed. A version that
-# isn't known, or isn't in no_socket_versions, says nothing.
+# nothing else. From 8.17.0 on libcurl gives that reason, so it has to be
+# there. Before, a missing socket is the only cause that leaves just these
+# lines: a dial writes a `Trying` line first, and one that fails nearly always
+# another, whatever the words. A proxy is named in the line that says what
+# failed. A version that isn't known, or isn't in no_socket_versions, says
+# nothing.
 no_socket_said <- function(lines, address, port, version) {
   within <- !is.null(version) &&
     version >= no_socket_versions[["from"]] &&
@@ -273,7 +274,10 @@ no_socket_said <- function(lines, address, port, version) {
   }
   gives_reason <- version >= no_socket_versions[["reason"]]
   says <- function(shape) grepl(shape, lines, useBytes = TRUE)
-  failed <- "^Failed to connect to ([^ ]+) port ([0-9]{1,5}) after [0-9]+ ms: .*$"
+  failed <- paste0(
+    "^Failed to connect to ([^ ]+) port ([0-9]{1,5}) ",
+    "after [0-9]+ ms: .*$"
+  )
   gave_up <- says(failed)
   reason <- gives_reason & says("^failed to open socket: ")
   other <- says("^Connecting to hostname: ") |

@@ -1115,8 +1115,8 @@ test_that("a missing socket ends the same way in the helper process", {
   expect_identical(r$detail$attempts, "2001:db8::1 pin-mismatch")
 })
 
-# A real refused dial, whose `Trying` line, here, doesn't arrive. libcurl's other
-# lines still show that it dialed.
+# A real refused dial, whose `Trying` line, here, doesn't arrive. libcurl's
+# other lines still show that it dialed.
 test_that("a refused dial without its line is no missing socket", {
   skip_on_cran()
   skip_if_no_ipv6_socket()

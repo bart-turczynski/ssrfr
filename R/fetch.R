@@ -65,13 +65,13 @@ connected_cause <- function(error) {
 #' address; if it cannot, the fetch fails as `"pin-mismatch"` without trying
 #' another address. An attempt that ran out of time before libcurl began to
 #' connect has nothing to confirm, and counts as a connection that timed out.
-#' An IPv6 address for which the system gives libcurl no socket, as on a system
-#' without IPv6, counts as one that could not be connected to. libcurl says enough
-#' to tell the first case apart before version 8.21, and the second from 7.88 to
-#' 8.20. With other versions, such a fetch fails as `"pin-mismatch"` too. So does
-#' one whose URL has `%00` in its user name or password, under a policy with
-#' `allow_userinfo = TRUE`: libcurl refuses such a login before it connects, and
-#' nothing is sent.
+#' An `IPv6` address for which the system gives libcurl no socket, as on a
+#' system without `IPv6`, counts as one that could not be connected to. libcurl
+#' says enough to tell the first case apart before version 8.21, and the second
+#' from 7.88 to 8.20. With other versions, such a fetch fails as
+#' `"pin-mismatch"` too. So does one whose URL has `%00` in its user name or
+#' password, under a policy with `allow_userinfo = TRUE`: libcurl refuses such
+#' a login before it connects, and nothing is sent.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a

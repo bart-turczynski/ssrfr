@@ -351,16 +351,66 @@ check_user_agent <- function(x) {
 # ASCII-lowercased, one trailing root dot removed. Such a rule could match no
 # host, a fail-open for a deny list (§5). rurl does the parsing, the IDNA
 # mapping and the label diagnostics; ssrfr only reads the result.
+#
+# The rules are checked one by one, so the error names the first wrong one.
+# What rurl says about them is read ahead for the whole list (read_rules()).
 check_host_rules <- function(x, field) {
   x <- check_entries(x, field)
+  known <- read_rules(x)
   vapply(
     seq_along(x),
-    function(i) normalize_host_rule(x[[i]], entry_label(field, i)),
+    function(i) {
+      normalize_host_rule(x[[i]], entry_label(field, i), known[[i]])
+    },
     character(1)
   )
 }
 
-normalize_host_rule <- function(rule, label) {
+# rurl's readings of the probes of all `rules`, for the checks of each rule: a
+# list with, for each rule, `urls`, the probe of its name and that of its
+# normalized form, `parse` and `verdicts` of the first, and `diagnostics` of
+# both. The checks take a reading only for the very URL they ask about, and read
+# one that is NULL or not here themselves, as they do for a single rule. So this
+# decides nothing: it only saves calls.
+read_rules <- function(rules) {
+  n <- length(rules)
+  if (n < 2L) {
+    return(vector("list", n))
+  }
+  probes <- rule_probe(vapply(rules, rule_name, "", USE.NAMES = FALSE))
+  parses <- read_rurl_parses(probes)
+  verdicts <- read_verdicts_each(probes)
+  hosts <- vapply(
+    parses,
+    function(p) if (is.null(p)) NA_character_ else p$host,
+    ""
+  )
+  # A rule whose host wasn't read has no normalized form to ask about.
+  hosts[is.na(hosts)] <- "a.invalid"
+  normalized <- rule_probe(normalize_host_name(hosts))
+  diagnostics <- read_diagnostics_each(c(probes, normalized))
+  lapply(seq_len(n), function(i) {
+    list(
+      urls = c(probes[[i]], normalized[[i]]),
+      parse = parses[[i]],
+      verdicts = verdicts[[i]],
+      diagnostics = diagnostics[c(i, n + i)]
+    )
+  })
+}
+
+# The name in a rule: what is left without the `.` that widens it.
+rule_name <- function(rule) {
+  if (startsWith(rule, ".")) substring(rule, 2L) else rule
+}
+
+# The URL that has rurl read `name` as a host.
+rule_probe <- function(name) {
+  paste0("http://", name, ":1/")
+}
+
+# `known`, here and below, is what read_rules() read about this rule, or NULL.
+normalize_host_rule <- function(rule, label, known = NULL) {
   invalid <- function(why) {
     policy_error(paste0(label, " is not a valid hostname rule: ", why))
   }
@@ -371,11 +421,11 @@ normalize_host_rule <- function(rule, label) {
   }
   no_star(rule)
   subdomains <- startsWith(rule, ".")
-  name <- if (subdomains) substring(rule, 2L) else rule
+  name <- rule_name(rule)
   if (!nzchar(name)) {
     invalid("it names no host.")
   }
-  host <- rule_host(name)
+  host <- rule_host(name, known)
   if (is.null(host)) {
     invalid("it is not a single hostname.")
   }
@@ -396,8 +446,8 @@ normalize_host_rule <- function(rule, label) {
   # Both the name as written and its normalized A-label: IDNA mapping drops
   # ignored code points, so `a.<U+00AD>.b` becomes `a..b` and a first label of
   # them turns `<U+00AD>.internal` into the subdomain rule `.internal`.
-  for (url in c(host$url, paste0("http://", normalized, ":1/"))) {
-    why <- rule_label_problem(url)
+  for (url in c(host$url, rule_probe(normalized))) {
+    why <- rule_label_problem(url, known)
     if (!is.null(why)) {
       invalid(why)
     }
@@ -408,8 +458,12 @@ normalize_host_rule <- function(rule, label) {
 # Why rurl's diagnostics of a rule's probe `url` make it no valid rule: an
 # empty label, or an `xn--` label that is not a genuine A-label (§5.0); NULL
 # when they report neither. Diagnostics that cannot be read fail closed.
-rule_label_problem <- function(url) {
-  diagnostics <- read_diagnostics(url)
+rule_label_problem <- function(url, known = NULL) {
+  at <- match(url, known$urls)
+  diagnostics <- if (!is.na(at)) known$diagnostics[[at]]
+  if (is.null(diagnostics)) {
+    diagnostics <- read_diagnostics(url)
+  }
   if (is.null(diagnostics)) {
     return("its labels could not be checked.")
   }
@@ -426,10 +480,20 @@ rule_label_problem <- function(url) {
 # with the host as an A-label, or NULL unless the whole of `name` is the host:
 # the probe port and the empty path must survive, and no userinfo, query or
 # fragment may appear. A reading that fails is a NULL too.
-rule_host <- function(name) {
-  url <- paste0("http://", name, ":1/")
-  p <- read_rurl_parse(url)
-  if (is.null(p) || !rule_host_whole(p, read_verdicts(url))) {
+rule_host <- function(name, known = NULL) {
+  url <- rule_probe(name)
+  if (!identical(url, known$urls[1L])) {
+    known <- NULL
+  }
+  p <- known$parse
+  if (is.null(p)) {
+    p <- read_rurl_parse(url)
+  }
+  verdicts <- known$verdicts
+  if (is.null(verdicts)) {
+    verdicts <- read_verdicts(url)
+  }
+  if (is.null(p) || !rule_host_whole(p, verdicts)) {
     return(NULL)
   }
   list(url = url, a_label = p$host, is_ip = p$is_ip)

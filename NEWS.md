@@ -50,7 +50,9 @@
 * A header value of only spaces or tabs is sent as an empty field; it was left out of the request (#58).
 * `?ssrf_fetch` lists the fields of a refusal's or a failure's `detail` that keep their name and what they report, and says what can change (#86).
 * The introduction and `?ssrf_prepare_hop` say how a long crawl can limit the memory that `rurl` takes to remember the URLs it parsed (#32).
+* `ssrf_policy()` reads a long `deny_hosts` or `allow_hosts` list much faster: 5,000 names take 4 s where they took 50 s (#94).
 * The introduction shows how to test that an application's own fetches go through the guard (#85).
+* The introduction says that a guarded fetch doesn't make the content safe to parse, and how to give a parser a time limit (#93).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability.
 * Printed bindings, refusals, failures and inspections now show the query of a URL as `?<query withheld>` and drop its fragment, as hop records already did.
 * A 3xx with two different `Location` fields now fails with `detail$check` `"location"`, not `"transport"`, on libcurl >= 8.17 too; `binding$state$status` has its status.

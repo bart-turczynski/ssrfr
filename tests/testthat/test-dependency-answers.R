@@ -391,6 +391,102 @@ test_that("a wrong component makes no record URL and no rule", {
   expect_table_ends(c(records, rules, whole))
 })
 
+# A list of rules is read in one call. What that call doesn't answer soundly,
+# for all of the rules or for one, is read again for a rule alone, and that
+# reading decides.
+test_that("a wrong answer about a list of rules changes no rule", {
+  skip_on_cran()
+  rules <- c("A.example", ".b\u00fccher.example", "a.example")
+  stored <- c("a.example", ".xn--bcher-kva.example", "a.example")
+  wrong <- c("a.example", "a..b", "10.0.0.1")
+  refusal <- tryCatch(ssrf_policy(deny_hosts = wrong), error = identity)
+  expect_match(conditionMessage(refusal), "[2]` is not a valid", fixed = TRUE)
+  # The answer about the second rule alone.
+  second <- function(change) {
+    function(x) {
+      if (is.data.frame(x)) {
+        x[] <- lapply(x, function(column) {
+          column[[2L]] <- change(column[[2L]])
+          column
+        })
+      } else {
+        x[2L] <- list(change(x[[2L]]))
+      }
+      x
+    }
+  }
+  answers <- c(
+    wrong_answers,
+    list(
+      one_missing = second(function(x) x[NA_integer_]),
+      no_names = unname,
+      columns = function(x) lapply(x, as.list)
+    )
+  )
+  # A mock ends with the call that made it.
+  expect_same <- function(wrapper, name) {
+    label <- paste(wrapper, name)
+    whole <- get(wrapper, envir = asNamespace("ssrfr"))
+    state <- new.env()
+    state$changed <- 0L
+    answering <- function(url) {
+      right <- whole(url)
+      if (length(url) == 1L) {
+        return(right)
+      }
+      state$changed <- state$changed + 1L
+      answers[[name]](right)
+    }
+    do.call(local_mocked_bindings, stats::setNames(list(answering), wrapper))
+    policy <- NULL
+    expect_no_condition(policy <- ssrf_policy(deny_hosts = rules))
+    expect_identical(policy$deny_hosts, stored, label = label)
+    again <- tryCatch(ssrf_policy(deny_hosts = wrong), error = conditionMessage)
+    expect_identical(again, conditionMessage(refusal), label = label)
+    expect_identical(state$changed, 2L, label = label)
+  }
+  for (name in names(answers)) {
+    expect_same("dep_rurl_parses", name)
+    expect_same("dep_rurl_verdicts", name)
+    expect_same("dep_rurl_diagnostics", name)
+  }
+})
+
+test_that("each rule of a list meets its own verdict", {
+  whole <- dep_rurl_verdicts
+  refused <- "http://b.example:1/"
+  local_mocked_bindings(dep_rurl_verdicts = function(url) {
+    v <- whole(url)
+    v$layer1_syntax_verdict[url == refused] <- "fail"
+    v
+  })
+  stored <- ssrf_policy(deny_hosts = c("a.example", "c.example"))$deny_hosts
+  expect_identical(stored, c("a.example", "c.example"))
+  expect_error(
+    ssrf_policy(deny_hosts = c("a.example", "b.example", "c.example")),
+    "`deny_hosts[2]` is not a valid hostname rule: it is not a single",
+    fixed = TRUE,
+    class = "ssrfr_error_invalid_policy"
+  )
+})
+
+test_that("a caller's time limit ends the reading of a list", {
+  limit <- gettext("reached elapsed time limit", domain = "R")
+  ends <- function(...) stop(limit, call. = FALSE)
+  expect_limit <- function(wrapper) {
+    do.call(local_mocked_bindings, stats::setNames(list(ends), wrapper))
+    raised <- tryCatch(
+      ssrf_policy(deny_hosts = c("a.example", "b.example")),
+      error = identity
+    )
+    expect_identical(conditionMessage(raised), limit, label = wrapper)
+    expect_false(inherits(raised, "ssrfr_error"), label = wrapper)
+  }
+  expect_limit("dep_rurl_parses")
+  expect_limit("dep_rurl_verdicts")
+  expect_limit("dep_rurl_diagnostics")
+})
+
 # raddr is asked about the host, each address the resolver gives, and each
 # address one of those carries.
 test_that("raddr's wrong answer refuses as malformed-address", {

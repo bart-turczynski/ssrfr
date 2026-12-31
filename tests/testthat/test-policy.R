@@ -406,3 +406,87 @@ test_that("a policy prints every field", {
   expect_match(out, "allow_provider_endpoints +\\(none\\)", all = FALSE)
   expect_length(out, 19L)
 })
+
+# A list's rules are read in one call to each of rurl's functions, and checked
+# one by one (ssrfr#94).
+
+# Names that rurl reads as they are, maps, or refuses, and what each does as a
+# rule on its own: the stored rule, or the error's text after the entry's label.
+mixed_rules <- c(
+  "example.com",
+  ".Corp.",
+  "b\u00fccher.example",
+  "evil.com\u3002",
+  "ev\u00adil.com",
+  "XN--BCHER-KVA.example",
+  "_dmarc.example",
+  "*.corp",
+  ".",
+  "a.b/c",
+  "u@a.b",
+  "10.0.0.1",
+  "0x7f.1",
+  "[::1]",
+  "::1",
+  "%2A.corp",
+  "com%2cru",
+  "a..b",
+  "a.\u00ad.b",
+  "xn--a.example",
+  strrep("a", 300)
+)
+
+ruled <- function(...) {
+  tryCatch(
+    ssrf_policy(...)$deny_hosts,
+    ssrfr_error_invalid_policy = conditionMessage
+  )
+}
+
+test_that("a rule in a list does what it does alone", {
+  for (rule in mixed_rules) {
+    rurl::rurl_clear_caches()
+    alone <- ruled(deny_hosts = rule)
+    rurl::rurl_clear_caches()
+    listed <- ruled(deny_hosts = c("a.example", rule, "z.example", rule))
+    expected <- if (startsWith(alone, "`")) {
+      sub("[1]", "[2]", alone, fixed = TRUE)
+    } else {
+      c("a.example", alone, "z.example", alone)
+    }
+    expect_identical(listed, expected, label = encodeString(rule))
+  }
+})
+
+test_that("the error names the first wrong rule, whatever is wrong with it", {
+  wrong <- c("a..b", "10.0.0.1", "*.corp", "a.b/c", "com%2cru")
+  for (first in wrong) {
+    expect_identical(
+      ruled(deny_hosts = c("a.example", first, wrong)),
+      sub("[1]", "[2]", ruled(deny_hosts = first), fixed = TRUE)
+    )
+  }
+})
+
+test_that("a long list takes one call to each rurl function", {
+  calls <- new.env()
+  counting <- function(name) {
+    whole <- get(name, envir = asNamespace("ssrfr"))
+    function(...) {
+      calls$names <- c(calls$names, name)
+      whole(...)
+    }
+  }
+  local_mocked_bindings(
+    dep_rurl_parse = counting("dep_rurl_parse"),
+    dep_rurl_parses = counting("dep_rurl_parses"),
+    dep_rurl_verdicts = counting("dep_rurl_verdicts"),
+    dep_rurl_diagnostics = counting("dep_rurl_diagnostics")
+  )
+  rules <- sprintf(c("h%d.example", ".H%d.example", "b\u00fc%d.example"), 1:60)
+  expect_length(ssrf_policy(deny_hosts = rules)$deny_hosts, 60L)
+  expect_identical(
+    calls$names,
+    c("dep_rurl_parses", "dep_rurl_verdicts", "dep_rurl_diagnostics")
+  )
+})

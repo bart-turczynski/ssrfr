@@ -322,6 +322,26 @@ for it:
   `jsonlite::fromJSON(url)`, `data.table::fread(url)`, `xml2::read_xml(url)`
   and `xml2::read_html(url)`.
 
+`ssrfr` limits how long a fetch takes and how large the answer may be. It
+doesn't make the content safe to read. A small XML or HTML file can keep a
+parser busy for minutes, so parse content you don't trust in an R process of its
+own, with a time limit. This example uses the packages `callr` and `xml2`:
+
+```{r, eval = FALSE}
+titles <- callr::r(
+  function(body) {
+    page <- xml2::read_html(body)
+    xml2::xml_text(xml2::xml_find_all(page, "//title"))
+  },
+  args = list(body = response$body),
+  timeout = 60
+)
+```
+
+After 60 seconds `callr` ends that process and raises an error. R's own
+`setTimeLimit()` is no substitute: it can't stop a parser written in C that
+never checks for an interrupt.
+
 `ssrfr` is not egress control either: a firewall or a separate network is
 the stronger boundary, and `ssrfr` is defense in depth beside it.
 

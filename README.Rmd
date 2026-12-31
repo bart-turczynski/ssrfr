@@ -129,7 +129,9 @@ vignettes unless you pass `build_vignettes = TRUE`. The documentation site is
 `ssrfr` is defense in depth. It does not replace egress firewalls or network
 isolation, and it cannot protect code that fetches through R's unguarded
 primitives (`download.file()`, `url()`, direct `curl` or `httr2` calls). Only
-requests made through a binding are guarded.
+requests made through a binding are guarded. Nor does it make the content safe
+to read: a small file can keep a parser busy for minutes, so parse content you
+don't trust in an R process of its own, with a time limit.
 
 The contract `ssrfr` implements is its
 [v1 specification](https://gitlab.com/bart-turczynski/ssrfr/-/blob/main/design/specs/ssrfr-v1.md).

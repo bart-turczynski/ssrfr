@@ -69,8 +69,21 @@ wrong_answers <- list(
   type = other_type,
   # Right but for its dimensions.
   matrix = function(x) {
-    if (is.atomic(x) && length(x)) {
-      dim(x) <- c(length(x), 1L)
+    if ((is.vector(x) || is.factor(x)) && length(x)) {
+      # Keep the field names, especially the transfer's close function.
+      attr(x, "dim") <- c(length(x), 1L)
+    }
+    x
+  },
+  class = function(x) {
+    if (
+      is.vector(x) ||
+        is.function(x) ||
+        is.data.frame(x) ||
+        is.factor(x) ||
+        inherits(x, "vctrs_list_of")
+    ) {
+      class(x) <- c("ssrfr_test_answer", class(x))
     }
     x
   },
@@ -281,6 +294,7 @@ test_that("a parser's wrong answer refuses as parse", {
           words = function(x) "a port",
           signed = function(x) "+8080",
           hexadecimal = function(x) "0x1F90",
+          beyond = function(x) "65536",
           large = function(x) "99999999999"
         )
       )
@@ -343,8 +357,7 @@ test_that("a wrong component makes no record URL and no rule", {
       run = run,
       admitted = right,
       ends = ends,
-      more = list(odd = odd),
-      answers = list(odd = right)
+      more = list(odd = odd)
     )
   }
   rules <- lapply(components, function(component) {
@@ -775,7 +788,12 @@ test_that("a wrong answer about libcurl leaves a fetch as it is", {
     row(
       "dep_curl_version",
       "version",
-      more = list(empty = function(x) "", words = function(x) "a version")
+      more = list(
+        empty = function(x) "",
+        words = function(x) "a version",
+        large = function(x) "8.2147483648.0",
+        larger = function(x) "99999999999999999999.0.0"
+      )
     ),
     row("dep_curl_options")
   ))
@@ -839,6 +857,167 @@ test_that("a helper's wrong answer about its start is no helper", {
       more = faulty
     )
   ))
+})
+
+test_that("the port and version can reach their upper bounds", {
+  expect_identical(read_curl_parse("https://a.test:65535/")$port, "65535")
+  local_mocked_bindings(
+    dep_curl_version = function() list(version = "8.2147483647.0-DEV")
+  )
+  expect_identical(
+    read_curl_capabilities()$version,
+    numeric_version("8.2147483647.0")
+  )
+})
+
+test_that("a refused transfer is closed, including one with dimensions", {
+  mock_answers("93.184.216.34")
+  prepared <- prepare("http://a.test/")
+  check <- function(change) {
+    fake <- local_fake_transfer(transfer_script(
+      headers = charToRaw("HTTP/1.1 200 OK\r\n\r\n")
+    ))
+    whole <- dep_curl_transfer
+    local_mocked_bindings(dep_curl_transfer = function(...) change(whole(...)))
+    expect_identical(ending(function() ssrf_fetch(prepared())), "pin-mismatch")
+    expect_identical(fake$open, integer())
+  }
+  check(wrong_answers$matrix)
+  check(wrong_answers$class)
+  check(function(x) {
+    x$round <- matrix(0)
+    x
+  })
+})
+
+test_that("a round gives a short wait or the end, even when running alone", {
+  seen <- new.env()
+  local_mocked_bindings(wait_for = function(seconds) {
+    seen$slept <- TRUE
+  })
+  for (wait in list(matrix(0), 2, wrong_answers$class(0))) {
+    seen$slept <- FALSE
+    seen$count <- 0L
+    transfer <- list(round = function() {
+      seen$count <- seen$count + 1L
+      if (seen$count == 1L) wait else NA_real_
+    })
+    expect_null(run_round(transfer, alone = TRUE))
+    expect_false(seen$slept)
+    expect_identical(seen$count, 1L)
+    seen$count <- 0L
+    expect_null(run_round(transfer))
+  }
+  expect_identical(run_round(list(round = function() 0.008)), 0.008)
+})
+
+test_that("curl may suggest a longer wait than the wrapper takes", {
+  due <- 30000L
+  local_mocked_bindings(
+    multi_fdset = function(pool) list(timeout = due),
+    .package = "curl"
+  )
+  outcome <- dep_curl_transfer_outcome()
+  outcome$nap <- 0.008
+  transfer <- list(round = function() {
+    dep_curl_transfer_pause(NULL, outcome, TRUE)
+  })
+  expect_identical(run_round(transfer), 0.008)
+  due <- matrix(1L)
+  expect_null(run_round(transfer))
+  due <- wrong_answers$class(1L)
+  expect_null(run_round(transfer))
+})
+
+test_that("a helper's pipe returns plain bytes and a flag", {
+  local_mocked_bindings(
+    conn_write = function(...) bytes,
+    conn_read_bytes = function(...) {
+      if (length(helper$inbox)) raw() else bytes
+    },
+    conn_is_incomplete = function(...) incomplete,
+    poll = function(...) NULL,
+    .package = "processx"
+  )
+  helper <- new.env()
+  helper$process <- list(
+    get_input_connection = function() NULL,
+    get_output_connection = function() NULL
+  )
+  helper$inbox <- raw()
+  transfer <- list(round = function() {
+    helper_exchange(helper, 0)
+    0
+  })
+  incomplete <- TRUE
+  for (change in list(wrong_answers$class, wrong_answers$matrix)) {
+    bytes <- change(raw(1))
+    helper$lost <- FALSE
+    helper$outbox <- list(as.raw(1))
+    helper_flush(helper)
+    expect_true(helper$lost)
+    helper$outbox <- list()
+    helper$lost <- FALSE
+    expect_null(run_round(transfer))
+    expect_identical(helper$inbox, raw())
+    bytes <- raw()
+    incomplete <- change(TRUE)
+    expect_null(run_round(transfer))
+    incomplete <- TRUE
+    expect_identical(run_round(transfer), 0)
+  }
+})
+
+test_that("a helper is reused only with a plain answer from processx", {
+  helper <- list(
+    owner = Sys.getpid(),
+    lost = FALSE,
+    clean = TRUE,
+    watched = Sys.getenv(helper_watched, NA),
+    process = list(is_alive = function() alive)
+  )
+  alive <- TRUE
+  expect_true(helper_usable(helper))
+  alive <- wrong_answers$class(TRUE)
+  expect_false(helper_usable(helper))
+  alive <- matrix(TRUE)
+  expect_false(helper_usable(helper))
+})
+
+test_that("a helper's time to wait is checked before it is used", {
+  state <- new.env()
+  local_mocked_bindings(
+    helper_ask = function(helper, ...) {
+      asked <- helper_new_ask()
+      asked$done <- TRUE
+      asked$answer <- state$answer
+      asked
+    },
+    now = function() 0
+  )
+  round_of <- function(wait) {
+    state$answer <- list(wait = wait, result = list(headers = NULL))
+    helper <- list2env(list(lost = FALSE, clean = TRUE, alone = FALSE))
+    opened <- helper_transfer(
+      list(),
+      on_body = function(...) TRUE,
+      debug = function(...) NULL,
+      progress = function(...) TRUE,
+      helper = helper,
+      remaining = function() 10
+    )
+    list(wait = run_round(opened), clean = helper$clean)
+  }
+  expect_identical(round_of(0.008), list(wait = 0.008, clean = FALSE))
+  expect_identical(round_of(NA_real_), list(wait = NA_real_, clean = TRUE))
+  wrong <- list(NULL, numeric(), c(0, 0), "text", NaN, -1, matrix(0), NA, 2)
+  for (wait in c(wrong, list(wrong_answers$class(NA_real_)))) {
+    expect_identical(
+      round_of(wait),
+      list(wait = NULL, clean = FALSE),
+      label = deparse(wait)
+    )
+  }
 })
 
 # A check can run a method of the answer's class, which can warn as well.

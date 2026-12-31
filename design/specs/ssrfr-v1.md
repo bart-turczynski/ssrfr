@@ -69,6 +69,8 @@ added, corrected or clarified from 2026-12-25 to 2026-12-29 that §10 lists unde
 that date, and four additions (§2.3, §5.3, §6.4, §6.8; #86, #87, #89; #90).
 **Ratified 2026-12-30:** §6.4's list of the fields of `detail` that keep their
 name and what they report, in place of the 2026-12-29 addition there (#91).
+**Ratified 2026-12-31:** an attempt at an IPv6 address without a socket fails over
+on libcurl's own proof (§2.5, §6.6, §6.9, INV-5; #61).
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -644,7 +646,7 @@ and carries no ability to open a connection.
   arrived (*clarified 2026-12-26, ratified 2026-12-29*, #51). An IPv6 address for
   which the system gives libcurl no socket, for whatever reason, was never dialed:
   a kernel without IPv6 is one, a shortage of files another. The next address
-  follows when libcurl's trace proves it (§6.6; *added 2026-12-31*, #61). Every
+  follows when libcurl's trace proves it (§6.6; *added and ratified 2026-12-31*, #61). Every
   other outcome ends the fetch with its own cause (§6.6). `pin-mismatch` is never
   followed by another attempt: it means the pin did not hold, and a further attempt would
   open a further unvalidated connection. Attempts follow the order the resolver
@@ -1986,7 +1988,7 @@ shortage of files included. Other versions of libcurl say too little for this, o
 have not been read, so with them it is `pin-mismatch`, and so it is when the
 version is not known. An attempt at an IPv4 address without a socket is always
 `pin-mismatch`: the usual reason is that the process has no file left to open.
-*Amended 2026-12-31* (#61).
+*Amended and ratified 2026-12-31* (#61).
 
 *Added 2026-12-26* (#59): Two checks of `pin-mismatch` say that there was nothing
 to judge. `no-transfer`: the transfer could not be opened, run or read, the end of
@@ -2273,7 +2275,7 @@ unsuccessful attempts and callback stops. Never split the state strings to
 recover facts. Record the validated index, applied connect and total
 timeouts in milliseconds, protocol restriction mode, pin check result (`absent`
 also for the attempts without evidence that §6.6 ends as a connect timeout or as
-`connect-failed`; *amended 2026-12-25*, #33, *and 2026-12-31*, #61), stop stage,
+`connect-failed`; *amended 2026-12-25*, #33, *and 2026-12-31, ratified that day*, #61), stop stage,
 callback, check, limit and normalized failure category where known. Keep attempt endings distinct from the final hop outcome, including
 a later budget failure. No row for an address skipped on deadline.
 Count decoded bytes retained separately from bytes observed through the
@@ -3068,8 +3070,8 @@ From 2026-09-30 they are also logged here:
   `detail` that keep their name and what they report, and of what can change. It
   replaces the two sentences of 2026-12-29 (#86), which promised every field that
   this document or a help page names. No behavior changes.
-- **2026-12-31** (#61). §2.5, §6.6, §6.9 and INV-5: a second exception to "absent
-  evidence is a mismatch". An attempt at an IPv6 address for which the system gave
+- **2026-12-31** (#61), proposed and ratified that day. §2.5, §6.6, §6.9 and
+  INV-5: a second exception to "absent evidence is a mismatch". An attempt at an IPv6 address for which the system gave
   libcurl no socket ends as `connect-failed`, and the next address is tried, when
   libcurl's own text proves it. That holds for libcurl 7.88.0 to 8.20 alone. The
   limits are part of the rule: a later version has to be read before it is let in.
@@ -3321,7 +3323,7 @@ no peer to compare: it ends as a connect timeout, not as a mismatch (§6.6;
 *amended 2026-12-25*, #33). Nor has an attempt at an IPv6 address for which the
 system gave the transport no socket, for whatever reason, a shortage of files
 included: it ends as a failed connection, and only on the proof §6.6 asks for
-(*amended 2026-12-31*, #61). This is
+(*amended and ratified 2026-12-31*, #61). This is
 a **detector, not the control** — it observes after `connect()` and cannot veto.
 It MUST NOT be presented as the gate.
 

@@ -751,7 +751,7 @@ system's error. So a libcurl of these versions that somebody changed to drop
 `Trying` alone could, in that case, pass for one without a socket after it dialed
 the pinned address. Every fetch that connects would be refused with it. An IPv4
 address without a socket stays `pin-mismatch` (`ssrfr-v1.md` §6.6, *amended
-2026-12-31*, #61). Prefer
+and ratified 2026-12-31*, #61). Prefer
 confirming the address we pinned appears over extracting an arbitrary address
 from prose.
 

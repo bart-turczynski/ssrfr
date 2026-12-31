@@ -641,9 +641,12 @@ and carries no ability to open a connection.
   says so in different words by version, so `ssrfr` takes an attempt that timed
   out on an open connection for such a one only when libcurl's `pretransfer`
   timer is 0, its trace shows no byte of the request and no byte of a response
-  arrived (*clarified 2026-12-26, ratified 2026-12-29*, #51). Every other outcome ends
-  the fetch with its own cause (§6.6). `pin-mismatch` is never followed by
-  another attempt: it means the pin did not hold, and a further attempt would
+  arrived (*clarified 2026-12-26, ratified 2026-12-29*, #51). An IPv6 address for
+  which the system gives libcurl no socket, for whatever reason, was never dialed:
+  a kernel without IPv6 is one, a shortage of files another. The next address
+  follows when libcurl's trace proves it (§6.6; *added 2026-12-31*, #61). Every
+  other outcome ends the fetch with its own cause (§6.6). `pin-mismatch` is never
+  followed by another attempt: it means the pin did not hold, and a further attempt would
   open a further unvalidated connection. Attempts follow the order the resolver
   returned the addresses in (RFC 6724 destination selection); `ssrfr` does not
   interleave address families itself. *Ratified 2026-09-25* (`SSRF-qttneqxp`).
@@ -1938,7 +1941,7 @@ A separate closed enum, `kebab-case`:
 | Cause | Meaning |
 |---|---|
 | `unresolvable` | resolution failed, returned no address, or returned an answer `raddr` cannot parse as an address (INV-11: the hop does not proceed) |
-| `pin-mismatch` | the observed peer is not the pinned address, **or peer evidence is absent or malformed** (INV-5; `r-binding.md` §6). Absence of evidence is never a match; the one attempt that ends as a timeout instead is described below the table. |
+| `pin-mismatch` | the observed peer is not the pinned address, **or peer evidence is absent or malformed** (INV-5; `r-binding.md` §6). Absence of evidence is never a match; the two kinds of attempt that end otherwise are described below the table. |
 | `connect-failed` | no validated address accepted a connection |
 | `tls-failed` | certificate or hostname verification failed |
 | `timeout` | a connect or total deadline elapsed, including work done after bytes arrived |
@@ -1961,16 +1964,29 @@ no request ready to send; its trace shows that it took the pinned address in
 place of the host and names no peer; no header or body byte arrived; and no
 callback of `ssrfr` failed or stopped the transfer. No request was sent then, so
 nothing is withheld. The attempt fails over as any connect timeout does (§2.5).
-Every other attempt without evidence is `pin-mismatch`. One that lacks only
+Every other attempt without evidence is `pin-mismatch`, except one without a
+socket, below. One that lacks only
 libcurl's word about the pinned address may have spent its time on a lookup of
 libcurl's own, under a pin that did not hold (INV-5). One that lacks only an
 unset timer may have dialed a peer that its trace names in words `ssrfr` does
 not know. *Amended 2026-12-25* (#33). libcurl 8.21.0 and later no longer say in the
 trace that they took the pinned address, so with them such an attempt is
-`pin-mismatch` (*noted 2026-12-26, ratified 2026-12-29*, #55). So is an attempt for which the system
-gives libcurl no socket, as for an IPv6 address on a kernel without IPv6, because
-libcurl then names no address in its trace. No other address is tried after it
-(*noted 2026-12-26, ratified 2026-12-29*, #61).
+`pin-mismatch` (*noted 2026-12-26, ratified 2026-12-29*, #55).
+
+An attempt at an IPv6 address without peer evidence ends as `connect-failed` only
+when all of this holds: libcurl is a version from 7.88.0 to 8.20 and reports that
+it could not connect; its timers `connect` and `pretransfer` are 0; its trace
+shows that it took the pinned address in place of the host, says once that it
+failed to connect to that address and port, names no peer and has no line that
+`ssrfr` does not know; from libcurl 8.17.0 on, the trace also says that no socket
+could be opened; no byte was sent or received; and no callback of `ssrfr` failed
+or stopped the transfer. libcurl names a peer before it dials, so none was dialed,
+and the attempt fails over (§2.5), whatever the reason for the missing socket, a
+shortage of files included. Other versions of libcurl say too little for this, or
+have not been read, so with them it is `pin-mismatch`, and so it is when the
+version is not known. An attempt at an IPv4 address without a socket is always
+`pin-mismatch`: the usual reason is that the process has no file left to open.
+*Amended 2026-12-31* (#61).
 
 *Added 2026-12-26* (#59): Two checks of `pin-mismatch` say that there was nothing
 to judge. `no-transfer`: the transfer could not be opened, run or read, the end of
@@ -2256,9 +2272,9 @@ classifying or resolving again. No TTL or CNAME inference.
 unsuccessful attempts and callback stops. Never split the state strings to
 recover facts. Record the validated index, applied connect and total
 timeouts in milliseconds, protocol restriction mode, pin check result (`absent`
-also for the one attempt without evidence that §6.6 ends as a connect timeout;
-*amended 2026-12-25*, #33), stop stage, callback, check, limit and normalized
-failure category where known. Keep attempt endings distinct from the final hop outcome, including
+also for the attempts without evidence that §6.6 ends as a connect timeout or as
+`connect-failed`; *amended 2026-12-25*, #33, *and 2026-12-31*, #61), stop stage,
+callback, check, limit and normalized failure category where known. Keep attempt endings distinct from the final hop outcome, including
 a later budget failure. No row for an address skipped on deadline.
 Count decoded bytes retained separately from bytes observed through the
 last delivery (including the chunk crossing the cap). Mark the latter
@@ -3052,6 +3068,12 @@ From 2026-09-30 they are also logged here:
   `detail` that keep their name and what they report, and of what can change. It
   replaces the two sentences of 2026-12-29 (#86), which promised every field that
   this document or a help page names. No behavior changes.
+- **2026-12-31** (#61). §2.5, §6.6, §6.9 and INV-5: a second exception to "absent
+  evidence is a mismatch". An attempt at an IPv6 address for which the system gave
+  libcurl no socket ends as `connect-failed`, and the next address is tried, when
+  libcurl's own text proves it. That holds for libcurl 7.88.0 to 8.20 alone. The
+  limits are part of the rule: a later version has to be read before it is let in.
+  No reason code, cause, check or misuse class changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -3296,7 +3318,10 @@ peer, the implementation MUST compare it against the validated set and fail if i
 does not match; absent or malformed evidence counts as a mismatch
 (§6.6). An attempt that ran out of time before the transport began to connect has
 no peer to compare: it ends as a connect timeout, not as a mismatch (§6.6;
-*amended 2026-12-25*, #33). This is
+*amended 2026-12-25*, #33). Nor has an attempt at an IPv6 address for which the
+system gave the transport no socket, for whatever reason, a shortage of files
+included: it ends as a failed connection, and only on the proof §6.6 asks for
+(*amended 2026-12-31*, #61). This is
 a **detector, not the control** — it observes after `connect()` and cannot veto.
 It MUST NOT be presented as the gate.
 

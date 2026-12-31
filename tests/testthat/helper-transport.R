@@ -103,10 +103,10 @@ loopback_answers <- function(port) {
   FALSE
 }
 
-# Skips where no IPv6 socket can be had, because libcurl was built without IPv6
-# or the kernel started without it. libcurl then dials nothing and says so in no
+# Whether an IPv6 socket can be had. There is none when libcurl was built without
+# IPv6 or the kernel started without it. libcurl then dials nothing and writes no
 # `Trying` line (#61). The probe is a plain curl handle, not ssrfr's.
-skip_if_no_ipv6_socket <- function() {
+has_ipv6_socket <- function() {
   said <- new.env(parent = emptyenv())
   said$lines <- character()
   handle <- curl::new_handle(
@@ -122,8 +122,11 @@ skip_if_no_ipv6_socket <- function() {
     curl::curl_fetch_memory(url, handle = handle),
     error = function(e) NULL
   )
-  tried <- any(grepl("Trying ", said$lines, fixed = TRUE))
-  testthat::skip_if_not(tried, "no IPv6 socket")
+  any(grepl("Trying ", said$lines, fixed = TRUE))
+}
+
+skip_if_no_ipv6_socket <- function() {
+  testthat::skip_if_not(has_ipv6_socket(), "no IPv6 socket")
 }
 
 # A URL on the pinned test host.

@@ -44,6 +44,7 @@
 * The list of provider endpoints now covers more address forms (#52).
 * A name with thousands of addresses no longer holds `ssrf_prepare_hop()` past `total_timeout`: a hop whose time runs out while they are checked fails as `"timeout"` (#53).
 * An `https` address that accepts the connection but never answers the TLS handshake no longer ends the fetch with most libcurl versions: the next address is tried (#51).
+* An `IPv6` address for which the system gives libcurl no socket, as without `IPv6`, now counts as a failed connection, so the next address is tried, with libcurl 7.88 to 8.20 (#61).
 * A `Transfer-Encoding` with a stray byte now fails as `"protocol-error"` with every libcurl, not as `"pin-mismatch"` (#54).
 * A redirect to a path written with its scheme, such as `https:/2024/05/post`, is no longer refused as a numeric host (#57).
 * A method, a `layer` or another string that carries a name or a class, such as `cfg["method"]`, is read as the plain value: a `POST` was sent again after a `302` (#50).

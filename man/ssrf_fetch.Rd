@@ -145,10 +145,13 @@ confirms from libcurl's trace that the connection went to the pinned
 address; if it cannot, the fetch fails as \code{"pin-mismatch"} without trying
 another address. An attempt that ran out of time before libcurl began to
 connect has nothing to confirm, and counts as a connection that timed out.
-From version 8.21 on, libcurl no longer says enough to tell that apart, and
-such a fetch fails as \code{"pin-mismatch"} too. So does one whose URL has \verb{\%00}
-in its user name or password, under a policy with \code{allow_userinfo = TRUE}:
-libcurl refuses such a login before it connects, and nothing is sent.
+An IPv6 address for which the system gives libcurl no socket, as on a system
+without IPv6, counts as one that could not be connected to. libcurl says enough
+to tell the first case apart before version 8.21, and the second from 7.88 to
+8.20. With other versions, such a fetch fails as \code{"pin-mismatch"} too. So does
+one whose URL has \verb{\%00} in its user name or password, under a policy with
+\code{allow_userinfo = TRUE}: libcurl refuses such a login before it connects, and
+nothing is sent.
 
 The whole response is read before \code{ssrf_fetch()} returns, within the
 policy's limits: \code{max_response_size} counts the body's decoded bytes, so a

@@ -134,6 +134,11 @@ dep_rurl_parse <- function(url) {
   do.call(rurl::safe_parse_url, c(list(url), rurl_parse_args))
 }
 
+# The same parse of several URLs, a row for each.
+dep_rurl_parses <- function(urls) {
+  do.call(rurl::safe_parse_urls, c(list(urls), rurl_parse_args))
+}
+
 dep_rurl_serialize <- function(url) {
   rurl::serialize_url(url, standard = "whatwg")
 }
@@ -642,9 +647,12 @@ read_rurl_parse <- function(url) {
     function() exact_fields(dep_rurl_parse(url), fields),
     valid = read_rurl_parse_valid
   )
-  if (!is.null(p)) {
-    c(list(is_ip = p$is_ip_host), p[c("host", "port", rurl_texts)])
-  }
+  if (!is.null(p)) rurl_parse_fields(p)
+}
+
+# A sound answer of safe_parse_url() as read_rurl_parse() returns it.
+rurl_parse_fields <- function(p) {
+  c(list(is_ip = p$is_ip_host), p[c("host", "port", rurl_texts)])
 }
 
 # The components that are text, besides the host.
@@ -666,6 +674,62 @@ is_port_or_na <- function(x) {
     length(x) == 1L &&
     !is.nan(x) &&
     (is.na(x) || x >= 0 && x <= 65535 && x == trunc(x))
+}
+
+# read_rurl_parse(), read_verdicts() and read_diagnostics() for two or more
+# `urls` in one call, since each call to rurl has a high fixed cost (ssrfr#94):
+# a list with the reading of each URL. NULL stands for one that isn't sound, and
+# for all of them when the call failed. It is no refusal: the caller then reads
+# that URL alone.
+read_rurl_parses <- function(urls) {
+  fields <- c("host", "is_ip_host", "port", rurl_texts)
+  read_rows(dep_rurl_parses, urls, fields, function(row) {
+    if (read_rurl_parse_valid(row)) rurl_parse_fields(row)
+  })
+}
+
+read_verdicts_each <- function(urls) {
+  fields <- c("layer1_syntax_verdict", "layer2_policy_verdict")
+  read_rows(dep_rurl_verdicts, urls, fields, function(row) {
+    if (all(vapply(row, is_string, NA))) {
+      stats::setNames(row, c("layer1", "layer2"))
+    }
+  })
+}
+
+read_diagnostics_each <- function(urls) {
+  n <- length(urls)
+  out <- dep_call(
+    function() {
+      d <- dep_rurl_diagnostics(urls)
+      if (is.list(d) && is_plain(d) && length(d) == n) {
+        lapply(unname(d), function(one) {
+          if (is.character(one) && is.null(dim(one)) && !anyNA(one)) one
+        })
+      }
+    },
+    valid = is.list
+  )
+  if (is.null(out)) vector("list", n) else out
+}
+
+# The rows of the data frame that `fn(urls)` answers, one for each URL: a list
+# with what `read` makes of a row's `fields`, or NULLs when the answer isn't one
+# plain column of that length for each field.
+read_rows <- function(fn, urls, fields, read) {
+  n <- length(urls)
+  whole <- function(column) is_plain(column) && length(column) == n
+  out <- dep_call(
+    function() {
+      answer <- fn(urls)
+      columns <- if (is.data.frame(answer)) exact_fields(answer, fields)
+      if (!is.null(columns) && all(vapply(columns, whole, NA))) {
+        lapply(seq_len(n), function(i) read(lapply(columns, `[[`, i)))
+      }
+    },
+    valid = is.list
+  )
+  if (is.null(out)) vector("list", n) else out
 }
 
 # The display form of `url`, without userinfo, or NULL when rurl cannot parse

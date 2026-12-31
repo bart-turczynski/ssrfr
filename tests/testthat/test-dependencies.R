@@ -545,6 +545,7 @@ test_that("one file calls the dependencies", {
   wrappers <- c(
     "dep_rurl_verdicts",
     "dep_rurl_parse",
+    "dep_rurl_parses",
     "dep_rurl_serialize",
     "dep_rurl_resolve",
     "dep_rurl_diagnostics",

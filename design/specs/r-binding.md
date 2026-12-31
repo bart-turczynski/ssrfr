@@ -160,7 +160,10 @@ purpose and unsafe for this one.
   `:` **[sourced]**, so `file://93.184.216.34:21/` fails the parse everywhere
   (verdict vector V0538, which replaces V0453).
 - **Scalar vs vector.** `safe_parse_url()` is scalar; vectors need
-  `safe_parse_urls()`.
+  `safe_parse_urls()`. A hop and a single hostname rule use the scalar. A list
+  of rules is read ahead in one call to each `rurl` function, whose fixed cost
+  per call is high, and a rule whose row isn't sound is read again alone
+  (ssrfr#94).
 - **Userinfo.** Exposed as the `user` and `password` columns plus the
   `invalid-credentials` diagnostic. `credential_handling = "reject"` only affects
   the cleaned URL; `parse_status` stays `ok`. Userinfo refusal is ssrfr's step 4.

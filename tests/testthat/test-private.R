@@ -619,7 +619,8 @@ test_that("an error's text that can't be read leaves its class", {
     expect_null(dep_curl_transfer_message(fail))
   }
   # Anything else but plain bytes is no text either.
-  for (text in list("said", structure(charToRaw("said"), class = "x"))) {
+  bytes <- charToRaw("said")
+  for (text in list("said", structure(bytes, class = "x"), matrix(bytes))) {
     expect_identical(private_error_row(3L, "curl_error_recv_error", text), row)
   }
 })

@@ -290,9 +290,9 @@ private_headers <- function(private, policy, transfer) {
   }
 }
 
-# Whether `x` is raw bytes with no class, whose methods a copy would run.
+# Whether `x` is a plain vector of bytes for the private copy.
 private_plain_raw <- function(x) {
-  is.raw(x) && !is.object(x)
+  is.raw(x) && is_plain(x)
 }
 
 # Copy before parsing, then reuse the guard's final reading, `header`, and

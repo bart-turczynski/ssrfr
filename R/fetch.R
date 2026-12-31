@@ -65,10 +65,13 @@ connected_cause <- function(error) {
 #' address; if it cannot, the fetch fails as `"pin-mismatch"` without trying
 #' another address. An attempt that ran out of time before libcurl began to
 #' connect has nothing to confirm, and counts as a connection that timed out.
-#' From version 8.21 on, libcurl no longer says enough to tell that apart, and
-#' such a fetch fails as `"pin-mismatch"` too. So does one whose URL has `%00`
-#' in its user name or password, under a policy with `allow_userinfo = TRUE`:
-#' libcurl refuses such a login before it connects, and nothing is sent.
+#' An `IPv6` address for which the system gives libcurl no socket, as on a
+#' system without `IPv6`, counts as one that could not be connected to. libcurl
+#' says enough to tell the first case apart before version 8.21, and the second
+#' from 7.88 to 8.20. With other versions, such a fetch fails as
+#' `"pin-mismatch"` too. So does one whose URL has `%00` in its user name or
+#' password, under a policy with `allow_userinfo = TRUE`: libcurl refuses such
+#' a login before it connects, and nothing is sent.
 #'
 #' The whole response is read before `ssrf_fetch()` returns, within the
 #' policy's limits: `max_response_size` counts the body's decoded bytes, so a
@@ -559,7 +562,8 @@ body_measured <- function(chunks) {
 # --- the callbacks ------------------------------------------------------------
 
 # What the callbacks of one attempt record, before any has run. `sent` says that
-# the trace showed a byte of the request leaving. `body` is the
+# the trace showed a byte of the request leaving. `said` has libcurl's own first
+# lines, whatever they say, up to most_said of them. `body` is the
 # decoded body, and `packed`, NULL for a body with no coding, the bytes of one
 # that has any, as the server sent them. `plain` says that the header was read
 # and names none, and `unpacked` that all of `packed` was unpacked and found
@@ -569,6 +573,7 @@ attempt_address_seen <- function() {
   seen$trace <- character()
   seen$taken <- character()
   seen$sent <- FALSE
+  seen$said <- character()
   seen$header <- new_header()
   seen$body <- new_body()
   seen$packed <- NULL
@@ -611,7 +616,9 @@ attempt_address_header_check <- function(seen, policy, binding) {
 
 # The debug callback, which keeps the trace's `Trying` and `Connected to`
 # lines, and those that say what libcurl took in place of the host
-# (pin_taken()). Only type 0 is libcurl's own text; headers and data have
+# (pin_taken()). It also keeps the first lines whatever they say, for
+# no_socket_said(), and a text that can't be read as an empty line, which that
+# doesn't know. Only type 0 is libcurl's own text; headers and data have
 # others, 2 and 4 when they are the request's. Every text match here is byte by
 # byte: a trace line may carry obs-text, and a failed translation would warn
 # with the line's bytes (INV-12).
@@ -628,6 +635,9 @@ attempt_address_debug <- function(seen) {
         seen$trace,
         grep("^(Trying|Connected to) ", lines, value = TRUE, useBytes = TRUE)
       )
+      if (length(seen$said) < most_said) {
+        seen$said <- c(seen$said, if (length(lines)) lines else "")
+      }
       # Kept whole: one of several lines may quote something, and pin_taken()
       # takes none from it.
       if (any(grepl("^Connecting to ", lines, useBytes = TRUE))) {
@@ -637,6 +647,9 @@ attempt_address_debug <- function(seen) {
     NULL
   }
 }
+
+# As many lines as this are more than no_socket_said() takes.
+most_said <- 10L
 
 # The write callback, which answers TRUE to go on. The header is complete
 # when the first body byte arrives, so a header over its limits, or a 3xx
@@ -812,8 +825,9 @@ attempt_address_progress <- function(seen, header_check) {
 # --- how an attempt ended -----------------------------------------------------
 
 # The account of a transfer's pin mismatch, or NULL when the trace confirms the
-# pin or there was no peer to confirm (attempt_address_never_began()). INV-5:
-# the detector runs on every attempt, whatever its outcome.
+# pin or there was no peer to confirm (attempt_address_never_began(),
+# attempt_address_no_socket()). INV-5: the detector runs on every attempt,
+# whatever its outcome.
 # Absent or unreadable evidence is a mismatch (§6.6), and so is a trace
 # whose callback failed: evidence it may have missed cannot confirm the pin.
 # The mismatch names every callback that failed (`transfer$failed`, which
@@ -828,7 +842,11 @@ attempt_address_pin <- function(seen, transfer, address, binding) {
   if (pin == "match" && !traced) {
     pin <- "trace-error"
   }
-  if (pin == "absent" && attempt_address_never_began(seen, transfer, address)) {
+  port <- binding$origin$port
+  undialed <- pin == "absent" &&
+    (attempt_address_never_began(seen, transfer, address) ||
+      attempt_address_no_socket(seen, transfer, address, port))
+  if (undialed) {
     return(NULL)
   }
   if (pin != "match") {
@@ -857,6 +875,36 @@ attempt_address_never_began <- function(seen, transfer, address) {
     identical(unname(timers), c(0, 0, 0)),
     pin_taken(seen$taken, address),
     !length(seen$trace),
+    !length(transfer$headers),
+    isFALSE(seen$body_started),
+    isFALSE(transfer$aborted),
+    !length(transfer$failed)
+  )
+}
+
+# Whether the system gave libcurl no socket for an IPv6 address, as on a kernel
+# without IPv6, so that no peer was ever dialed (INV-5, §6.6; #61). libcurl
+# opens the socket, names the peer in a `Trying` line and then dials, in this
+# order. All of this has to hold: libcurl's word that it couldn't connect, no
+# connection and no request ready by its timers, its word that it took the
+# pinned `address` in place of the host, no line that names a peer, nothing else
+# said than no_socket_said() takes, no byte sent or received, and no callback of
+# ssrfr's that failed or stopped the transfer. Any doubt is a mismatch. So is an
+# IPv4 address without a socket: as a rule, the process has no file left to open
+# then, and the next address would get none either.
+attempt_address_no_socket <- function(seen, transfer, address, port) {
+  timers <- attempt_times(transfer)[c("connect", "pretransfer")]
+  version <- session_curl_capabilities()$version
+  all(
+    grepl(":", address, fixed = TRUE),
+    identical(transfer$error, "curl_error_couldnt_connect"),
+    identical(unname(timers), c(0, 0)),
+    isTRUE(transfer$connect == 0),
+    pin_taken(seen$taken, address),
+    !length(seen$trace),
+    length(seen$said) < most_said,
+    no_socket_said(seen$said, address, port, version),
+    isFALSE(seen$sent),
     !length(transfer$headers),
     isFALSE(seen$body_started),
     isFALSE(transfer$aborted),

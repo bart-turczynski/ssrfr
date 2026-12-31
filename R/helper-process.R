@@ -54,6 +54,10 @@ helper_names <- c(
   "helper_serve_round",
   "helper_record",
   "helper_frame",
+  "helper_bytes",
+  "is_plain",
+  "is_round_answer",
+  "run_round_waits",
   "body_append",
   "body_chunks",
   "most_recent_chunks",
@@ -92,7 +96,7 @@ helper_main <- function(input) {
   send <- function(x) {
     left <- helper_frame(x)
     while (length(left)) {
-      left <- processx::conn_write(output, left)
+      left <- helper_bytes(processx::conn_write(output, left))
     }
   }
   mine <- new.env(parent = emptyenv())
@@ -244,6 +248,9 @@ helper_serve_round <- function(open) {
     return(list(late = TRUE, wait = NA_real_))
   }
   wait <- open$transfer$round()
+  if (!is_round_answer(wait)) {
+    stop("the transfer gave no time for the next round")
+  }
   result <- open$transfer$result()
   message <- NULL
   if (is.na(wait)) {
@@ -463,14 +470,23 @@ helper_write <- function(helper, bytes) {
 
 helper_piece_size <- 65536
 
+# processx gives the bytes it read or those left to write. Both processes
+# check them before taking their length or putting them in a buffer.
+helper_bytes <- function(x) {
+  if (!is.raw(x) || !is_plain(x)) {
+    stop("the pipe did not return plain bytes")
+  }
+  x
+}
+
 # Writes what the pipe takes without waiting.
 helper_flush <- function(helper) {
   while (length(helper$outbox) && !helper$lost) {
     left <- catch_error(
-      processx::conn_write(
+      helper_bytes(processx::conn_write(
         helper$process$get_input_connection(),
         helper$outbox[[1L]]
-      ),
+      )),
       function(cnd) NULL
     )
     if (is.null(left)) {
@@ -498,14 +514,18 @@ helper_exchange <- function(helper, ms) {
   # With bytes left to write, the helper has to read before it answers.
   processx::poll(list(output), if (length(helper$outbox)) min(ms, 1L) else ms)
   repeat {
-    got <- processx::conn_read_bytes(output, helper_read_size)
+    got <- helper_bytes(processx::conn_read_bytes(output, helper_read_size))
     if (!length(got)) {
       break
     }
     helper$inbox <- c(helper$inbox, got)
   }
   helper_deliver(helper)
-  if (!processx::conn_is_incomplete(output)) {
+  incomplete <- processx::conn_is_incomplete(output)
+  if (!is_flag(incomplete)) {
+    stop("the pipe did not report whether it is open")
+  }
+  if (!incomplete) {
     helper$lost <- TRUE
   }
 }
@@ -817,14 +837,18 @@ helper_transfer <- function(
       if (is.null(answer)) {
         stop("the helper process could not run the transfer")
       }
+      wait <- answer[["wait"]]
+      if (!is_round_answer(wait)) {
+        stop("the helper process gave no time for the next round")
+      }
       # It has ended by itself, and the helper has closed it.
-      helper$clean <- is.na(answer$wait)
+      helper$clean <- is.na(wait)
       play$round(answer)
-      if (outcome$stopped || is.na(answer$wait)) {
+      if (outcome$stopped || is.na(wait)) {
         return(NA_real_)
       }
-      state$due <- now() + answer$wait
-      answer$wait
+      state$due <- now() + wait
+      wait
     })
   }
   # A transfer that is still open ends with its helper.

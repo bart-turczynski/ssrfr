@@ -777,6 +777,367 @@ test_that("an attempt that never began fails over as a connect timeout", {
   )
 })
 
+# INV-5, §6.6 (#61): the script of an attempt for which the system gave libcurl
+# no socket, in the words of libcurl 8.17.0 or, without a `reason`, of 8.16.0.
+no_socket_script <- function(
+  address = "2001:db8::1",
+  reason = "Address family not supported by protocol",
+  ...
+) {
+  unconnected_script(
+    trace = c(
+      paste0("Connecting to hostname: ", address, "\n"),
+      if (!is.null(reason)) paste0("failed to open socket: ", reason, "\n"),
+      paste0(
+        "Failed to connect to ",
+        address,
+        " port 80 after 0 ms: Could not connect to server\n"
+      ),
+      "closing connection #0\n"
+    ),
+    ...
+  )
+}
+
+# Has ssrfr take libcurl for this `version`, NULL for one it can't tell.
+local_libcurl <- function(version, env = parent.frame()) {
+  known <- if (!is.null(version)) {
+    list(version = numeric_version(version), protocols_str = TRUE)
+  }
+  local_mocked_bindings(
+    session_curl_capabilities = function() known,
+    .env = env
+  )
+}
+
+no_content_script <- function() {
+  transfer_script(
+    headers = wire("HTTP/1.1 204 No Content\r\n\r\n"),
+    status = 204L
+  )
+}
+
+test_that("an IPv6 address without a socket is followed by the next one", {
+  why <- "Address family not supported by protocol"
+  cases <- list(
+    list("7.88.0", NULL),
+    list("8.5.0", NULL),
+    list("8.16.0", NULL),
+    list("8.17.0", why),
+    list("8.20.0", why),
+    # Whatever the reason, a shortage of files included.
+    list("8.17.0", "Too many open files")
+  )
+  for (case in cases) {
+    local({
+      label <- toString(case)
+      local_libcurl(case[[1L]])
+      tried <- local_fake_transfer(function(opts, i) {
+        if (i == 1L) {
+          no_socket_script(reason = case[[2L]])
+        } else {
+          no_content_script()
+        }
+      })
+      out <- failover_fetch(list("2001:db8::1" = 1, "192.0.2.2" = 1))
+      expect_s3_class(out$result, "ssrfr_response")
+      expect_identical(
+        out$binding$state$attempts,
+        c("2001:db8::1 connect-failed", "192.0.2.2 connected"),
+        label = label
+      )
+    })
+  }
+})
+
+test_that("libcurl's further lines about a missing socket are known", {
+  script <- no_socket_script()
+  run <- function(version, trace) {
+    local({
+      local_libcurl(version)
+      script$trace <- trace
+      local_fake_transfer(script)
+      failover_fetch(list("2001:db8::1" = 1))$result$cause
+    })
+  }
+  # Of 8.20.0, about the socket it never had, and of 8.5.0.
+  nowhere <- "connect to  port 0 from  port 0 failed: Address family\n"
+  cookies <- "WARNING: failed to open cookie file \"\"\n"
+  expect_identical(run("8.20.0", c(script$trace, nowhere)), "connect-failed")
+  without <- script$trace[-2L]
+  expect_identical(run("8.5.0", c(cookies, without)), "connect-failed")
+  # An earlier libcurl doesn't write what a later one does.
+  expect_identical(run("8.16.0", c(without, nowhere)), "pin-mismatch")
+  expect_identical(run("8.16.0", script$trace), "pin-mismatch")
+})
+
+test_that("an address without a socket ends the fetch like a failed one", {
+  local_libcurl("8.17.0")
+  # The only address, which is IPv6.
+  tried <- local_fake_transfer(no_socket_script())
+  r <- failover_fetch(list("2001:db8::1" = 1))$result
+  expect_identical(r$cause, "connect-failed")
+  expect_identical(r$detail$check, "failover-exhausted")
+  expect_identical(r$detail$attempts, "2001:db8::1 connect-failed")
+  # After one that ran out of time.
+  tried <- local_fake_transfer(function(opts, i) {
+    if (i == 1L) stalled_script() else no_socket_script()
+  })
+  r <- failover_fetch(list("192.0.2.1" = 1, "2001:db8::1" = 1))$result
+  expect_identical(r$cause, "connect-failed")
+  expect_identical(
+    r$detail$attempts,
+    c("192.0.2.1 connect-timeout", "2001:db8::1 connect-failed")
+  )
+  # A shortage of files that meets the IPv4 address next.
+  files <- "Too many open files"
+  tried <- local_fake_transfer(function(opts, i) {
+    no_socket_script(pinned_address(opts), reason = files)
+  })
+  r <- failover_fetch(list("2001:db8::1" = 1, "192.0.2.2" = 1))$result
+  expect_identical(r$cause, "pin-mismatch")
+  expect_identical(
+    r$detail$attempts,
+    c("2001:db8::1 connect-failed", "192.0.2.2 pin-mismatch")
+  )
+})
+
+# Outside the versions whose words are known, nothing libcurl says counts.
+test_that("a missing socket counts with the known versions of libcurl alone", {
+  why <- "Address family not supported by protocol"
+  versions <- list("7.50.0", "7.87.0", "8.21.0", "8.24.0", "9.0.0", NULL)
+  expect_mismatch <- function(version, reason) {
+    local_libcurl(version)
+    tried <- local_fake_transfer(no_socket_script(reason = reason))
+    out <- failover_fetch(list("2001:db8::1" = 1, "192.0.2.2" = 1))
+    label <- toString(c(version, reason))
+    expect_identical(out$result$cause, "pin-mismatch", label = label)
+    expect_identical(out$result$detail$check, "absent", label = label)
+    expect_identical(tried$addresses, "2001:db8::1", label = label)
+  }
+  for (version in versions) {
+    expect_mismatch(version, why)
+    expect_mismatch(version, NULL)
+  }
+  # Each side of 8.17.0 in the other's words.
+  expect_mismatch("8.16.0", why)
+  expect_mismatch("8.17.0", NULL)
+  expect_mismatch("8.20.0", NULL)
+})
+
+# Each condition broken alone, in the words of both sides of 8.17.0.
+test_that("any other attempt without a socket is pin-mismatch", {
+  skip_on_cran()
+  gave_up <- function(to) {
+    paste0("Failed to connect to ", to, " after 0 ms: No\n")
+  }
+  # `add` lines, or `replace` the one that begins as its name does.
+  cases <- list(
+    `an IPv4 address` = list(address = "192.0.2.1"),
+    `a dial in other words` = list(add = "Dialing [2001:db8::1]:80...\n"),
+    `a dial that failed` = list(
+      add = "connect to 2001:db8::1 port 80 from :: port 1 failed: Refused\n"
+    ),
+    `a dial that failed at once` = list(
+      add = "Immediate connect fail for 2001:db8::1: No route\n"
+    ),
+    `the pin not taken` = list(replace = c(Connecting = NA)),
+    `the pin taken twice` = list(
+      add = "Connecting to hostname: 2001:db8::1\n"
+    ),
+    `another address taken` = list(
+      replace = c(Connecting = "Connecting to hostname: 2001:db8::2\n")
+    ),
+    `another peer named` = list(add = "Trying 198.51.100.7:80...\n"),
+    `a connected line` = list(
+      add = "Connected to 2001:db8::1 (2001:db8::1) port 80\n"
+    ),
+    `another address failed` = list(
+      replace = c(Failed = gave_up("2001:db8::2 port 80"))
+    ),
+    `a name failed` = list(
+      replace = c(Failed = gave_up("multi.invalid port 80"))
+    ),
+    `another port` = list(
+      replace = c(Failed = gave_up("2001:db8::1 port 81"))
+    ),
+    `a proxy` = list(replace = c(Failed = gave_up("::1 port 80"))),
+    `a proxy, from 8.17.0 on` = list(
+      replace = c(Failed = gave_up("2001:db8::1 port 80 via ::1"))
+    ),
+    `nothing said to have failed` = list(replace = c(Failed = NA)),
+    `failed twice` = list(add = gave_up("2001:db8::1 port 80")),
+    `an unknown line` = list(add = "Something new\n"),
+    `an empty line` = list(add = "\n"),
+    `a cookie file` = list(
+      add = "WARNING: failed to open cookie file \"/tmp/x\"\n"
+    ),
+    `too many lines` = list(add = rep("closing connection #0\n", 9L)),
+    `another error` = list(error = "curl_error_couldnt_resolve_host"),
+    `no error` = list(error = NULL),
+    `a timeout after the lookup` = list(
+      error = "curl_error_operation_timedout",
+      times = c(namelookup = 1e-4)
+    ),
+    connected = list(connect = 0.01),
+    `connected by its timer` = list(times = c(connect = 0.01)),
+    `a request ready` = list(times = c(pretransfer = 1e-4)),
+    `header bytes` = list(headers = wire("HTTP/1.1 200 OK\r\n\r\n")),
+    `a stop` = list(stopped = TRUE),
+    `a failed callback` = list(failed = "progress"),
+    `a failed trace` = list(failed = "debug")
+  )
+  expect_mismatch <- function(name, version, reason) {
+    case <- cases[[name]]
+    label <- paste(name, version)
+    address <- if (is.null(case$address)) "2001:db8::1" else case$address
+    script <- no_socket_script(address, reason)
+    for (start in names(case$replace)) {
+      at <- startsWith(script$trace, start)
+      script$trace[at] <- case$replace[[start]]
+    }
+    script$trace <- c(script$trace[!is.na(script$trace)], case$add)
+    changed <- setdiff(names(case), c("address", "add", "replace"))
+    script[changed] <- case[changed]
+    local_libcurl(version)
+    tried <- local_fake_transfer(script)
+    out <- failover_fetch(stats::setNames(list(1, 1), c(address, "192.0.2.2")))
+    expect_identical(out$result$cause, "pin-mismatch", label = label)
+    expect_identical(tried$addresses, address, label = label)
+  }
+  for (name in names(cases)) {
+    expect_mismatch(name, "8.17.0", "Address family not supported by protocol")
+    expect_mismatch(name, "8.16.0", NULL)
+  }
+})
+
+# What no script can break alone.
+test_that("an attempt without a socket needs all of its evidence", {
+  local_libcurl("8.17.0")
+  heard <- function(...) {
+    seen <- attempt_address_seen()
+    debug <- attempt_address_debug(seen)
+    for (text in list(...)) {
+      debug(0L, if (is.raw(text)) text else charToRaw(text))
+    }
+    seen
+  }
+  # Any word of it counts, and `lines` is all it said.
+  said <- no_socket_script()$trace
+  undialed <- function(seen = list(), transfer = list(), port = 80, ...) {
+    record <- do.call(heard, c(as.list(said), list(...)))
+    list2env(seen, record)
+    sound <- list(
+      error = "curl_error_couldnt_connect",
+      connect = 0,
+      times = c(namelookup = 1e-4, connect = 0, pretransfer = 0),
+      headers = raw(),
+      aborted = FALSE
+    )
+    sound[names(transfer)] <- transfer
+    attempt_address_no_socket(record, sound, "2001:db8::1", port)
+  }
+  expect_true(undialed())
+  for (phase in c("connect", "pretransfer")) {
+    for (time in list(1e-6, -1, NA_real_)) {
+      times <- c(connect = 0, pretransfer = 0)
+      times[[phase]] <- time
+      expect_false(undialed(transfer = list(times = times)), label = phase)
+    }
+  }
+  expect_false(undialed(transfer = list(times = NULL)))
+  expect_false(undialed(transfer = list(connect = 0.01)))
+  expect_false(undialed(transfer = list(aborted = NULL)))
+  expect_false(undialed(seen = list(sent = TRUE)))
+  expect_false(undialed(seen = list(body_started = TRUE)))
+  expect_false(undialed(port = 443))
+  # A text that can't be read may name a peer, and so may one with no line.
+  dial <- charToRaw("Trying [2001:db8::1]:80...\n")
+  expect_false(undialed(list(), list(), 80, c(as.raw(0L), dial)))
+  expect_false(undialed(list(), list(), 80, raw()))
+  # A gate that can't read an address confirms nothing (INV-11).
+  local_mocked_bindings(canonical_address = function(text) NA_character_)
+  expect_false(undialed())
+})
+
+# The same script through both sides of the helper process: what the one records
+# of it, the other plays.
+test_that("a missing socket ends the same way in the helper process", {
+  fetch_with <- function(script) {
+    log <- new.env(parent = emptyenv())
+    log$open <- integer()
+    log$most_open <- 0L
+    log$tried <- character()
+    asked <- function(helper, opts = NULL, end = NULL) {
+      record <- helper_record()
+      record$late <- FALSE
+      record$transfer <- fake_transfer(
+        script(length(log$tried)),
+        opts,
+        log,
+        list(
+          on_body = record$on_body,
+          debug = record$debug,
+          progress = record$progress
+        ),
+        length(log$tried)
+      )
+      ask <- helper_new_ask()
+      ask$done <- TRUE
+      ask$answer <- unserialize(serialize(helper_serve_round(record), NULL))
+      ask
+    }
+    local_mocked_bindings(
+      helper_ask = asked,
+      dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
+        log$tried <- c(log$tried, pinned_address(opts))
+        helper_transfer(
+          opts,
+          on_body,
+          debug,
+          progress,
+          helper = list2env(list(lost = FALSE, clean = TRUE, alone = TRUE)),
+          remaining = function() 10
+        )
+      }
+    )
+    failover_fetch(list("2001:db8::1" = 1, "192.0.2.2" = 1))$result
+  }
+  local_libcurl("8.17.0")
+  after <- function(first) {
+    function(i) if (i == 1L) first else no_content_script()
+  }
+  expect_s3_class(fetch_with(after(no_socket_script())), "ssrfr_response")
+  dialed <- no_socket_script()
+  dialed$trace <- c(dialed$trace, "Dialing [2001:db8::1]:80...\n")
+  r <- fetch_with(after(dialed))
+  expect_identical(r$cause, "pin-mismatch")
+  expect_identical(r$detail$attempts, "2001:db8::1 pin-mismatch")
+})
+
+# A real refused dial, whose `Trying` line, here, doesn't arrive. libcurl's
+# other lines still show that it dialed.
+test_that("a refused dial without its line is no missing socket", {
+  skip_on_cran()
+  skip_if_no_ipv6_socket()
+  transfer <- dep_curl_transfer
+  local_mocked_bindings(
+    dep_curl_transfer = function(opts, on_body, debug, progress, ...) {
+      without <- function(type, msg) {
+        if (type != 0L || !grepl("^[ *]*Trying ", rawToChar(msg))) {
+          debug(type, msg)
+        }
+      }
+      transfer(opts, on_body, without, progress, ...)
+    }
+  )
+  mock_answers(c("::1", "127.0.0.1"))
+  port <- free_port()
+  r <- guarded_get(pinned_url(port), loopback_policy(port))
+  expect_identical(r$cause, "pin-mismatch")
+  expect_identical(r$detail$attempts, "::1 pin-mismatch")
+})
+
 # §2.5 (#51): a peer that accepts the connection and never answers the TLS
 # handshake. Most versions of libcurl report the connection as made then.
 unanswered_script <- function(...) {
@@ -955,6 +1316,20 @@ test_that("the private evidence says whether a peer was seen", {
       )
     })
   }
+})
+
+test_that("the private evidence names no peer where there was no socket", {
+  local_libcurl("8.17.0")
+  local_mocked_bindings(dep_nslookup = function(query) "2001:db8::1")
+  policy <- ssrf_policy(allow_ranges = "2001:db8::/32")
+  local_fake_transfer(no_socket_script())
+  b <- ssrf_prepare_hop("http://multi.invalid/", policy, request = list())
+  got <- ssrf_fetch_private(b, header_bytes = 100, failure_bytes = 100)
+  row <- got$diagnostic$observations$attempts[[1L]]
+  expect_identical(row$ending, "connect-failed")
+  expect_identical(row$pin, "absent")
+  headers <- ssrf_extract_sensitive(got, "headers")
+  expect_identical(headers$state, "not-applicable")
 })
 
 # Each condition of the exception broken alone: missing evidence on anything
@@ -1186,9 +1561,19 @@ test_that("an empty delivery does not start the body", {
   expect_identical(body_text(r), "hello")
 })
 
+# Without an IPv6 socket, `::1` is not even dialed, and only some versions of
+# libcurl say enough for the next address to be tried (#61). One built without
+# IPv6 refuses the pin itself.
 test_that("failover reaches the listener after a dead address", {
   skip_if_no_webfakes()
-  skip_if_no_ipv6_socket()
+  dials <- has_ipv6_socket()
+  if (!dials) {
+    libcurl <- session_curl_capabilities()$version
+    told <- isTRUE(curl::curl_version()$ipv6) &&
+      libcurl >= "7.88.0" &&
+      libcurl < "8.21.0"
+    skip_if(on_cran() || !told, "no IPv6 socket")
+  }
   web <- local_test_server()
   port <- web$get_port()
   mock_answers(c("::1", "127.0.0.1"))
@@ -1206,9 +1591,14 @@ test_that("failover reaches the listener after a dead address", {
     "gzip"
   )
   tries <- grep("^Trying ", trace$lines, value = TRUE)
-  expect_length(tries, 2L)
-  expect_match(tries[[1L]], paste0("^Trying \\[?::1\\]?:", port))
-  expect_identical(tries[[2L]], paste0("Trying 127.0.0.1:", port, "..."))
+  expect_length(tries, 1L + dials)
+  if (dials) {
+    expect_match(tries[[1L]], paste0("^Trying \\[?::1\\]?:", port))
+  }
+  expect_identical(
+    tries[[1L + dials]],
+    paste0("Trying 127.0.0.1:", port, "...")
+  )
 })
 
 # §2.5, §6.6: a fetch whose total_timeout is already spent makes no

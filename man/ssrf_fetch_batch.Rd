@@ -106,11 +106,14 @@ the most. A process may open only so many (\code{ulimit -n}). When they run out,
 libcurl cannot connect, and the hop fails as \code{"pin-mismatch"} with
 \code{detail$check} \code{"absent"}, the same outcome as a connection that could not
 be confirmed: \code{ssrfr} fails closed, and a shortage of files reads as a
-failed security check. \code{\link[=ssrf_fetch]{ssrf_fetch()}} does the same. If several hops of a
-batch end that way, raise the process's limit. A lower \code{max_active} helps
-only while the hops being fetched are what holds the files. That
-\code{max_active} accepts 100 is no promise that the process has the files for
-it.
+failed security check. With libcurl 7.88 to 8.20, an \code{IPv6} address may then
+count as one that could not be connected to, and a hop that has no other
+fails as \code{"connect-failed"}. On macOS, libcurl usually stops before it gets
+that far, and the hop fails as \code{"pin-mismatch"}. \code{\link[=ssrf_fetch]{ssrf_fetch()}} does the
+same. If several hops of a batch end in one of these ways, raise the
+process's limit. A lower \code{max_active} helps only while the hops being fetched
+are what holds the files. That \code{max_active} accepts 100 is no promise that
+the process has the files for it.
 }
 
 \examples{

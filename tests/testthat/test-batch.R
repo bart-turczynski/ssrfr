@@ -825,14 +825,18 @@ test_that("an interrupt closes every connection of a batch", {
 
 # §2.7: so does an R error, and it ends a batch of one hop as it ends any.
 test_that("an R error while a batch waits closes it with no outcomes", {
-  local_mocked_bindings(wait_for = function(seconds) stop("a defect"))
+  # Leave the whole wait for the engine, however long the turn takes.
+  local_mocked_bindings(
+    now = function() 0,
+    wait_for = function(seconds) stop("a defect")
+  )
   for (hosts in list("a", c("a", "b"))) {
     hops <- batch_hops(hosts)
     fake <- local_fake_transfer(ok_script())
     whole <- dep_curl_transfer
     local_mocked_bindings(dep_curl_transfer = function(...) {
       transfer <- whole(...)
-      transfer$round <- function() 30
+      transfer$round <- function() 0.008
       transfer
     })
     expect_error(ssrf_fetch_batch(hops, 2), "a defect", fixed = TRUE)

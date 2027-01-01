@@ -352,6 +352,16 @@ test_that("schemes, ports and the userinfo flag are validated", {
   expect_invalid_policy(allow_userinfo = "yes")
   expect_identical(ssrf_policy(allow_schemes = "https")$allow_schemes, "https")
   expect_identical(ssrf_policy(allow_ports = 8443)$allow_ports, 8443L)
+  # All ports are checked at once, and the message names the first bad one.
+  expect_identical(ssrf_policy(allow_ports = 1:65535)$allow_ports, 1:65535)
+  for (bad in list(0, 65536, 80.5, NA, NaN, Inf, -Inf)) {
+    expect_error(
+      ssrf_policy(allow_ports = c(80, 80, bad, 0.5)),
+      "`allow_ports[3]` is not a port number from 1 to 65535.",
+      fixed = TRUE,
+      class = "ssrfr_error_invalid_policy"
+    )
+  }
   expect_true(ssrf_policy(allow_userinfo = TRUE)$allow_userinfo)
 })
 

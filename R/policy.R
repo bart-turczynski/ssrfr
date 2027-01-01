@@ -268,25 +268,17 @@ check_ports <- function(x) {
   if (!is.numeric(x) || !length(x)) {
     policy_error("`allow_ports` must be a non-empty numeric vector.")
   }
-  for (i in seq_along(x)) {
-    if (check_ports_invalid(x[[i]])) {
-      policy_error(paste0(
-        entry_label("allow_ports", i),
-        " is not a port number from 1 to 65535."
-      ))
-    }
+  # The vector as a whole: one port at a time, 1:65535 took 50 ms.
+  bad <- which(
+    is.na(x) | !is.finite(x) | x != trunc(x) | x < 1 | x > 65535
+  )
+  if (length(bad)) {
+    policy_error(paste0(
+      entry_label("allow_ports", bad[[1L]]),
+      " is not a port number from 1 to 65535."
+    ))
   }
   as.integer(unname(x))
-}
-
-# Whether one allow_ports entry is not a port number: NA, non-finite, not a
-# whole number, or outside 1 to 65535.
-check_ports_invalid <- function(port) {
-  is.na(port) ||
-    !is.finite(port) ||
-    port != trunc(port) ||
-    port < 1 ||
-    port > 65535
 }
 
 check_flag <- function(x, field) {

@@ -104,8 +104,8 @@ nominated.}
 with a number as its body, a missing value or a field of another name, is an
 error of class \code{ssrfr_error_invalid_argument}. One of the right shape that
 breaks a rule above, such as a header field that is refused or a body with
-\code{HEAD}, is an error of class \code{ssrfr_error_invalid_request}. Both are raised
-before anything is parsed or resolved.
+\code{HEAD}, is an error of class \code{ssrfr_error_invalid_request}. On a first
+hop, both are raised before anything is parsed or resolved.
 
 A redirect is followed hop by hop: the caller fetches a binding, and when
 its response is a followed redirect (a \code{301}, \code{302}, \code{303}, \code{307} or \code{308}

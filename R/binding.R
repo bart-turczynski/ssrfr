@@ -106,8 +106,8 @@ look_at_limits <- function() {
 #' with a number as its body, a missing value or a field of another name, is an
 #' error of class `ssrfr_error_invalid_argument`. One of the right shape that
 #' breaks a rule above, such as a header field that is refused or a body with
-#' `HEAD`, is an error of class `ssrfr_error_invalid_request`. Both are raised
-#' before anything is parsed or resolved.
+#' `HEAD`, is an error of class `ssrfr_error_invalid_request`. On a first
+#' hop, both are raised before anything is parsed or resolved.
 #'
 #' A redirect is followed hop by hop: the caller fetches a binding, and when
 #' its response is a followed redirect (a `301`, `302`, `303`, `307` or `308`

@@ -55,6 +55,7 @@ test_that("a redirect hop resolves Location against the previous hop", {
 # was prepared: a redirect hop reads the scheme from `from` and parses only
 # its own URL, and the downgrade rule still sees https (test below).
 test_that("a redirect hop parses its own URL, not the previous one again", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -591,6 +592,7 @@ test_that("the inherited plan is checked under the redirect hop's policy", {
 # plan has a body-content carry, which the cross-origin hop drops before the
 # carry entry after it, so the carry entry's place shifts.
 test_that("an inherited entry is named by its place in from$request", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -1726,6 +1728,7 @@ test_that("a redirect turns a method into GET only where the table says so", {
 # The record says a body was dropped only when the plan had one; the
 # content fields go whenever the hop sends no body (§2.3).
 test_that("the record names a dropped body only when there was one", {
+  skip_on_cran()
   plan <- list(
     method = "GET",
     headers = c(`Content-Type` = "text/plain", `X-Trace` = "t1"),
@@ -1833,6 +1836,7 @@ test_that("a hop that keeps its method but not its body is refused", {
 })
 
 test_that("each part of an origin counts for redirect-body", {
+  skip_on_cran()
   mock_answers("93.184.216.34")
   policy <- ssrf_policy(allow_downgrade = TRUE, allow_ports = c(80, 443, 8443))
   code <- function(to) {
@@ -1883,6 +1887,10 @@ test_that("redirect-body comes after every other check without a lookup", {
     "https://10.0.0.5/" = "private",
     "https://[2600:1f00:64::a9fe:a9fe]/" = "cloud-metadata"
   )
+  if (on_cran()) {
+    some <- c("userinfo", "port", "host-denied", "private")
+    others <- others[others %in% some]
+  }
   for (to in names(others)) {
     expect_identical(hop_to(to)$code, others[[to]], label = to)
   }
@@ -1996,6 +2004,7 @@ test_that("a redirect to the name with a dot at the end is cross-origin", {
 # resolving it neither translates it nor warns, and it refuses as `parse`
 # (§3.2, INV-2, INV-12).
 test_that("a Location that is not valid UTF-8 refuses as parse, silently", {
+  skip_on_cran()
   web <- local_raw_server(c(
     wire("HTTP/1.1 302 Found\r\nLocation: /caf"),
     as.raw(0xe9),
@@ -2198,6 +2207,7 @@ test_that("a redirect chain works through webfakes::httpbin_app()", {
 # value or a byte; a redirect hop names its status, origin change and what
 # it dropped.
 test_that("a binding prints field names and sizes, never values", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()

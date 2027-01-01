@@ -84,6 +84,7 @@ test_that("an entry joining several values is a construction error", {
 })
 
 test_that("an invalid hostname rule is a construction error", {
+  skip_on_cran()
   expect_invalid_policy(deny_hosts = "*.corp")
   expect_invalid_policy(deny_hosts = "api.*.corp")
   # Nor is one that is a star only once the name is read.
@@ -150,6 +151,7 @@ test_that("a rule whose host is only the root dot has no A-label form", {
 # with an empty label, or an `xn--` label that is not a genuine A-label (§5.0),
 # is a construction error. One trailing root dot is not an empty label.
 test_that("a rule with an empty label is a construction error", {
+  skip_on_cran()
   # U+3002, U+FF0E and U+FF61 map to `.` (UTS #46), as `%2e` decodes to it.
   rules <- c(
     "evil.com..",
@@ -283,6 +285,9 @@ test_that("a missing, NA, negative, infinite or fractional limit is an error", {
     "max_url_length"
   )
   bad <- list(NULL, numeric(), NA_real_, NA, -1, Inf, NaN, 1.5, "10", c(1, 2))
+  if (on_cran()) {
+    bad <- bad[c(1L, 3L, 5L, 8L)]
+  }
   for (limit in limits) {
     for (value in bad) {
       args <- stats::setNames(list(value), limit)
@@ -350,6 +355,16 @@ test_that("schemes, ports and the userinfo flag are validated", {
   expect_invalid_policy(allow_userinfo = "yes")
   expect_identical(ssrf_policy(allow_schemes = "https")$allow_schemes, "https")
   expect_identical(ssrf_policy(allow_ports = 8443)$allow_ports, 8443L)
+  # All ports are checked at once, and the message names the first bad one.
+  expect_identical(ssrf_policy(allow_ports = 1:65535)$allow_ports, 1:65535)
+  for (bad in list(0, 65536, 80.5, NA, NaN, Inf, -Inf)) {
+    expect_error(
+      ssrf_policy(allow_ports = c(80, 80, bad, 0.5)),
+      "`allow_ports[3]` is not a port number from 1 to 65535.",
+      fixed = TRUE,
+      class = "ssrfr_error_invalid_policy"
+    )
+  }
   expect_true(ssrf_policy(allow_userinfo = TRUE)$allow_userinfo)
 })
 
@@ -444,6 +459,7 @@ ruled <- function(...) {
 }
 
 test_that("a rule in a list does what it does alone", {
+  skip_on_cran()
   for (rule in mixed_rules) {
     rurl::rurl_clear_caches()
     alone <- ruled(deny_hosts = rule)

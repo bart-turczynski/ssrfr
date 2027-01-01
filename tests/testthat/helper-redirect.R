@@ -123,7 +123,7 @@ follow_chain <- function(url, policy, request = list(), max_hops = 50L) {
 # The number of requests the redirect app's /loop has seen, read around the
 # guard.
 loop_hits <- function(port) {
-  h <- curl::new_handle()
+  h <- curl::new_handle(noproxy = "*")
   rawToChar(
     curl::curl_fetch_memory(
       paste0("http://127.0.0.1:", port, "/hits"),

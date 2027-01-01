@@ -187,6 +187,7 @@ test_that("known readings and indeterminate agreement survive", {
 
 # #38: a token ssrfr does not know makes the observations incomplete.
 test_that("a token rurl documents leaves the observations complete", {
+  skip_on_cran()
   policy <- ssrf_policy(allow_ports = c(80, 443, 8080), allow_userinfo = TRUE)
   has <- function(url, token) {
     obs <- ssrf_prepare_hop_diagnostic(url, policy, list())$observations
@@ -438,4 +439,54 @@ test_that("a transfer with no phase times still reports its connect time", {
     expect_identical(times[["connect"]], 0.1)
     expect_true(is.na(times[["total"]]))
   }
+})
+
+test_that("an error of the preparation names the function that was called", {
+  url <- "http://127.0.0.1/"
+  policy <- ssrf_policy()
+  unfetched <- ssrf_prepare_hop("https://8.8.8.8/", policy, list())
+  spent <- ssrf_prepare_hop("https://8.8.8.8/", policy, list())
+  set_state(
+    spent,
+    fetchable = FALSE,
+    fetched = TRUE,
+    outcome = "response",
+    status = 302L,
+    location = "/next",
+    location_count = 1L
+  )
+  other_budget <- ssrf_policy(max_redirects = 1)
+  cases <- list(
+    list("invalid_argument", 1, policy, list()),
+    list("invalid_argument", url, "policy", list()),
+    list("invalid_argument", url, policy),
+    list("invalid_argument", url, policy, list(body = 42)),
+    list("invalid_argument", url, policy, from = "from"),
+    list("invalid_request", url, policy, list(method = "HEAD", body = "a")),
+    list("invalid_from", url, policy, from = unfetched),
+    list("invalid_from", "/other", policy, from = spent),
+    list("budget_change", "/next", other_budget, from = spent)
+  )
+  for (case in cases) {
+    plain <- tryCatch(do.call(ssrf_prepare_hop, case[-1L]), error = identity)
+    private <- tryCatch(
+      do.call(ssrf_prepare_hop_diagnostic, case[-1L]),
+      error = identity
+    )
+    expect_s3_class(plain, paste0("ssrfr_error_", case[[1L]]))
+    expect_identical(conditionCall(plain), quote(ssrf_prepare_hop()))
+    expect_identical(
+      conditionCall(private),
+      quote(ssrf_prepare_hop_diagnostic())
+    )
+    # Nothing else of the error differs.
+    private$call <- plain$call
+    expect_identical(private, plain)
+  }
+  # An error of another function, raised in an argument, keeps its name.
+  err <- expect_error(
+    ssrf_prepare_hop_diagnostic(url, ssrf_policy(allow_ports = 0), list()),
+    class = "ssrfr_error_invalid_policy"
+  )
+  expect_identical(conditionCall(err), quote(ssrf_policy()))
 })

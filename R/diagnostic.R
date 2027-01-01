@@ -91,7 +91,17 @@ ssrf_prepare_hop_diagnostic <- function(
   request = NULL,
   from = NULL
 ) {
-  prepared <- prepare_entry(url, policy, request, from)
+  # prepare_entry() names ssrf_prepare_hop() in its errors. One that another
+  # function raised in an argument keeps its call.
+  prepared <- tryCatch(
+    prepare_entry(url, policy, request, from),
+    ssrfr_error = function(cnd) {
+      if (identical(conditionCall(cnd), call("ssrf_prepare_hop"))) {
+        cnd$call <- call("ssrf_prepare_hop_diagnostic")
+      }
+      stop(cnd)
+    }
+  )
   obs <- new_observations()
   observe_preparation(obs, prepared$hop, prepared$checks)
   private_pair(prepare_outcome(prepared), obs)

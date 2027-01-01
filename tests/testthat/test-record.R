@@ -223,6 +223,7 @@ test_that("a hop refused or failed at prepare records without a binding", {
 # The outcome's own `url` is a display form: percent-escapes decoded, a hint
 # after an internationalized host.
 test_that("a hop ended at prepare records the URL a binding would hold", {
+  skip_on_cran()
   urls <- c(
     "http://b\u00fccher.example/latest?token=s3cret",
     "http://b\u00fccher.example:8080/a%2Fb/%C3%A9?q=%23%26%3F",

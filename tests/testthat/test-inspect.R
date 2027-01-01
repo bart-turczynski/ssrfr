@@ -431,6 +431,7 @@ test_that("a host with an empty label refuses as parse, unresolved", {
 # (`syntax`); a later rurl admits them, and the wire's diagnostics refuse them
 # (`empty-label`). Either way: `parse` at step 2, never resolved.
 test_that("a label emptied by IDNA mapping refuses as parse, unresolved", {
+  skip_on_cran()
   seen <- mock_answers("93.184.216.34")
   policy <- ssrf_policy(deny_hosts = "evil.com")
   urls <- c(
@@ -576,6 +577,7 @@ test_that("a reading is not reused for another spelling of the string", {
 # underscore, an edge hyphen, a label over 63 octets), reach the address gates
 # like any other name.
 test_that("an A-label or a host WHATWG accepts is not an ACE-label refusal", {
+  skip_on_cran()
   resolver <- counting_resolver()
   local_mocked_bindings(dep_nslookup = resolver$fn)
   urls <- c(
@@ -754,6 +756,7 @@ test_that("a scheme-relative reference keeps the numeric-literal check", {
 # than two slashes as if the scheme were not there, so its first part is no
 # host, and no spelling of one is read in it.
 test_that("a reference that repeats the scheme without a host is relative", {
+  skip_on_cran()
   same <- function(tail, scheme) {
     base <- paste0(scheme, "://93.184.216.34/a/b")
     inspect <- function(url) ssrf_inspect_url(url, base = base)
@@ -811,6 +814,7 @@ test_that("a reference that repeats the scheme without a host is relative", {
 # The scheme is put in front as bytes, so a reference in any encoding, one that
 # is not valid text included, is answered as its absolute form is.
 test_that("a scheme-relative reference is read in its own encoding", {
+  skip_on_cran()
   marked <- function(x, encoding) {
     Encoding(x) <- encoding
     x

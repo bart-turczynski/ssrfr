@@ -173,6 +173,7 @@ test_that("a failover takes its turn like anything else", {
 # A turn starts no more hops than there are free slots, so a queue of hops that
 # end at once does not keep a running transfer waiting.
 test_that("hops that end at once do not hold up a running transfer", {
+  skip_on_cran()
   clock <- new.env(parent = emptyenv())
   clock$at <- 0
   local_mocked_bindings(

@@ -102,9 +102,12 @@ look_at_limits <- function() {
 #'     `Authorization`, `Proxy-Authorization` and `Cookie` can never be
 #'     nominated.}
 #' }
-#' `list()` is a plain `GET`. A plan that breaks one of these rules is an
-#' error of class `ssrfr_error_invalid_request`, raised before anything is
-#' parsed or resolved.
+#' `list()` is a plain `GET`. A plan of the wrong type or shape, such as one
+#' with a number as its body, a missing value or a field of another name, is an
+#' error of class `ssrfr_error_invalid_argument`. One of the right shape that
+#' breaks a rule above, such as a header field that is refused or a body with
+#' `HEAD`, is an error of class `ssrfr_error_invalid_request`. On a first
+#' hop, both are raised before anything is parsed or resolved.
 #'
 #' A redirect is followed hop by hop: the caller fetches a binding, and when
 #' its response is a followed redirect (a `301`, `302`, `303`, `307` or `308`
@@ -305,7 +308,7 @@ prepare_entry <- function(url, policy, request, from) {
   bad <- function(message) {
     abort_ssrfr("invalid_argument", message, fn = "ssrf_prepare_hop")
   }
-  if (!is_string(url)) {
+  if (missing(url) || !is_string(url)) {
     bad("`url` must be a single string.")
   }
   url <- plain(url)

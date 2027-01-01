@@ -22,8 +22,8 @@ library(ssrfr)
 `ssrf_prepare_hop()` decides whether a URL may be fetched and `ssrf_fetch()`
 fetches it through a pinned connection; a redirect is followed by preparing
 the next hop from the previous one, or by `ssrf_fetch_chain()`, which runs
-that loop. The contract it implements is
-`design/specs/ssrfr-v1.md` in the source repository.
+that loop. The contract it implements is its
+[v1 specification](https://gitlab.com/bart-turczynski/ssrfr/-/blob/main/design/specs/ssrfr-v1.md).
 
 Every hop is evaluated under a policy. It is validated when it is built, so a
 malformed rule is an error rather than a rule that silently matches nothing:

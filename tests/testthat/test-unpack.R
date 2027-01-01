@@ -735,7 +735,7 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(body, "Transfer-Encoding: identity\r\n"),
     list(packed, paste0(field("gzip"), "Transfer-Encoding: chunked\r\n"))
   )
-  for (case in accepted) {
+  for (case in if (on_cran()) accepted[c(1L, 8L)] else accepted) {
     local_fake_transfer(coded_script(case[[1L]], case[[2L]]))
     r <- ssrf_fetch(coded_hop())
     expect_s3_class(r, "ssrfr_response")
@@ -761,7 +761,8 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(body, "Transfer-Encoding: identity, chunked\r\n"),
     list(packed, paste0(field("gzip"), "Transfer-Encoding: gzip\r\n"))
   )
-  for (case in refused) {
+  # Two layers, a bare `br` and a coding in Transfer-Encoding.
+  for (case in if (on_cran()) refused[c(3L, 6L, 16L)] else refused) {
     fake <- local_fake_transfer(coded_script(case[[1L]], case[[2L]]))
     hop <- coded_hop()
     r <- ssrf_fetch(hop)
@@ -781,6 +782,7 @@ test_that("one layer of gzip is accepted, and no other coding", {
 })
 
 test_that("a coding on a response with no body is not consulted", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   for (status in c(200L, 204L, 304L)) {
     for (coding in c("gzip", "br", "gzip, gzip")) {
@@ -1178,6 +1180,7 @@ test_that("a body too large on the wire stays so when its time runs out", {
 })
 
 test_that("a reader closes what it holds when half of it is closed", {
+  skip_on_cran()
   before <- open_connections()
   unpacker <- new_unpacker(gzip_bytes(raw(1000)))
   close(unpacker$con)

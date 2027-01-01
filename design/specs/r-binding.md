@@ -416,7 +416,7 @@ function — sets these before `ssrfr` sets anything **[sourced]**:
 | `low_speed_limit = 1`, `low_speed_time = 600` | left — inside the finite `timeout` |
 | `httpauth = CURLAUTH_ANY` | overridden (`1L`, `CURLAUTH_BASIC`). Not inert under `allow_userinfo = TRUE`: URL userinfo is a credential, and a `401` challenge made libcurl send the request a second time within one transfer, against spec §2.5. A regression test pins it (`tests/testthat/test-fetch.R`, "an auth challenge never makes the request a second time"; `SSRF-rgcijatt`); no probe under `../evidence/` yet, so it carries no evidence tag. Basic sends the credentials on the first request, with no challenge round-trip |
 | `pipewait = 1` | left — inert under `forbid_reuse` |
-| Windows only: `ssl_options = CURLSSLOPT_NO_REVOKE` **[verified]** (Windows, Schannel: the default handle accepts a revoked certificate, as `ssl_options = 2L` does, and `0L` refuses it with `CRYPT_E_REVOKED`), plus `CURLSSLOPT_NATIVE_CA` under OpenSSL when `CURL_CA_BUNDLE` is unset **[sourced]** | left — revocation is outside INV-9 (spec §13). The flag affects Schannel only, and libcurl checks neither OCSP stapling nor a CRL unless asked **[sourced]**, so no platform checks revocation (Windows under OpenSSL accepted the revoked certificate with every `ssl_options` value **[verified]**). Overriding `ssl_options` would also drop `NATIVE_CA`. `NATIVE_CA` is unverified: the Windows run had `CURL_CA_BUNDLE` set |
+| Windows only: `ssl_options = CURLSSLOPT_NO_REVOKE` **[verified]** (Windows, Schannel: the default handle accepts a revoked certificate, as `ssl_options = 2L` does, and `0L` refuses it with `CRYPT_E_REVOKED`), plus `CURLSSLOPT_NATIVE_CA` under OpenSSL when `CURL_CA_BUNDLE` is unset **[sourced]** | left for `http`; the helper sets 2 for `https` since #59 (below) — revocation is outside INV-9 (spec §13). The flag affects Schannel only, and libcurl checks neither OCSP stapling nor a CRL unless asked **[sourced]**, so no platform checks revocation (Windows under OpenSSL accepted the revoked certificate with every `ssl_options` value **[verified]**). Overriding `ssl_options` would also drop `NATIVE_CA`. `NATIVE_CA` is unverified: the Windows run had `CURL_CA_BUNDLE` set. |
 
 `ssrfr` never relies on a package default for any row of the table above.
 
@@ -440,9 +440,19 @@ through the helper on every system".
 **The helper always names a CA file.** It sets `cainfo` to the file of
 `CURL_CA_BUNDLE`, or else to the standard list.
 
-- macOS: `/etc/ssl/cert.pem`, which is what the system's libcurl uses anyway. So a
-  libcurl from elsewhere, such as Homebrew's, trusts the same certificates
-  **[verified]** (8.14.1 with LibreSSL and 8.24.0 with OpenSSL).
+- macOS: `cacert.pem` in the folder of the installed `ssrfr`, Mozilla's list as
+  curl.se publishes it (#97). `inst/NOTICE` has its date and hash, and
+  `data-raw/update-cacert.R` replaces it. A libcurl from elsewhere, such as
+  Homebrew's, is given the same file. Apple's own list, `/etc/ssl/cert.pem`, which
+  the system's libcurl uses by default, is too old. On macOS 26.7.5, 12 of its 123
+  certificates have expired, the newest is from December 2019, and 55 of the 113
+  in Mozilla's list are not in it **[verified]** (2027-01-01). With it 5 of 35
+  public sites ended as `tls-failed`, `https://example.com/` among them. With
+  Mozilla's list all 35 open. Without the roots of `letsencrypt.org` in the named
+  file, that site is refused, though plain curl on the same Mac opens it: the
+  keychain's roots don't count **[verified]** (2027-01-01; recorded on the issue).
+  The helper also clears `capath`: a libcurl can be built with a folder of trusted
+  certificates, which would count beside the file. Neither Apple's nor Homebrew's is.
 - Windows: `etc/curl-ca-bundle.crt` under `R.home()`. R's binary for Windows
   points `CURL_CA_BUNDLE` to it at its start when the variable is unset
   **[verified]** (R 4.6.2 and R-devel; `?download.file`; from 4.2.0 on: R 4.1 does
@@ -788,8 +798,10 @@ and the release checks set `NOT_CRAN=true` and run all of it. *Added 2026-12-26*
 
 - **What stays.** Every part of the address check, on fewer cases: of the verdict
   vectors, the first row of each layer, group, verdict and code (`cran_rows()`,
-  `helper-corpus.R`), every parse vector, every L2 vector and, for text that is
-  not text, five strings of sixteen (`odd_strings()`, `helper-text.R`). One test
+  `helper-corpus.R`), through the guard alone and not again through
+  `ssrf_inspect_url()`, every third parse vector, every L2 vector and, for text
+  that is not text, five strings of sixteen (`odd_strings()`, `helper-text.R`).
+  Of an argument with a name or a class, two forms of five. One test
   or more of each behavior of the guarded fetch stays too, but for a user's
   interrupt, `Alt-Svc` and the fresh connection, whose options `test-transport.R`
   still checks.
@@ -798,6 +810,12 @@ and the release checks set `NOT_CRAN=true` and run all of it. *Added 2026-12-26*
   that check a helper of the suite.
 - **The column "On CRAN" below** says what a test needs in order to run there,
   not that every case of its row does.
+
+Run as CRAN does, one file at a time, the tests should take under 90 s on a fleet
+server. On 2027-01-01 they took 155 to 190 s before the core was cut, and about
+87 s after, more on a busy server. Before a test gets `skip_on_cran()`, break the
+check it is about: another test has to fail without `NOT_CRAN`. If none does, keep
+one case of it.
 
 A new test that takes more than about a second belongs in the second group. Time
 the run with `NOT_CRAN` unset before a release

@@ -198,8 +198,10 @@ format.ssrfr_outcome <- function(x, ...) {
 #' or proxy value.
 #'
 #' `url` is text for people, not a URL to use again. Userinfo is redacted in it,
-#' but the query and the fragment are there. It can end in a note with
-#' the host as libcurl gets it, and for a URL that can't be parsed it is
+#' but the query is there. The fragment, the part from `#` on, is there only
+#' when [ssrf_prepare_hop()] refused or failed the hop; an outcome of
+#' [ssrf_fetch()] has none. `url` can end in a note with the host as libcurl
+#' gets it, and for a URL that can't be parsed it is
 #' `<withheld: not a parseable URL>`.
 #'
 #' @param x A refusal or an operational failure.
@@ -220,7 +222,7 @@ format.ssrfr_outcome <- function(x, ...) {
 #'
 #' @export
 ssrf_public_reason <- function(x) {
-  if (!inherits(x, c("ssrfr_refusal", "ssrfr_failure"))) {
+  if (missing(x) || !inherits(x, c("ssrfr_refusal", "ssrfr_failure"))) {
     abort_ssrfr(
       "invalid_argument",
       "`x` must be a refusal or an operational failure.",

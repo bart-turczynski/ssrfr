@@ -2,7 +2,7 @@
   "@context": "https://doi.org/10.5063/schema/codemeta-2.0",
   "@type": "SoftwareSourceCode",
   "identifier": "ssrfr",
-  "description": "Protects R applications that fetch URLs an attacker can influence from server-side request forgery. Each redirect hop is parsed once, resolved once, and every resolved address is classified before the connection is pinned to a validated address, so a hostname cannot be rebound between check and connect. Refusals carry stable reason codes. Provides the guarded fetch of each hop of a redirect chain and of several URLs at once, a helper that follows a whole chain, structural inspection of a URL without network access, and resolved inspection of every address a name resolves to.",
+  "description": "Guards requests to URLs that an attacker can influence against server-side request forgery. The URL of each redirect hop is checked with two parsers, a host name is looked up once, and every address it resolves to is classified before the connection is pinned to a validated one, so a hostname cannot be rebound between check and connect. Only requests made through this package are guarded; it does not replace a firewall. Refusals carry stable reason codes. Provides the guarded fetch of each hop of a redirect chain and of several URLs at once, a helper that follows a whole chain, structural inspection of a URL without network access, and resolved inspection of every address a name resolves to.",
   "name": "ssrfr: Server-Side Request Forgery Guard for Outbound Requests",
   "relatedLink": ["https://bart-turczynski.gitlab.io/ssrfr/", "https://bart-turczynski.r-universe.dev/ssrfr"],
   "codeRepository": "https://gitlab.com/bart-turczynski/ssrfr",

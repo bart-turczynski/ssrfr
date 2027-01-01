@@ -68,7 +68,11 @@ test_that("SNI carries the hostname through the pin", {
         {
           curl::curl_fetch_memory(
             paste0("http://127.0.0.1:", port, "/"),
-            handle = curl::new_handle(connect_only = TRUE, timeout = 1)
+            handle = curl::new_handle(
+              connect_only = TRUE,
+              timeout = 1,
+              noproxy = "*"
+            )
           )
           TRUE
         },
@@ -146,7 +150,7 @@ test_that("an IPv6 address is pinned, bracketed, with Host kept", {
       {
         curl::curl_fetch_memory(
           paste0("http://[::1]:", port, "/"),
-          handle = curl::new_handle(timeout = 1)
+          handle = curl::new_handle(timeout = 1, noproxy = "*")
         )
         TRUE
       },

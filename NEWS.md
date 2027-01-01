@@ -6,6 +6,8 @@
 * A small body compressed several times over no longer outlasts `total_timeout`: `ssrf_fetch()` unpacks one layer of `gzip` itself, and any other `Content-Encoding`, or damaged or cut-off `gzip`, fails as `"protocol-error"` (#36).
 * `ssrf_fetch()` asks for `gzip` alone, where 1.0.0 asked for `deflate` as well (#36).
 * A certificate that only the Mac's keychain or the Windows certificate store trusts, such as a company's own, is now refused; `CURL_CA_BUNDLE` can name a file of trusted certificates, on Windows too (#59).
+* On macOS, the trusted root certificates are Mozilla's, in a list that comes with `ssrfr` and is as old as the installed version; `CURL_CA_BUNDLE` can name a newer one (#97).
+* On macOS, `https` fetches fail when the environment variable `CURL_SSL_BACKEND` chooses Secure Transport, which `ssrfr` doesn't support; unset the variable (#97).
 * On macOS and Windows, `https` connections are made in a second R process that stays open, so that certificates are checked as on Linux; `processx` is a new dependency (#59).
 * A URL with a byte that is not valid text is now refused as `"parse"` on every R version; such a policy entry is an error, such a body is sent unchanged (#42).
 * In a C session, a URL, a policy entry or a header value with a byte outside ASCII is refused unless the string is marked with its encoding (#44).
@@ -37,6 +39,8 @@
 
 ## Fixes and other changes
 
+* A call without a required argument, such as `ssrf_fetch_chain(url, policy)` without `request`, now raises `ssrfr_error_invalid_argument`, not an error of base R (#96).
+* An error of `ssrf_prepare_hop_diagnostic()` names that function as the call, not `ssrf_prepare_hop()` (#96).
 * A long run of fetches no longer leaves ever more files open, about 750 at most, which could end as `"pin-mismatch"` (#5).
 * A body that arrives in very many small pieces no longer takes R longer the more of them there are (#5).
 * A fetch that runs out of time before libcurl starts to connect, as on a machine that stood still, now fails as `"timeout"`, not `"pin-mismatch"`, with libcurl before 8.21 (#33).
@@ -54,6 +58,7 @@
 * `?ssrf_fetch` lists the fields of a refusal's or a failure's `detail` that keep their name and what they report, and says what can change (#86).
 * The introduction and `?ssrf_prepare_hop` say how a long crawl can limit the memory that `rurl` takes to remember the URLs it parsed (#32).
 * `ssrf_policy()` reads a long `deny_hosts` or `allow_hosts` list much faster: 5,000 names take 4 s where they took 50 s (#94).
+* `ssrf_policy()` checks a long `allow_ports` much faster: `1:65535` takes 3 ms where it took 65 ms.
 * The introduction shows how to test that an application's own fetches go through the guard (#85).
 * The introduction says that a guarded fetch doesn't make the content safe to parse, and how to give a parser a time limit (#93).
 * `allow_ranges` again permits multicast when `raddr` reports unknown global reachability.

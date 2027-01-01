@@ -37,7 +37,7 @@ test_that("every IPv4 endpoint refuses at every position", {
   expect_length(endpoints, 8L)
   for (endpoint in if (on_cran()) endpoints[1L] else endpoints) {
     for (length in lengths) {
-      for (fill in fills) {
+      for (fill in if (on_cran()) fills["set"] else fills) {
         address <- carrying(endpoint, length, fill)
         label <- paste(endpoint, length, address)
         res <- inspect_address(address)
@@ -111,6 +111,7 @@ test_that("no allow rule reopens an address that carries an endpoint", {
 })
 
 test_that("a table row is judged as itself, and tier 1 keeps its codes", {
+  skip_on_cran()
   # Both have 169.254.169.254 in their last 32 bits.
   for (row in c("fe80::a9fe:a9fe", "fd00:c1::a9fe:a9fe")) {
     res <- inspect_address(row)
@@ -153,7 +154,7 @@ test_that("raddr failing on the reading refuses as malformed-address", {
     "dep_raddr_from_bytes",
     "dep_raddr_nat64"
   )) {
-    for (mode in names(failure_modes)) {
+    for (mode in if (on_cran()) "stop" else names(failure_modes)) {
       for (address in c(carries, scattered)) {
         local({
           do.call(
@@ -176,6 +177,7 @@ test_that("raddr failing on the reading refuses as malformed-address", {
 # A record of the right class whose address is none, or no IPv4 one, is a
 # failed reading as well.
 test_that("an answer that is no IPv4 address refuses as malformed-address", {
+  skip_on_cran()
   address <- carrying("169.254.169.254", 96L, fills$zero)
   record <- raddr::addr_embeddings(raddr::addr_pton("64:ff9b::a9fe:a9fe"))[[1L]]
   answer <- function(value) {

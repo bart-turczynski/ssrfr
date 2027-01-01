@@ -119,12 +119,19 @@ connected_cause <- function(error) {
 #' intermediate certificate fails as `"tls-failed"`, even if a browser opens the
 #' site.
 #'
-#' On macOS, the trusted certificates are those in the file
-#' `/etc/ssl/cert.pem`, which comes with the system. On Windows they are those
-#' in the file `etc/curl-ca-bundle.crt`, which comes with R. A certificate that
-#' was only added to the Mac's keychain or to the Windows certificate store,
-#' such as a company's own, is not among them. On Linux they are those of the
-#' system's libcurl.
+#' On macOS, the trusted certificates are the root certificates that Mozilla
+#' trusts for websites, in a list that comes with `ssrfr`:
+#' `system.file("cacert.pem", package = "ssrfr")`. On Windows they are those in
+#' the file `etc/curl-ca-bundle.crt`, which comes with R. A certificate that was
+#' only added to the Mac's keychain or to the Windows certificate store, such as
+#' a company's own, is not among them. On Linux they are those of the system's
+#' libcurl.
+#'
+#' The list for macOS is as old as the installed version of `ssrfr`, which never
+#' fetches another. So a site with a newer root certificate can fail as
+#' `"tls-failed"`, and a root that Mozilla has stopped trusting since then still
+#' counts. Install the newest version, or download the newest list from
+#' <https://curl.se/docs/caextract.html> and name it in `CURL_CA_BUNDLE`.
 #'
 #' The environment variable `CURL_CA_BUNDLE` can name another file of trusted
 #' certificates. On macOS and Windows it replaces the standard list, so the
@@ -153,7 +160,10 @@ connected_cause <- function(error) {
 #' `total_timeout`. When none can be started, the one that started would not
 #' check certificates as it has to, or there is no list of trusted certificates,
 #' the fetch fails as `"pin-mismatch"` with the `detail$check` `"no-helper"`,
-#' and nothing has been sent.
+#' and nothing has been sent. On macOS that happens when the environment
+#' variable `CURL_SSL_BACKEND` chooses Secure Transport, which `ssrfr`
+#' doesn't support: unset it with `Sys.unsetenv("CURL_SSL_BACKEND")`
+#' and fetch again.
 #'
 #' @section Testing against a local server:
 #' A loopback server is a refused destination, so a test that fetches one
@@ -297,7 +307,7 @@ ssrf_fetch <- function(binding) {
 fetch_entry <- function(binding, obs, private = NULL, fn = "ssrf_fetch") {
   # Before `binding` is evaluated: preparing it is part of the call.
   called <- now()
-  if (!inherits(binding, "ssrfr_binding")) {
+  if (missing(binding) || !inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
       "`binding` must be a binding returned by ssrf_prepare_hop().",

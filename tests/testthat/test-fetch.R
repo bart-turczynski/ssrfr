@@ -187,6 +187,7 @@ test_that("an attempt that ran out of time before connecting is a timeout", {
 # (RST_STREAM REFUSED_STREAM). webfakes has no HTTP/2, so what shows the
 # pin on the wire is the TLS handshake: h2 is never offered in ALPN.
 test_that("HTTP/2 is never offered, even over TLS", {
+  skip_on_cran()
   skip_if_no_webfakes()
   skip_if_not(isTRUE(curl::curl_version()$http2), "libcurl has no HTTP/2")
   tls <- local_test_server(tls = TRUE)
@@ -322,6 +323,7 @@ local_callback_warnings <- function(env = parent.frame()) {
 # valid response, and no warning quotes the header block, Set-Cookie
 # included (INV-12, §2.3).
 test_that("a Latin-1 byte in a header value is a response, with no warning", {
+  skip_on_cran()
   e9 <- as.raw(0xe9)
   web <- local_raw_server(c(
     wire(
@@ -354,6 +356,7 @@ test_that("a Latin-1 byte in a header value is a response, with no warning", {
 # returns. A trailer is not the header: its Location is neither a header
 # field nor the redirect target the binding records (§2.3).
 test_that("a trailer field never joins the header", {
+  skip_on_cran()
   web <- local_raw_server(wire(
     "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: Location\r\n",
     "Connection: close\r\n\r\n",
@@ -516,6 +519,7 @@ test_that("a completed transfer's header is segmented once", {
 # as a status line and the response is a protocol error, although libcurl
 # reports 200. Deliberate: it fails closed.
 test_that("a status line with a tab for its space is a protocol error", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   web <- local_raw_server(wire(
     "HTTP/1.1 200\tOK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
@@ -818,6 +822,7 @@ no_content_script <- function() {
 }
 
 test_that("an IPv6 address without a socket is followed by the next one", {
+  skip_on_cran()
   why <- "Address family not supported by protocol"
   cases <- list(
     list("7.88.0", NULL),
@@ -904,6 +909,7 @@ test_that("an address without a socket ends the fetch like a failed one", {
 
 # Outside the versions whose words are known, nothing libcurl says counts.
 test_that("a missing socket counts with the known versions of libcurl alone", {
+  skip_on_cran()
   why <- "Address family not supported by protocol"
   versions <- list("7.50.0", "7.87.0", "8.21.0", "8.24.0", "9.0.0", NULL)
   expect_mismatch <- function(version, reason) {
@@ -1272,6 +1278,7 @@ test_that("an attempt that never began can use up total_timeout", {
 # where none was dialed, and the pinned one where it was, though it never
 # answered. There is nothing to withhold.
 test_that("the private evidence says whether a peer was seen", {
+  skip_on_cran()
   local_mocked_bindings(dep_nslookup = function(query) "192.0.2.1")
   policy <- ssrf_policy(allow_ranges = "192.0.2.0/24")
   timed_out <- unconnected_script("curl_error_operation_timedout")
@@ -1605,6 +1612,7 @@ test_that("failover reaches the listener after a dead address", {
 # attempt at all, rather than dialing with the shortest timeout libcurl
 # takes.
 test_that("a spent total_timeout makes no attempt", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   listener <- local_listener()
   b <- ssrf_prepare_hop(
@@ -2104,6 +2112,7 @@ test_that("a failing transport wrapper fails closed, never an R error", {
 # readable bytes, in a session of either kind. Older ones quote nothing: some
 # fail the transfer, and others hand it over for ssrfr to fail.
 test_that("a transfer whose error curl cannot word is judged by its trace", {
+  skip_on_cran()
   skip_if_not_installed("withr")
   answer <- function(coding) {
     c(
@@ -2136,6 +2145,7 @@ test_that("a transfer whose error curl cannot word is judged by its trace", {
 # that is over is judged by its trace and its timers. One that is not over
 # leaves no result, and its handle is closed.
 test_that("an error of curl's own ends a transfer only when it is over", {
+  skip_on_cran()
   # The helper process has a curl of its own, which is not replaced.
   local_mocked_bindings(needs_helper = function(url) FALSE)
   mock_answers("127.0.0.1")

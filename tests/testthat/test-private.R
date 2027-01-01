@@ -743,6 +743,7 @@ test_that("libcurl's text leaves the wrapper only for a caller who asked", {
 
 # A real transfer: newer versions of libcurl quote this header's value.
 test_that("a header value libcurl quotes stays in its message", {
+  skip_on_cran()
   marker <- basename(tempfile("said-by-the-server-"))
   server <- local_raw_server(
     wire("HTTP/1.1 200 OK\r\nTransfer-Encoding: ", marker, "\r\n\r\nabc")

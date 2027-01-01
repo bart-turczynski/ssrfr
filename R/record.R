@@ -106,8 +106,14 @@ hop_record_fields <- c(
 #'   A pair that does not belong together is an error of class
 #'   `ssrfr_error_invalid_argument`: an outcome that is not a response,
 #'   refusal or failure; a response, or a refusal or failure from
-#'   [ssrf_fetch()], without its binding; a binding not yet fetched; or an
-#'   outcome of another hop, code, cause or status than the binding records.
+#'   [ssrf_fetch()], without its binding; a binding not yet fetched; a response
+#'   with another status than the binding records; or, with a binding, a refusal
+#'   or failure from [ssrf_prepare_hop()], or one with another hop index, code
+#'   or cause than the binding records.
+#'
+#'   Nothing else is compared, so the result of another binding can pass, such
+#'   as a response with the same status. The record then mixes two hops. Keep
+#'   each binding together with its own result.
 #'
 #' @seealso [ssrf_fetch_chain()] with `records = TRUE` for the records of a
 #'   whole chain.
@@ -161,9 +167,12 @@ ssrf_hop_record <- function(
   bad <- function(message) {
     abort_ssrfr("invalid_argument", message, fn = "ssrf_hop_record")
   }
-  kind <- hop_record_kind(outcome)
+  kind <- if (missing(outcome)) NA else hop_record_kind(outcome)
   if (is.na(kind)) {
     bad("`outcome` must be a response, a refusal or an operational failure.")
+  }
+  if (missing(binding)) {
+    bad("`binding` must be a binding returned by ssrf_prepare_hop(), or NULL.")
   }
   if (is.null(binding)) {
     if (!is_prepare_outcome(outcome)) {

@@ -65,12 +65,16 @@ test_that("each provider endpoint refuses by value as cloud-metadata", {
 })
 
 test_that("each metadata hostname refuses exactly, as cloud-metadata", {
-  for (name in ssrf_vocabulary("metadata_hostnames")$hostname) {
+  names <- ssrf_vocabulary("metadata_hostnames")$hostname
+  for (name in names) {
     expect_identical(
       ssrf_inspect_url(paste0("http://", name, "/"))$code,
       "cloud-metadata",
       label = name
     )
+    if (on_cran() && name != names[[1L]]) {
+      next
+    }
     # Exact whole-host matching: no subdomain, no suffix.
     expect_true(
       is.na(ssrf_inspect_url(paste0("http://x.", name, "/"))$code),

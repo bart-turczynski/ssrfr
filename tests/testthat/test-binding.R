@@ -162,6 +162,7 @@ test_that("a failed resolution is an operational failure, not a refusal", {
 })
 
 test_that("resolution that uses up total_timeout is a timeout", {
+  skip_on_cran()
   mock_answers(function(q) {
     Sys.sleep(1.2)
     "93.184.216.34"
@@ -288,6 +289,7 @@ test_that("a U-label URL's refusal and binding carry the A-label host", {
 # edit to the caller's policy, or to any copy of it, reaches the binding's or
 # changes a decision already made, and the binding refuses edits to its own.
 test_that("a policy edited after prepare changes nothing already decided", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
@@ -388,6 +390,7 @@ state_fields <- c(
 # §2.4: a caller cannot write a binding's state, fetchable or spent, while
 # ssrf_fetch() records what it observed there.
 test_that("a caller cannot write the binding's state, but a fetch does", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
@@ -492,7 +495,7 @@ test_that("a refusal opens no connection, whatever refused it", {
 
   # Positive control: the listener does see a bare TCP connect.
   control <- local_listener()
-  h <- curl::new_handle(connect_only = TRUE, timeout = 3)
+  h <- curl::new_handle(connect_only = TRUE, timeout = 3, noproxy = "*")
   curl::curl_fetch_memory(
     paste0("http://127.0.0.1:", control$port, "/"),
     handle = h
@@ -602,4 +605,55 @@ test_that("time measured before the clock is set back still counts", {
   expect_s3_class(result, "ssrfr_failure")
   expect_identical(result$cause, "timeout")
   expect_equal(hop$state$elapsed, 12)
+})
+
+# A missing argument is misuse like any other (ssrfr#96), a condition of §6.6
+# and not an error of base R. A caller's own wrapper, whose argument has a
+# default or is missing itself, is read the same way.
+test_that("a missing argument is an invalid argument in every function", {
+  url <- "http://127.0.0.1/"
+  policy <- ssrf_policy()
+  refusal <- ssrf_prepare_hop(url, policy, list())
+  kept <- paired_capture()
+  url_text <- "`url` must be a single string."
+  binding_text <- "`binding` must be a binding returned by ssrf_prepare_hop()"
+  plan_text <- "`list()` is a plain GET"
+  calls <- list(
+    list(quote(ssrf_prepare_hop()), url_text),
+    list(quote(ssrf_prepare_hop(url)), "`policy` must be a policy"),
+    list(quote(ssrf_prepare_hop(url, policy)), plan_text),
+    list(quote(ssrf_prepare_hop_diagnostic()), url_text),
+    list(quote(ssrf_fetch_chain()), url_text),
+    list(quote(ssrf_fetch_chain(url)), "`policy` must be a policy"),
+    list(quote(ssrf_fetch_chain(url, policy)), plan_text),
+    list(quote(ssrf_inspect_url()), url_text),
+    list(quote(ssrf_fetch()), binding_text),
+    list(quote(ssrf_fetch_diagnostic()), binding_text),
+    list(quote(ssrf_fetch_private()), binding_text),
+    list(quote(ssrf_fetch_batch()), "`hops` must be a list."),
+    list(quote(ssrf_fetch_batch(list())), "`max_active` must be"),
+    list(quote(ssrf_hop_record()), "`outcome` must be"),
+    list(quote(ssrf_hop_record(NULL)), "`outcome` must be"),
+    list(quote(ssrf_hop_record(outcome = refusal)), binding_text),
+    list(quote(ssrf_public_reason()), "`x` must be"),
+    list(quote(ssrf_extract_sensitive()), "Expected a private result"),
+    list(quote(ssrf_extract_sensitive(kept)), "Expected a private result")
+  )
+  for (case in calls) {
+    err <- tryCatch(eval(case[[1L]]), error = identity)
+    label <- deparse1(case[[1L]])
+    expect_identical(
+      class(err)[[1L]],
+      "ssrfr_error_invalid_argument",
+      label = label
+    )
+    expect_match(conditionMessage(err), case[[2L]], fixed = TRUE, label = label)
+  }
+
+  wrapped <- function(url, request) ssrf_fetch_chain(url, policy, request)
+  expect_error(wrapped(url), class = "ssrfr_error_invalid_argument")
+  wrapped <- function(url = "http://127.0.0.1/", request = list()) {
+    ssrf_fetch_chain(url, policy, request)
+  }
+  expect_identical(wrapped()$code, "loopback")
 })

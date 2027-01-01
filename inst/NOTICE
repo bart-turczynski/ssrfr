@@ -1,0 +1,19 @@
+NOTICE: the list of root certificates in ssrfr
+==============================================
+
+The code of ssrfr is under the MIT License (DESCRIPTION, LICENSE). The
+package also brings one file that others wrote, unchanged:
+
+File:         cacert.pem (inst/cacert.pem in the sources)
+Content:      the root certificates that Mozilla trusts for websites
+Source:       https://curl.se/ca/cacert-2026-12-03.pem
+Date:         2026-12-03
+Certificates: 113
+SHA-256:      e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
+License:      Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
+
+The curl project makes the file from Mozilla's certdata.txt. Its first
+lines name the source. https://curl.se/docs/caextract.html describes it.
+
+The Mozilla Public License covers this file only, and the MIT License
+everything else.

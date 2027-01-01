@@ -55,6 +55,7 @@ test_that("the flag lifts only the downgrade check of step 3", {
 })
 
 test_that("ssrf_prepare_hop() binds an https to http hop under the flag", {
+  skip_on_cran()
   skip_if_no_webfakes()
   mock_answers("127.0.0.1")
   tls <- local_redirect_server(tls = TRUE)

@@ -22,7 +22,6 @@ experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](h
 [![Project Status:
 Active](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24539098.svg)](https://doi.org/10.5281/zenodo.24539098)
-[![Zenodo](https://img.shields.io/badge/Zenodo-all_software-1682D4?logo=zenodo&logoColor=white)](https://zenodo.org/search?q=metadata.creators.person_or_org.identifiers.identifier:0000-0002-8788-7980)
 [![OpenSSF Best
 Practices](https://www.bestpractices.dev/projects/15191/badge)](https://www.bestpractices.dev/projects/15191)
 [![License](https://img.shields.io/gitlab/license/bart-turczynski%2Fssrfr)](https://gitlab.com/bart-turczynski/ssrfr/-/blob/main/LICENSE.md)
@@ -52,11 +51,12 @@ loop for you.
 By default only `http` and `https` on ports 80 and 443 are allowed, and
 every address a name resolves to must be public: loopback, private,
 link-local, multicast and reserved addresses, cloud metadata endpoints
-and hostnames, and addresses that embed or translate to such an address
-are refused, as are URLs with credentials and URLs the two parsers read
-differently. One refused address refuses the whole answer.
-`ssrf_policy()` opens or closes schemes, ports, hosts and address
-ranges, and sets the redirect, time and size limits.
+and hostnames, and addresses that embed such an address in a form
+`ssrfr` knows (see `?ssrf_policy`) are refused, as are URLs with
+credentials and URLs the two parsers read differently. One refused
+address refuses the whole answer. `ssrf_policy()` opens or closes
+schemes, ports, hosts and address ranges, and sets the redirect, time
+and size limits.
 
 Parsing comes from [`rurl`](https://gitlab.com/bart-turczynski/rurl) and
 libcurl, address classification from
@@ -70,7 +70,8 @@ Install the released version from CRAN:
 install.packages("ssrfr")
 ```
 
-Or install the development version from r-universe:
+To try a fix or a feature before its release, install the development
+version from r-universe:
 
 ``` r
 install.packages(

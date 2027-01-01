@@ -321,6 +321,45 @@ test_that("a CA file is found whatever folder either process is in", {
   expect_null(helper_options(list())$cainfo)
 })
 
+# Or the helper, which stays in the folder it started in, would take a file of
+# that name there.
+test_that("a CA file that isn't there is named by its whole path too", {
+  folder <- withr::local_tempdir()
+  withr::local_dir(folder)
+  # The last three are relative names too, but on Windows.
+  names <- c("none.crt", "certs/none.crt", "a ~.crt")
+  if (!on_windows()) {
+    names <- c(names, "~none.crt", "C:none.crt", "\\none.crt")
+  }
+  for (name in names) {
+    withr::local_envvar(CURL_CA_BUNDLE = name)
+    expect_identical(
+      helper_options(list())$cainfo,
+      # Not normalized: on Windows that would lengthen a short folder name.
+      file.path(getwd(), name),
+      label = name
+    )
+  }
+  # A package that has lost its list names none.
+  withr::local_envvar(CURL_CA_BUNDLE = NA)
+  local_mocked_bindings(standard_ca_file = function() "")
+  expect_false(has_ca_file())
+  expect_identical(helper_options(list())$cainfo, "")
+})
+
+# A libcurl can be built with a folder of trusted certificates, which counts
+# beside the file unless it is taken out.
+test_that("no folder of certificates counts beside the file on a Mac", {
+  local_mocked_bindings(
+    on_macos = function() TRUE,
+    on_windows = function() FALSE
+  )
+  opts <- helper_options(list(capath = "certs", url = "https://a.example/"))
+  expect_true("capath" %in% names(opts))
+  expect_null(opts$capath)
+  expect_identical(opts$url, "https://a.example/")
+})
+
 test_that("without a list of trusted certificates nothing is fetched", {
   local_helper()
   mock_answers("127.0.0.1")
@@ -347,8 +386,39 @@ test_that("without a list of trusted certificates nothing is fetched", {
   expect_true(has_ca_file())
 })
 
+# §14.1, on any system: with no CURL_CA_BUNDLE, the list that comes with ssrfr
+# decides. The tests' own root is in no public list. So a server whose
+# certificate leads to it is refused, and accepted once the root is added to the
+# list, in this one file and nowhere else on the computer.
+test_that("the list that comes with ssrfr decides which roots are trusted", {
+  skip_on_cran()
+  skip_if_no_webfakes()
+  local_helper()
+  withr::local_envvar(CURL_CA_BUNDLE = NA)
+  tls <- local_test_server(tls = TRUE)
+  mock_answers("127.0.0.1")
+  port <- tls$get_port()
+  url <- pinned_url(port, scheme = "https", host = "alpha.example.invalid")
+  policy <- loopback_policy(port)
+  list <- system.file("cacert.pem", package = "ssrfr")
+  local_mocked_bindings(standard_ca_file = function() list)
+  expect_identical(guarded_get(url, policy)$cause, "tls-failed")
+  longer <- withr::local_tempfile(fileext = ".pem")
+  file.copy(list, longer)
+  file.append(longer, test_path("certs", "ca.crt"))
+  local_mocked_bindings(standard_ca_file = function() longer)
+  expect_identical(guarded_get(url, policy)$status, 200L)
+  # The helper that accepted it remembers nothing of the longer list, not even
+  # when the file has the same name.
+  helper <- idle_pid()
+  expect_false(is.na(helper))
+  file.copy(list, longer, overwrite = TRUE)
+  expect_identical(guarded_get(url, policy)$cause, "tls-failed")
+  expect_identical(idle_pid(), helper)
+})
+
 test_that("macOS and Windows have a list of trusted certificates to name", {
-  if (on_macos() || on_windows()) {
+  if (on_windows()) {
     # Only R's own installer brings the list for Windows.
     skip_on_cran()
     expect_true(file.exists(standard_ca_file()))
@@ -357,7 +427,11 @@ test_that("macOS and Windows have a list of trusted certificates to name", {
     on_macos = function() TRUE,
     on_windows = function() FALSE
   )
-  expect_identical(standard_ca_file(), "/etc/ssl/cert.pem")
+  # The one that comes with ssrfr, not the system's.
+  expect_identical(
+    standard_ca_file(),
+    system.file("cacert.pem", package = "ssrfr", mustWork = TRUE)
+  )
   expect_null(helper_options(list(cainfo = "a.crt"))$ssl_options)
   local_mocked_bindings(
     on_macos = function() FALSE,
@@ -374,7 +448,10 @@ test_that("macOS and Windows have a list of trusted certificates to name", {
 })
 
 test_that("a helper with another TLS library than it should have is refused", {
-  local_mocked_bindings(on_windows = function() TRUE)
+  local_mocked_bindings(
+    on_macos = function() FALSE,
+    on_windows = function() TRUE
+  )
   expect_true(helper_sound(list(ssl = "OpenSSL/3.5.10 (Schannel)")))
   expect_true(helper_sound(list(ssl = "(Schannel) LibreSSL/3.3.6")))
   expect_false(helper_sound(list(ssl = "(OpenSSL/3.5.10) Schannel")))
@@ -383,9 +460,15 @@ test_that("a helper with another TLS library than it should have is refused", {
   local_mocked_bindings(on_windows = function() FALSE)
   expect_true(helper_sound(list(ssl = "OpenSSL/3.5.10")))
   expect_false(helper_sound(list(ssl = NULL)))
+  local_mocked_bindings(on_macos = function() TRUE)
+  expect_true(helper_sound(list(ssl = "LibreSSL/3.3.6 (SecureTransport)")))
+  expect_true(helper_sound(list(ssl = "OpenSSL/3.6.1")))
+  expect_false(helper_sound(list(ssl = "(LibreSSL/3.3.6) SecureTransport")))
+  expect_false(helper_sound(list(ssl = NULL)))
 })
 
 test_that("without a helper nothing is fetched, and it is tried once a call", {
+  skip_on_cran()
   local_helper()
   mock_answers("127.0.0.1")
   listener <- local_listener()

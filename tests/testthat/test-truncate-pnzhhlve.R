@@ -86,6 +86,7 @@ expect_body_refused <- function(got, status = 200L) {
 }
 
 test_that("by default an identity 2xx body over the limit refuses whole", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   expect_body_refused(truncate_fetch("identity", max_response_size = 100000))
 })
@@ -149,6 +150,7 @@ test_that("a truncated response prints as one", {
 })
 
 test_that("truncate_body marks a body within the limit not truncated", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   for (encoding in c("identity", "gzip")) {
     got <- truncate_fetch(
@@ -165,6 +167,7 @@ test_that("truncate_body marks a body within the limit not truncated", {
 })
 
 test_that("a response under the default policy carries no truncation fields", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   got <- truncate_fetch("identity", max_response_size = 300000)
   expect_named(got$result, c("status", "headers", "body"))
@@ -184,6 +187,7 @@ test_that("truncate_body still refuses a non-2xx body over the limit", {
 })
 
 test_that("truncate_body cuts at a byte, inside a UTF-8 character", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   # U+017C, two bytes in UTF-8: an odd limit splits one.
   plain <- rep_len(as.raw(c(0xc5, 0xbc)), 300000L)
@@ -243,6 +247,7 @@ test_that("truncate_body keeps no body when libcurl's status disagrees", {
 # Only a 2xx body is kept. A 3xx over the limit while redirect budget
 # remains fails whole as it does by default, so it is never a `from`.
 test_that("truncate_body keeps no body of a redirect under the budget", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   got <- truncate_fetch(
     "identity",
@@ -265,6 +270,7 @@ test_that("truncate_body keeps no body of a redirect under the budget", {
 
 # The final status line decides, not an interim 1xx block before it.
 test_that("truncate_body cuts a 2xx body that follows a 100 Continue", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   expect_body_truncated(truncate_fetch(
     "identity",

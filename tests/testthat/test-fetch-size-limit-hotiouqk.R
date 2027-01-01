@@ -81,7 +81,6 @@ test_that("a 404 whose body passes max_response_size records its status", {
 })
 
 test_that("a size-limit failure's binding is still refused as from", {
-  skip_on_cran()
   mock_answers("127.0.0.1")
   got <- fetch_large_404()
   expect_identical(got$result$cause, "response-too-large")

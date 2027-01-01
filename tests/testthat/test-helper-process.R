@@ -335,7 +335,8 @@ test_that("a CA file that isn't there is named by its whole path too", {
     withr::local_envvar(CURL_CA_BUNDLE = name)
     expect_identical(
       helper_options(list())$cainfo,
-      file.path(normalizePath(getwd(), "/"), name),
+      # Not normalized: on Windows that would lengthen a short folder name.
+      file.path(getwd(), name),
       label = name
     )
   }

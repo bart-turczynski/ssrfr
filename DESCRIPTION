@@ -44,7 +44,7 @@ Suggests:
     pkgload,
     rlang,
     rmarkdown,
-    testthat (>= 3.1.9),
+    testthat (>= 3.2.1),
     webfakes (>= 1.4.0),
     withr
 SystemRequirements: libcurl (>= 7.73.0)

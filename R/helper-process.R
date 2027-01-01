@@ -420,12 +420,17 @@ helper_started <- function(helper, ms) {
 }
 
 # Whether the helper that says `hello` checks certificates as it should. A name
-# in brackets is of a library that libcurl has but doesn't use.
+# in brackets is of a library that libcurl has but doesn't use. On macOS
+# CURL_SSL_BACKEND can choose Secure Transport, which judges by more than the CA
+# file and what the server sent, so a helper with that one is not used (§14.1).
 helper_sound <- function(hello) {
   if (!is_string(hello$ssl)) {
     return(FALSE)
   }
   used <- trimws(gsub("\\([^)]*\\)", "", hello$ssl, useBytes = TRUE))
+  if (on_macos()) {
+    return(!grepl("SecureTransport", used, fixed = TRUE, useBytes = TRUE))
+  }
   !on_windows() || grepl("^(OpenSSL|LibreSSL)/", used, useBytes = TRUE)
 }
 
@@ -739,11 +744,26 @@ has_ca_file <- function() {
   nzchar(Sys.getenv("CURL_CA_BUNDLE")) || is.null(file) || file.exists(file)
 }
 
+# `path` from the root on, also when nothing is there: normalizePath() leaves a
+# relative one as it is then, and the helper would look in its own folder. A
+# drive letter or a backslash begins a whole path on Windows only, and "~" only
+# where R knows the folder it stands for.
+whole_path <- function(path) {
+  path <- path.expand(path)
+  root <- if (on_windows()) "^([/\\\\]|[A-Za-z]:)" else "^/"
+  if (nzchar(path) && !grepl(root, path)) {
+    path <- file.path(getwd(), path)
+  }
+  normalizePath(path, "/", mustWork = FALSE)
+}
+
 # `opts` with the CA file by its whole path, since the helper may be in another
 # folder: the one CURL_CA_BUNDLE names, as R's curl reads it, or the standard
-# one. On Windows R's curl would add the certificate stores when that variable
-# is unset. libcurl then trusts every intermediate certificate in them by
-# itself, so `ssl_options` is what R's curl sets otherwise.
+# one. On macOS a folder of trusted certificates that libcurl was built with
+# doesn't count beside it. On Windows R's curl would add the certificate stores
+# when that variable is unset. libcurl then trusts every intermediate
+# certificate in them by itself, so `ssl_options` is what R's curl sets
+# otherwise.
 helper_options <- function(opts) {
   bundle <- Sys.getenv("CURL_CA_BUNDLE")
   if (is.null(opts$cainfo) && nzchar(bundle)) {
@@ -753,7 +773,10 @@ helper_options <- function(opts) {
     opts$cainfo <- standard_ca_file()
   }
   if (!is.null(opts$cainfo)) {
-    opts$cainfo <- normalizePath(opts$cainfo, "/", mustWork = FALSE)
+    opts$cainfo <- whole_path(opts$cainfo)
+  }
+  if (on_macos()) {
+    opts["capath"] <- list(NULL)
   }
   if (on_windows()) {
     opts$ssl_options <- 2L

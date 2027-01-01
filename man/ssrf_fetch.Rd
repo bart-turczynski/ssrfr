@@ -237,7 +237,9 @@ fraction of a second, which counts towards neither \code{connect_timeout} nor
 \code{total_timeout}. When none can be started, the one that started would not
 check certificates as it has to, or there is no list of trusted certificates,
 the fetch fails as \code{"pin-mismatch"} with the \code{detail$check} \code{"no-helper"},
-and nothing has been sent.
+and nothing has been sent. On macOS that happens when the environment variable
+\code{CURL_SSL_BACKEND} chooses Secure Transport, which \code{ssrfr} doesn't support:
+unset it with \code{Sys.unsetenv("CURL_SSL_BACKEND")} and fetch again.
 }
 
 \section{Testing against a local server}{

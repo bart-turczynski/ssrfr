@@ -17,6 +17,8 @@ Description: Guards requests to URLs that an attacker can influence against
     network access, and resolved inspection of every address a name resolves
     to.
 License: MIT + file LICENSE
+Copyright: See inst/NOTICE for the bundled list of root certificates
+    (MPL-2.0).
 URL: https://bart-turczynski.gitlab.io/ssrfr/,
     https://gitlab.com/bart-turczynski/ssrfr,
     https://bart-turczynski.r-universe.dev/ssrfr,

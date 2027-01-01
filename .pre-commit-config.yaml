@@ -26,9 +26,10 @@ repos:
         args: ['--maxkb=5120']
       # .fleet-ci/ is fleet-ci's bin/vendor output, which rseo's fleet checker
       # requires byte for byte; re-run bin/vendor rather than editing it. So
-      # no fixer, formatter or speller here touches it.
+      # no fixer, formatter or speller here touches it. Nor inst/cacert.pem, which
+      # is byte for byte what curl.se publishes (data-raw/update-cacert.R).
       - id: end-of-file-fixer
-        exclude: &vendored '^\.fleet-ci/'
+        exclude: &vendored '^(\.fleet-ci/|inst/cacert\.pem$)'
       - id: trailing-whitespace
         exclude: *vendored
       - id: check-merge-conflict
@@ -65,6 +66,7 @@ repos:
   #     accepted ADRs are frozen (scripts/check-design.py). A later status
   #     change to `superseded` would otherwise trip this hook.
   #   .fleet-ci/ -- fleet-ci's bin/vendor output (see the fixers above).
+  #   inst/cacert.pem -- others' file, unchanged (see the fixers above).
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.3
     hooks:
@@ -72,7 +74,7 @@ repos:
         name: codespell (British spellings, en-GB_to_en-US; SEOR-xtmnpmae)
         args: [--builtin, en-GB_to_en-US, --ignore-words-list, mitre]
         stages: [pre-commit, pre-push]
-        exclude: '^(\.fleet-ci/|man/|design/evidence/|design/adr/0001-network-safety-policy\.md$|design/adr/0003-one-normative-spec\.md$)'
+        exclude: '^(\.fleet-ci/|inst/cacert\.pem$|man/|design/evidence/|design/adr/0001-network-safety-policy\.md$|design/adr/0003-one-normative-spec\.md$)'
   - repo: local
     hooks:
       - id: check-design

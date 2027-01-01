@@ -22,7 +22,13 @@ tarball, so they do not invalidate the checks before them. Land them on `main`
 too before step 9, so the commit you submit and tag is on `main` and carries
 both.
 
-1. **Set the release version** in `DESCRIPTION`: `Version: X.Y.Z`, with the
+1. **Refresh the list of root certificates** that `ssrfr` brings for macOS:
+   `Rscript data-raw/update-cacert.R`, with R 4.5 or later. It writes
+   `inst/cacert.pem` and `inst/NOTICE` and prints the roots that came and went. If
+   the list changed, run `tests/testthat/test-root-certificates.R`, and on a Mac
+   fetch a few public sites. The list stays as it is in users' installations until
+   the next release, so this comes before every one, patch releases too. In the
+   same merge request, **set the release version** in `DESCRIPTION`: `Version: X.Y.Z`, with the
    `.9000` dropped.
 2. **Update the NEWS heading** in the same commit. The top `NEWS.md` heading
    becomes `# ssrfr X.Y.Z`, and every unreleased item goes under it. The

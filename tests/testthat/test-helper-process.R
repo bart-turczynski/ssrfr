@@ -385,8 +385,39 @@ test_that("without a list of trusted certificates nothing is fetched", {
   expect_true(has_ca_file())
 })
 
+# §14.1, on any system: with no CURL_CA_BUNDLE, the list that comes with ssrfr
+# decides. The tests' own root is in no public list. So a server whose
+# certificate leads to it is refused, and accepted once the root is added to the
+# list, in this one file and nowhere else on the computer.
+test_that("the list that comes with ssrfr decides which roots are trusted", {
+  skip_on_cran()
+  skip_if_no_webfakes()
+  local_helper()
+  withr::local_envvar(CURL_CA_BUNDLE = NA)
+  tls <- local_test_server(tls = TRUE)
+  mock_answers("127.0.0.1")
+  port <- tls$get_port()
+  url <- pinned_url(port, scheme = "https", host = "alpha.example.invalid")
+  policy <- loopback_policy(port)
+  list <- system.file("cacert.pem", package = "ssrfr")
+  local_mocked_bindings(standard_ca_file = function() list)
+  expect_identical(guarded_get(url, policy)$cause, "tls-failed")
+  longer <- withr::local_tempfile(fileext = ".pem")
+  file.copy(list, longer)
+  file.append(longer, test_path("certs", "ca.crt"))
+  local_mocked_bindings(standard_ca_file = function() longer)
+  expect_identical(guarded_get(url, policy)$status, 200L)
+  # The helper that accepted it remembers nothing of the longer list, not even
+  # when the file has the same name.
+  helper <- idle_pid()
+  expect_false(is.na(helper))
+  file.copy(list, longer, overwrite = TRUE)
+  expect_identical(guarded_get(url, policy)$cause, "tls-failed")
+  expect_identical(idle_pid(), helper)
+})
+
 test_that("macOS and Windows have a list of trusted certificates to name", {
-  if (on_macos() || on_windows()) {
+  if (on_windows()) {
     # Only R's own installer brings the list for Windows.
     skip_on_cran()
     expect_true(file.exists(standard_ca_file()))
@@ -395,7 +426,11 @@ test_that("macOS and Windows have a list of trusted certificates to name", {
     on_macos = function() TRUE,
     on_windows = function() FALSE
   )
-  expect_identical(standard_ca_file(), "/etc/ssl/cert.pem")
+  # The one that comes with ssrfr, not the system's.
+  expect_identical(
+    standard_ca_file(),
+    system.file("cacert.pem", package = "ssrfr", mustWork = TRUE)
+  )
   expect_null(helper_options(list(cainfo = "a.crt"))$ssl_options)
   local_mocked_bindings(
     on_macos = function() FALSE,

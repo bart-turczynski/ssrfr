@@ -725,13 +725,16 @@ helper_usable <- function(helper) {
 # over, and says more about it.
 helper_grace <- 0.25
 
-# The list of trusted certificates that comes with macOS, or with R for Windows,
-# which from 4.2.0 names it in CURL_CA_BUNDLE itself when that is unset. It is
-# always named, so that the same certificates count whichever libcurl there is
-# (r-binding.md §5). NULL elsewhere: libcurl knows its own.
+# The list of trusted certificates. For macOS ssrfr brings Mozilla's
+# (data-raw/update-cacert.R), because Apple's own file lacks the newer roots
+# (#97). R for Windows comes with one, and from 4.2.0 names it in CURL_CA_BUNDLE
+# itself when that is unset. It is always named, so that the same certificates
+# count whichever libcurl there is (r-binding.md §5). NULL elsewhere: libcurl
+# knows its own. "" when the package has lost its file: then there is none to
+# name (has_ca_file()).
 standard_ca_file <- function() {
   if (on_macos()) {
-    "/etc/ssl/cert.pem"
+    system.file("cacert.pem", package = "ssrfr")
   } else if (on_windows()) {
     file.path(R.home("etc"), "curl-ca-bundle.crt")
   }

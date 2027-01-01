@@ -42,6 +42,8 @@
 ^tests/testthat/testthat-problems\.rds$
 ^docs$
 ^design$
+# Fetches inst/cacert.pem before a release. The package only ships the result.
+^data-raw$
 ^scripts$
 ^ARCHITECTURE\.md$
 ^CLAUDE\.md$

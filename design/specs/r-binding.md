@@ -440,9 +440,17 @@ through the helper on every system".
 **The helper always names a CA file.** It sets `cainfo` to the file of
 `CURL_CA_BUNDLE`, or else to the standard list.
 
-- macOS: `/etc/ssl/cert.pem`, which is what the system's libcurl uses anyway. So a
-  libcurl from elsewhere, such as Homebrew's, trusts the same certificates
-  **[verified]** (8.14.1 with LibreSSL and 8.24.0 with OpenSSL).
+- macOS: `cacert.pem` in the folder of the installed `ssrfr`, Mozilla's list as
+  curl.se publishes it (#97). `inst/NOTICE` has its date and hash, and
+  `data-raw/update-cacert.R` replaces it. A libcurl from elsewhere, such as
+  Homebrew's, is given the same file. Apple's own list, `/etc/ssl/cert.pem`, which
+  the system's libcurl uses by default, is too old. On macOS 26.7.5, 12 of its 123
+  certificates have expired, the newest is from December 2019, and 55 of the 113
+  in Mozilla's list are not in it **[verified]** (2027-01-01). With it 5 of 35
+  public sites ended as `tls-failed`, `https://example.com/` among them. With
+  Mozilla's list all 35 open. Without the roots of `letsencrypt.org` in the named
+  file, that site is refused, though plain curl on the same Mac opens it: the
+  keychain's roots don't count **[verified]** (2027-01-01; recorded on the issue).
   The helper also clears `capath`: a libcurl can be built with a folder of trusted
   certificates, which would count beside the file. Neither Apple's nor Homebrew's is.
 - Windows: `etc/curl-ca-bundle.crt` under `R.home()`. R's binary for Windows

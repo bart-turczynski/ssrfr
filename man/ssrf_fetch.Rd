@@ -201,12 +201,19 @@ certificates the server sent, and names the host. A server that leaves out an
 intermediate certificate fails as \code{"tls-failed"}, even if a browser opens the
 site.
 
-On macOS, the trusted certificates are those in the file
-\verb{/etc/ssl/cert.pem}, which comes with the system. On Windows they are those
-in the file \code{etc/curl-ca-bundle.crt}, which comes with R. A certificate that
-was only added to the Mac's keychain or to the Windows certificate store,
-such as a company's own, is not among them. On Linux they are those of the
-system's libcurl.
+On macOS, the trusted certificates are the root certificates that Mozilla
+trusts for websites, in a list that comes with \code{ssrfr}:
+\code{system.file("cacert.pem", package = "ssrfr")}. On Windows they are those in
+the file \code{etc/curl-ca-bundle.crt}, which comes with R. A certificate that was
+only added to the Mac's keychain or to the Windows certificate store, such as
+a company's own, is not among them. On Linux they are those of the system's
+libcurl.
+
+The list for macOS is as old as the installed version of \code{ssrfr}, which never
+fetches another. So a site with a newer root certificate can fail as
+\code{"tls-failed"}, and a root that Mozilla has stopped trusting since then still
+counts. Install the newest version, or download the newest list from
+\url{https://curl.se/docs/caextract.html} and name it in \code{CURL_CA_BUNDLE}.
 
 The environment variable \code{CURL_CA_BUNDLE} can name another file of trusted
 certificates. On macOS and Windows it replaces the standard list, so the

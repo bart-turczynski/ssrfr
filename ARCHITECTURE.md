@@ -76,6 +76,9 @@ tried and reverted (`19f08fb`).
 - `man/`, `NAMESPACE` — roxygen2 output; edit roxygen comments in `R/` and
   regenerate with `devtools::document()`.
 - `DESCRIPTION` — package metadata and dependencies.
+- `inst/cacert.pem`, `inst/NOTICE` — Mozilla's list of root certificates, which the
+  helper process trusts on macOS, and its license, date and hash.
+  `data-raw/update-cacert.R` writes both, by hand before each release.
 - `inst/WORDLIST` — the genuine terms the spelling check accepts.
 - `design/` — specs, ADRs, evidence (above). Not built into the package.
 - `scripts/check-design.py` — design-doc hygiene: frontmatter, frozen ADRs, this

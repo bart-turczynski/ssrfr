@@ -33,8 +33,10 @@ also carry \code{hop}, \code{host}, \code{address}, \code{url} and \code{detail}
 or proxy value.
 
 \code{url} is text for people, not a URL to use again. Userinfo is redacted in it,
-but the query and the fragment are there. It can end in a note with
-the host as libcurl gets it, and for a URL that can't be parsed it is
+but the query is there. The fragment, the part from \verb{#} on, is there only
+when \code{\link[=ssrf_prepare_hop]{ssrf_prepare_hop()}} refused or failed the hop; an outcome of
+\code{\link[=ssrf_fetch]{ssrf_fetch()}} has none. \code{url} can end in a note with the host as libcurl
+gets it, and for a URL that can't be parsed it is
 \verb{<withheld: not a parseable URL>}.
 }
 \examples{

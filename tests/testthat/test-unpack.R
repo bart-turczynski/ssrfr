@@ -717,7 +717,6 @@ test_that("the final header block says how a body is coded", {
 })
 
 test_that("one layer of gzip is accepted, and no other coding", {
-  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- noise(1000L)
   packed <- gzip_bytes(body)
@@ -736,7 +735,7 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(body, "Transfer-Encoding: identity\r\n"),
     list(packed, paste0(field("gzip"), "Transfer-Encoding: chunked\r\n"))
   )
-  for (case in accepted) {
+  for (case in if (on_cran()) accepted[c(1L, 8L)] else accepted) {
     local_fake_transfer(coded_script(case[[1L]], case[[2L]]))
     r <- ssrf_fetch(coded_hop())
     expect_s3_class(r, "ssrfr_response")
@@ -762,7 +761,8 @@ test_that("one layer of gzip is accepted, and no other coding", {
     list(body, "Transfer-Encoding: identity, chunked\r\n"),
     list(packed, paste0(field("gzip"), "Transfer-Encoding: gzip\r\n"))
   )
-  for (case in refused) {
+  # Two layers, a bare `br` and a coding in Transfer-Encoding.
+  for (case in if (on_cran()) refused[c(3L, 6L, 16L)] else refused) {
     fake <- local_fake_transfer(coded_script(case[[1L]], case[[2L]]))
     hop <- coded_hop()
     r <- ssrf_fetch(hop)

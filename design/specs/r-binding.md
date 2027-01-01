@@ -802,8 +802,10 @@ and the release checks set `NOT_CRAN=true` and run all of it. *Added 2026-12-26*
   not that every case of its row does.
 
 Run as CRAN does, one file at a time, the tests should take under 90 s on a fleet
-server. On 2027-01-01 they took 155 to 190 s, and 86 to 89 s after the core was
-cut.
+server. On 2027-01-01 they took 155 to 190 s before the core was cut, and about
+87 s after, more on a busy server. Before a test gets `skip_on_cran()`, break the
+check it is about: another test has to fail without `NOT_CRAN`. If none does, keep
+one case of it.
 
 A new test that takes more than about a second belongs in the second group. Time
 the run with `NOT_CRAN` unset before a release

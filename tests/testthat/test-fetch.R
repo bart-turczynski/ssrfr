@@ -1692,7 +1692,6 @@ test_that("an error in ssrfr's own callback fails closed and says so", {
 # is the pin's only evidence, so a trace callback that fails leaves the pin
 # unconfirmed: the fetch ends as pin-mismatch, whatever arrived.
 test_that("an error in the trace callback fails closed as pin-mismatch", {
-  skip_on_cran()
   skip_if_not_installed("withr")
   mock_answers("127.0.0.1")
   hook <- new.env(parent = emptyenv())

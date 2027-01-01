@@ -214,7 +214,7 @@ test_that("one bad address refuses the whole answer set", {
     "93.184.216.34,64:ff9b::a9fe:a9fe" = "cloud-metadata",
     "93.184.216.34,2606:2800:220:1:248:1893:25c8:1946" = NA_character_
   )
-  for (answers in names(cases)) {
+  for (answers in names(cases)[if (on_cran()) c(1:3, 7:8) else TRUE]) {
     mock_resolver(answers)
     res <- inspect_l1("http://mixed.example/")
     expect_identical(res$code, cases[[answers]], label = answers)
@@ -269,19 +269,22 @@ test_that("the lookup reports which answer decided it", {
 # each takes time to check. The clock here moves by itself, by `step` seconds
 # at every reading.
 test_that("an answer with thousands of addresses ends at total_timeout", {
-  skip_on_cran()
   before <- as.list(session_clock)
   withr::defer(list2env(before, session_clock))
   clock <- new.env(parent = emptyenv())
   clock$says <- now()
   clock$reads <- 0L
-  clock$step <- 0.01
+  tick <- if (on_cran()) 0.05 else 0.01
+  clock$step <- tick
   local_mocked_bindings(r_clock = function() {
     clock$reads <- clock$reads + 1L
     clock$says <- clock$says + clock$step
     clock$says
   })
   many <- sprintf("93.184.%d.%d", rep(0:15, each = 250), rep(1:250, 16))
+  if (on_cran()) {
+    many <- many[1:80]
+  }
   policy <- ssrf_policy(total_timeout = 1)
   prepare <- function() {
     ssrf_prepare_hop_diagnostic("http://many.example/", policy, list())
@@ -315,13 +318,13 @@ test_that("an answer with thousands of addresses ends at total_timeout", {
     read_is_address = function(text) TRUE,
     address_gates = function(text, policy) {
       clock$classified <- clock$classified + 1L
-      clock$says <- clock$says + 0.01
+      clock$says <- clock$says + tick
       classify(text, policy)
     }
   )
   mock_answers(replace(many, 64L, "10.0.0.5"))
   expect_identical(prepare()$value$code, "private")
-  mock_answers(replace(many, 4000L, "10.0.0.5"))
+  mock_answers(replace(many, length(many), "10.0.0.5"))
   clock$classified <- 0L
   expect_identical(prepare()$value, late$value)
   expect_lt(clock$classified, 110)
@@ -505,7 +508,6 @@ test_that("an answer raddr cannot report missing or not is malformed", {
 # address and then what it is. A first call that fails refuses the set, even
 # when the second would succeed.
 test_that("an answer raddr failed to check once is refused", {
-  skip_on_cran()
   pton <- dep_raddr_pton
   calls <- new.env(parent = emptyenv())
   modes <- list(
@@ -532,7 +534,7 @@ test_that("an answer raddr failed to check once is refused", {
   resolved <- function() {
     resolve_hop(parse_hop(url, ssrf_policy()), ssrf_policy())
   }
-  for (mode in names(modes)) {
+  for (mode in if (on_cran()) "stop" else names(modes)) {
     out <- resolve(c("8.8.8.8", "1.1.1.1", "::1"), mode, resolved)
     expect_identical(out$finding$code, "malformed-address", label = mode)
     expect_identical(out$finding$address, "1.1.1.1")

@@ -372,6 +372,14 @@ test_that("every active first-hop verdict vector is decided by the guard", {
     if (!resolved && !admitted) {
       next
     }
+    # A name needs no second reading of its URL on CRAN.
+    if (resolved && on_cran()) {
+      if (admitted) {
+        pins <- strsplit(rows$answers[i], ",", fixed = TRUE)[[1L]]
+        expect_identical(got$validated, pins, label = label)
+      }
+      next
+    }
     host <- ssrf_inspect_url(
       unescape_field(rows$input[i]),
       corpus_policy(rows$policy[i])

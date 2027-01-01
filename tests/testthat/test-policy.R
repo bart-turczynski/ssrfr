@@ -285,6 +285,9 @@ test_that("a missing, NA, negative, infinite or fractional limit is an error", {
     "max_url_length"
   )
   bad <- list(NULL, numeric(), NA_real_, NA, -1, Inf, NaN, 1.5, "10", c(1, 2))
+  if (on_cran()) {
+    bad <- bad[c(1L, 3L, 5L, 8L)]
+  }
   for (limit in limits) {
     for (value in bad) {
       args <- stats::setNames(list(value), limit)

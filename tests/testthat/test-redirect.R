@@ -377,7 +377,6 @@ test_that("a redirect hop's url must be the recorded Location, byte for byte", {
 # identical() calls a string equal to its re-encoding; the bytes differ, and
 # so does the URL a redirect hop is prepared for.
 test_that("the Location is compared as bytes, not as strings", {
-  skip_on_cran()
   web <- local_raw_server(c(
     wire("HTTP/1.1 302 Found\r\nLocation: /caf"),
     as.raw(c(0xc3, 0xa9)),
@@ -899,7 +898,6 @@ test_that("past the budget, a 3xx refuses whatever follows its status", {
 # §12: the pin check (step 11) runs before step 13; a 3xx past the budget
 # whose pin cannot be confirmed is pin-mismatch.
 test_that("a pin failure wins over redirect-limit", {
-  skip_on_cran()
   mock_answers("127.0.0.1")
   local_mocked_bindings(pin_check = function(lines, address, port) {
     "other-address"
@@ -1864,7 +1862,6 @@ test_that("each part of an origin counts for redirect-body", {
 # The place in the order (§12): every other fault that shows without a lookup
 # keeps its code, and the refusal says what it did not reach.
 test_that("redirect-body comes after every other check without a lookup", {
-  skip_on_cran()
   seen <- mock_answers("10.0.0.5")
   policy <- ssrf_policy(deny_hosts = "denied.example")
   plan <- list(
@@ -1890,6 +1887,10 @@ test_that("redirect-body comes after every other check without a lookup", {
     "https://10.0.0.5/" = "private",
     "https://[2600:1f00:64::a9fe:a9fe]/" = "cloud-metadata"
   )
+  if (on_cran()) {
+    some <- c("userinfo", "port", "host-denied", "private")
+    others <- others[others %in% some]
+  }
   for (to in names(others)) {
     expect_identical(hop_to(to)$code, others[[to]], label = to)
   }

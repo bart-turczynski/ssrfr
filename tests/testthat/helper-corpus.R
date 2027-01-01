@@ -34,7 +34,8 @@ cran_rows <- function(rows) {
     "V0064", # one decimal number
     "V0068", # a short form in hex
     "V0069", # a short form in decimal
-    "V0083" # one hex number
+    "V0083", # one hex number
+    "V0572" # a denied address inside another
   )
   rows[first | rows$id %in% more, ]
 }

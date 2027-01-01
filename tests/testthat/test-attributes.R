@@ -140,7 +140,9 @@ test_that("a URL with a name or a class is the plain URL", {
     list(hop$url, hop$origin)
   }
   expect_same("http://name.example/a?b=1#c", prepare)
-  expect_same("http://b\u00fccher.example/", prepare)
+  if (!on_cran()) {
+    expect_same("http://b\u00fccher.example/", prepare)
+  }
   refused <- function(url) ssrf_prepare_hop(url, ssrf_policy(), list())$code
   expect_same("http://127.0.0.1/", refused)
 

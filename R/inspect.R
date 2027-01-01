@@ -164,9 +164,12 @@ host_doubt_cache <- new.env(parent = emptyenv())
 #'       the URL is refused before they are read, as `"parse"` or for its
 #'       scheme: `ftp://user:password@files.example/` has `FALSE`.}
 #'     \item{`host_kind`}{`"name"`, `"ipv4"` or `"ipv6"`, or `NA`.}
-#'     \item{`address`}{For an address literal, `raddr`'s facts about it:
-#'       its canonical text, reachability, category, embedded addresses and
-#'       provider-endpoint row. `NULL` otherwise.}
+#'     \item{`address`}{For an address literal, a list of `address` (the
+#'       literal as libcurl writes it) and `raddr`'s facts about it:
+#'       reachability, category, embedded addresses and provider-endpoint row.
+#'       libcurl versions can write the same address differently, so compare
+#'       by value: `raddr::addr_pton(a) == raddr::addr_pton(b)`. `NULL`
+#'       otherwise.}
 #'     \item{`answers`}{At L1, for a name that was resolved, the addresses
 #'       the resolver returned, in its order; `character(0)` for an empty
 #'       answer. `NULL` when nothing was resolved or the resolver failed.}

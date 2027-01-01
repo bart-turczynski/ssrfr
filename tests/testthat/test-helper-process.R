@@ -321,6 +321,44 @@ test_that("a CA file is found whatever folder either process is in", {
   expect_null(helper_options(list())$cainfo)
 })
 
+# Or the helper, which stays in the folder it started in, would take a file of
+# that name there.
+test_that("a CA file that isn't there is named by its whole path too", {
+  folder <- withr::local_tempdir()
+  withr::local_dir(folder)
+  # The last three are relative names too, but on Windows.
+  names <- c("none.crt", "certs/none.crt", "a ~.crt")
+  if (!on_windows()) {
+    names <- c(names, "~none.crt", "C:none.crt", "\\none.crt")
+  }
+  for (name in names) {
+    withr::local_envvar(CURL_CA_BUNDLE = name)
+    expect_identical(
+      helper_options(list())$cainfo,
+      file.path(normalizePath(getwd(), "/"), name),
+      label = name
+    )
+  }
+  # A package that has lost its list names none.
+  withr::local_envvar(CURL_CA_BUNDLE = NA)
+  local_mocked_bindings(standard_ca_file = function() "")
+  expect_false(has_ca_file())
+  expect_identical(helper_options(list())$cainfo, "")
+})
+
+# A libcurl can be built with a folder of trusted certificates, which counts
+# beside the file unless it is taken out.
+test_that("no folder of certificates counts beside the file on a Mac", {
+  local_mocked_bindings(
+    on_macos = function() TRUE,
+    on_windows = function() FALSE
+  )
+  opts <- helper_options(list(capath = "certs", url = "https://a.example/"))
+  expect_true("capath" %in% names(opts))
+  expect_null(opts$capath)
+  expect_identical(opts$url, "https://a.example/")
+})
+
 test_that("without a list of trusted certificates nothing is fetched", {
   skip_on_cran()
   local_helper()
@@ -375,7 +413,10 @@ test_that("macOS and Windows have a list of trusted certificates to name", {
 })
 
 test_that("a helper with another TLS library than it should have is refused", {
-  local_mocked_bindings(on_windows = function() TRUE)
+  local_mocked_bindings(
+    on_macos = function() FALSE,
+    on_windows = function() TRUE
+  )
   expect_true(helper_sound(list(ssl = "OpenSSL/3.5.10 (Schannel)")))
   expect_true(helper_sound(list(ssl = "(Schannel) LibreSSL/3.3.6")))
   expect_false(helper_sound(list(ssl = "(OpenSSL/3.5.10) Schannel")))
@@ -383,6 +424,11 @@ test_that("a helper with another TLS library than it should have is refused", {
   expect_false(helper_sound(NULL))
   local_mocked_bindings(on_windows = function() FALSE)
   expect_true(helper_sound(list(ssl = "OpenSSL/3.5.10")))
+  expect_false(helper_sound(list(ssl = NULL)))
+  local_mocked_bindings(on_macos = function() TRUE)
+  expect_true(helper_sound(list(ssl = "LibreSSL/3.3.6 (SecureTransport)")))
+  expect_true(helper_sound(list(ssl = "OpenSSL/3.6.1")))
+  expect_false(helper_sound(list(ssl = "(LibreSSL/3.3.6) SecureTransport")))
   expect_false(helper_sound(list(ssl = NULL)))
 })
 

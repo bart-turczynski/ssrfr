@@ -416,7 +416,7 @@ function — sets these before `ssrfr` sets anything **[sourced]**:
 | `low_speed_limit = 1`, `low_speed_time = 600` | left — inside the finite `timeout` |
 | `httpauth = CURLAUTH_ANY` | overridden (`1L`, `CURLAUTH_BASIC`). Not inert under `allow_userinfo = TRUE`: URL userinfo is a credential, and a `401` challenge made libcurl send the request a second time within one transfer, against spec §2.5. A regression test pins it (`tests/testthat/test-fetch.R`, "an auth challenge never makes the request a second time"; `SSRF-rgcijatt`); no probe under `../evidence/` yet, so it carries no evidence tag. Basic sends the credentials on the first request, with no challenge round-trip |
 | `pipewait = 1` | left — inert under `forbid_reuse` |
-| Windows only: `ssl_options = CURLSSLOPT_NO_REVOKE` **[verified]** (Windows, Schannel: the default handle accepts a revoked certificate, as `ssl_options = 2L` does, and `0L` refuses it with `CRYPT_E_REVOKED`), plus `CURLSSLOPT_NATIVE_CA` under OpenSSL when `CURL_CA_BUNDLE` is unset **[sourced]** | left — revocation is outside INV-9 (spec §13). The flag affects Schannel only, and libcurl checks neither OCSP stapling nor a CRL unless asked **[sourced]**, so no platform checks revocation (Windows under OpenSSL accepted the revoked certificate with every `ssl_options` value **[verified]**). Overriding `ssl_options` would also drop `NATIVE_CA`. `NATIVE_CA` is unverified: the Windows run had `CURL_CA_BUNDLE` set |
+| Windows only: `ssl_options = CURLSSLOPT_NO_REVOKE` **[verified]** (Windows, Schannel: the default handle accepts a revoked certificate, as `ssl_options = 2L` does, and `0L` refuses it with `CRYPT_E_REVOKED`), plus `CURLSSLOPT_NATIVE_CA` under OpenSSL when `CURL_CA_BUNDLE` is unset **[sourced]** | left for `http`; the helper sets 2 for `https` since #59 (below) — revocation is outside INV-9 (spec §13). The flag affects Schannel only, and libcurl checks neither OCSP stapling nor a CRL unless asked **[sourced]**, so no platform checks revocation (Windows under OpenSSL accepted the revoked certificate with every `ssl_options` value **[verified]**). Overriding `ssl_options` would also drop `NATIVE_CA`. `NATIVE_CA` is unverified: the Windows run had `CURL_CA_BUNDLE` set. |
 
 `ssrfr` never relies on a package default for any row of the table above.
 
@@ -443,6 +443,8 @@ through the helper on every system".
 - macOS: `/etc/ssl/cert.pem`, which is what the system's libcurl uses anyway. So a
   libcurl from elsewhere, such as Homebrew's, trusts the same certificates
   **[verified]** (8.14.1 with LibreSSL and 8.24.0 with OpenSSL).
+  The helper also clears `capath`: a libcurl can be built with a folder of trusted
+  certificates, which would count beside the file. Neither Apple's nor Homebrew's is.
 - Windows: `etc/curl-ca-bundle.crt` under `R.home()`. R's binary for Windows
   points `CURL_CA_BUNDLE` to it at its start when the variable is unset
   **[verified]** (R 4.6.2 and R-devel; `?download.file`; from 4.2.0 on: R 4.1 does

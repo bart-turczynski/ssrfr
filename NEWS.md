@@ -6,6 +6,7 @@
 * A small body compressed several times over no longer outlasts `total_timeout`: `ssrf_fetch()` unpacks one layer of `gzip` itself, and any other `Content-Encoding`, or damaged or cut-off `gzip`, fails as `"protocol-error"` (#36).
 * `ssrf_fetch()` asks for `gzip` alone, where 1.0.0 asked for `deflate` as well (#36).
 * A certificate that only the Mac's keychain or the Windows certificate store trusts, such as a company's own, is now refused; `CURL_CA_BUNDLE` can name a file of trusted certificates, on Windows too (#59).
+* On macOS, `https` fetches fail when the environment variable `CURL_SSL_BACKEND` chooses Secure Transport, which `ssrfr` doesn't support; unset the variable (#97).
 * On macOS and Windows, `https` connections are made in a second R process that stays open, so that certificates are checked as on Linux; `processx` is a new dependency (#59).
 * A URL with a byte that is not valid text is now refused as `"parse"` on every R version; such a policy entry is an error, such a body is sent unchanged (#42).
 * In a C session, a URL, a policy entry or a header value with a byte outside ASCII is refused unless the string is marked with its encoding (#44).

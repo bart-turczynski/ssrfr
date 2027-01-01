@@ -7,6 +7,9 @@ template:
 
 home:
   title: "ssrfr"
+  links:
+    - text: All software on Zenodo
+      href: https://zenodo.org/search?q=metadata.creators.person_or_org.identifiers.identifier:0000-0002-8788-7980
 
 reference:
   - title: Fetch through the guard

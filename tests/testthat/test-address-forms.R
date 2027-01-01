@@ -134,7 +134,12 @@ expect_arrives <- function(address, policy, code, gate, label) {
     expect_true(inherits(hop, "ssrfr_refusal"), label = at)
     expect_identical(hop$code, code, label = at)
     expect_identical(hop$detail$gate, gate, label = at)
-    expect_identical(hop$address, address, label = at)
+    # By value: libcurl 8.24.0 writes `::ffff:a00:5` as `::ffff:10.0.0.5`.
+    expect_identical(
+      canonical_address(hop$address),
+      canonical_address(address),
+      label = at
+    )
   }
 }
 

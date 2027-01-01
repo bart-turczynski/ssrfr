@@ -38,6 +38,7 @@
 ## Fixes and other changes
 
 * A call without a required argument, such as `ssrf_fetch_chain(url, policy)` without `request`, now raises `ssrfr_error_invalid_argument`, not an error of base R (#96).
+* An error of `ssrf_prepare_hop_diagnostic()` names that function as the call, not `ssrf_prepare_hop()` (#96).
 * A long run of fetches no longer leaves ever more files open, about 750 at most, which could end as `"pin-mismatch"` (#5).
 * A body that arrives in very many small pieces no longer takes R longer the more of them there are (#5).
 * A fetch that runs out of time before libcurl starts to connect, as on a machine that stood still, now fails as `"timeout"`, not `"pin-mismatch"`, with libcurl before 8.21 (#33).

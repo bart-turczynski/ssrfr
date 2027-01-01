@@ -541,6 +541,7 @@ test_that("without a helper nothing is fetched, and it is tried once a call", {
 test_that("a helper is kept for the next call, and only a good one", {
   skip_on_cran()
   local_helper()
+  withr::local_envvar(CURL_SSL_BACKEND = NA)
   mock_answers("127.0.0.1")
   port <- free_port()
   get <- function() guarded_get(pinned_url(port), loopback_policy(port))
@@ -557,6 +558,20 @@ test_that("a helper is kept for the next call, and only a good one", {
     expect_false(idle_pid() == first)
     expect_false(kept$process$is_alive())
   })
+  # So does another choice of the TLS library, which libcurl reads once.
+  get()
+  second <- helpers$idle
+  pid <- idle_pid()
+  local({
+    withr::local_envvar(CURL_SSL_BACKEND = "openssl")
+    get()
+    expect_false(idle_pid() == pid)
+    expect_false(second$process$is_alive())
+    pid <- idle_pid()
+    get()
+    expect_identical(idle_pid(), pid)
+  })
+  get()
   # One that has ended is replaced.
   gone <- idle_pid()
   helpers$idle$process$kill()

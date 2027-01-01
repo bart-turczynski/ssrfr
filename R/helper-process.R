@@ -329,11 +329,13 @@ helper_environment <- function() {
 
 # Variables that TLS libraries and curl read, some of them only once. A helper
 # that was started with other values than this session has now is not used.
+# CURL_SSL_BACKEND counts too, though §14.1 doesn't list it yet.
 helper_watched <- c(
   "CURL_CA_BUNDLE",
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
-  "SSLKEYLOGFILE"
+  "SSLKEYLOGFILE",
+  "CURL_SSL_BACKEND"
 )
 
 # R itself, not a front end that would start it: that could be ended without

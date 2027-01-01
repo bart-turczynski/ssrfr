@@ -56,11 +56,11 @@ the URL is refused before they are read, as \code{"parse"} or for its
 scheme: \verb{ftp://user:password@files.example/} has \code{FALSE}.}
 \item{\code{host_kind}}{\code{"name"}, \code{"ipv4"} or \code{"ipv6"}, or \code{NA}.}
 \item{\code{address}}{For an address literal, a list of \code{address} (the
-literal as libcurl writes it) and \code{raddr}'s facts about it:
+literal as libcurl writes it) and \code{raddr}'s facts about it: family,
 reachability, category, embedded addresses and provider-endpoint row.
 libcurl versions can write the same address differently, so compare
-by value: \code{raddr::addr_pton(a) == raddr::addr_pton(b)}. \code{NULL}
-otherwise.}
+by value: \code{raddr::addr_pton(a) == raddr::addr_pton(b)}. \code{NULL} for a
+name, or when the URL is refused before the address is checked.}
 \item{\code{answers}}{At L1, for a name that was resolved, the addresses
 the resolver returned, in its order; \code{character(0)} for an empty
 answer. \code{NULL} when nothing was resolved or the resolver failed.}

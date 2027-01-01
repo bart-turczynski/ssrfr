@@ -1,10 +1,9 @@
 citHeader("To cite the ssrfr package in publications, use:")
 
-# Without a Date field in DESCRIPTION, the year is the current one, not NA.
-year <- sub("-.*", "", meta$Date)
-if (!length(year) || is.na(year) || !nzchar(year)) {
-  year <- format(Sys.Date(), "%Y")
-}
+# The year the installed version was published, not the year citation() runs:
+# CRAN's Date/Publication, else the build's Packaged stamp, else today.
+stamp <- c(meta$`Date/Publication`, meta$Packaged)
+year <- if (length(stamp)) substr(stamp[[1]], 1, 4) else format(Sys.Date(), "%Y")
 note <- sprintf("R package version %s", meta$Version)
 
 bibentry(

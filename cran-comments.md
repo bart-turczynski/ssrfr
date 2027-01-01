@@ -22,12 +22,14 @@ on CRAN imports ssrfr.
 
 ## A bundled file
 
-`inst/cacert.pem` (190 KB) is new: Mozilla's list of root certificates, as the curl
-project publishes it, unchanged, under the Mozilla Public License 2.0. The CRAN
-package `openssl` includes the same file. On macOS, `ssrf_fetch()` checks servers'
-certificates against it, because the list that comes with macOS lacks newer roots.
-`inst/NOTICE` names the source and the license, and the `Copyright` field points to
-it. Nothing is downloaded when the package is built, checked or installed.
+`inst/cacert.pem` (190 KB) is new: Mozilla's list of root certificates, as the
+curl project publishes it, unchanged, under the Mozilla Public License 2.0. The
+CRAN packages `openssl`, which includes the same list, and `pslr`, with
+Mozilla's Public Suffix List, also ship a file under that license. On macOS,
+`ssrf_fetch()` checks servers' certificates against it, because the list that
+comes with macOS lacks newer roots. `inst/NOTICE` names the source and the
+license, and the `Copyright` field points to it. Nothing is downloaded when the
+package is built, checked or installed.
 
 ## R CMD check results
 

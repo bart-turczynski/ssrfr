@@ -30,7 +30,7 @@ Only **[ratified]** text may be implemented against.
 | Marker | Meaning |
 |---|---|
 | **[ratified]** | Accepted by the maintainer. |
-| **[proposed]** | Recommended position awaiting ratification. None remains since 2026-12-29 (§8 item 40). *Amended 2026-12-29* (was "None remains since 2026-12-26 (§8 item 39)"), *2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
+| **[proposed]** | Recommended position awaiting ratification. None remains since 2027-01-01 (§8 item 41). *Amended 2027-01-01* (was "None remains since 2026-12-29 (§8 item 40)"), *2026-12-29* (was "None remains since 2026-12-26 (§8 item 39)"), *2026-12-26* (was "None remains since §8 item 37 closed on 2026-12-24"), *2026-12-24* (#16) and *2026-12-01* (was "One is pending: the 2026-11-17 hop record"; `SSRF-lejbcwtz`). |
 | **[open]** | Undecided. |
 | **[inherited]** | Carried from the retired guard spec and not separately ratified. None remains since §8 item 14 closed on 2026-09-24. |
 | **[suspended]** | A ratified clause whose stated premise has since been found false. It is not implementable until re-ratified. The correction and a **[proposed]** replacement sit directly beside it. None remains since 2026-09-25. |
@@ -70,7 +70,9 @@ that date, and four additions (§2.3, §5.3, §6.4, §6.8; #86, #87, #89; #90).
 **Ratified 2026-12-30:** §6.4's list of the fields of `detail` that keep their
 name and what they report, in place of the 2026-12-29 addition there (#91).
 **Ratified 2026-12-31:** an attempt at an IPv6 address without a socket fails over
-on libcurl's own proof (§2.5, §6.6, §6.9, INV-5; #61).
+on libcurl's own proof (§2.5, §6.6, §6.9, INV-5; #61). **Ratified 2027-01-01:**
+Mozilla's list of root certificates, brought by `ssrfr`, is the standard list on
+macOS (§14.1; §8 item 41, #97, ADR 0012).
 The transport findings are verified on macOS, Linux and Windows (§8 items 6
 and 7 closed; on Windows 2026-09-29, `SSRF-fjgfnaaq`). The suite ran there
 without a failure on 2026-09-30 but skipped the two `SIGINT` tests, and under
@@ -2727,6 +2729,7 @@ superseded, with the reason, and stays in the file. *Ratified 2026-09-25* (`SSRF
 | 38 | Who decodes a compressed body, and which codings are accepted (§5.3, §14), now that a few KB compressed several times over could hold libcurl far past `total_timeout` | **closed — ratified** 2026-12-25 by the maintainer, option A of three: libcurl decodes nothing, `ssrfr` unpacks one layer of gzip in steps and refuses every other coding. Declined: accepting no compressed body, and leaving it documented (ADR 0010). Three things it accepts: a packed body is held whole and has a limit on the wire, a body too large is known to be so only after its download, and one step can take in the whole body when that decodes to nothing — #36 |
 | 39 | Where an `https` transfer runs on macOS and Windows (§14.1), so that a certificate is checked in the same way on every system; and two sentences that say what the code did already: the R errors that end one hop of a batch (§2.7), and the cases of `protocol-error` that depend on libcurl's version (§6.6) | **closed — ratified** 2026-12-26 by the maintainer: a helper process (ADR 0011, #59), with `processx` as a hard dependency and no fallback. Certificates that only the Mac's keychain or the Windows certificate store trusts are refused. Both sentences as proposed (#64, #63). Ratified later that day: one helper for one hop at a time, at most 10 in a call, and what §14.1 says about time |
 | 40 | Four amendments for 1.1.0: the trailing root dot counts when two origins are compared (§2.3, #76); a redirect hop that would keep its method and lose its body refuses as the new code `redirect-body` (§2.3, §6.5, §12, INV-8, #77); `Content-MD5` is among the fields that go with a body, and the list is written out (§2.3, #78); a provider endpoint is refused at every position of RFC 6052 under any prefix (§5 gate 2, §5.0, §6.5, #80) | **closed — ratified** 2026-12-29 by the maintainer ("yes, I approve the four rules"; #73, comment of that day): these texts, and with them the name `redirect-body`, an empty body counting as a body, bits 64–71 not being read, and the place of both new checks in the order: `redirect-body` after every other check that needs no lookup, the endpoint under any prefix last in tier 1 |
+| 41 | Which root certificates the helper process trusts on macOS when `CURL_CA_BUNDLE` is unset (§14.1): Apple's `/etc/ssl/cert.pem`, whose newest certificate is from December 2019, so that some public sites end as `tls-failed`, or Mozilla's list, brought by `ssrfr` | **closed — ratified** 2027-01-01: Mozilla's list (ADR 0012). The maintainer approved it that day on the condition that the second adviser (Neon) and the coordinator both recommend it, and both did. Certificates that only the keychain trusts stay refused, and the system's own check plays no part — #97 |
 
 **Closed by this document:** component-wise versus whole-URL API (§3.1,
 `SSRF-tnxmqvou`); whether the L2 result is a boolean (§2.1); the dependency
@@ -3076,6 +3079,10 @@ From 2026-09-30 they are also logged here:
   libcurl's own text proves it. That holds for libcurl 7.88.0 to 8.20 alone. The
   limits are part of the rule: a later version has to be read before it is let in.
   No reason code, cause, check or misuse class changes.
+- **2027-01-01** (#97), proposed and ratified that day. §14.1: on macOS the standard
+  list of trusted certificates is Mozilla's, which comes with `ssrfr`, in place of
+  Apple's file. INV-10 points to §14.1. No reason code, cause, check or misuse class
+  changes.
 
 Where other documents or sibling repositories cite the retired guard spec, this
 is where the text now lives:
@@ -3442,7 +3449,8 @@ which TLS library to use (`CURL_SSL_BACKEND`) and a file to log TLS session keys
 needs the first for its own certificates. `SECURITY.md` names them.
 *Added 2026-12-26* (#59): one of them is not left alone. On Windows `ssrfr`
 chooses the TLS library of its helper process itself, whatever `CURL_SSL_BACKEND`
-says (§14.1).
+says (§14.1). On macOS, see §14.1 for what `ssrfr` does when it selects another TLS
+library.
 
 **Rationale.** A proxy moves the connection off the pinned path. The TCP peer
 becomes the proxy, which reaches the destination from its own network, where
@@ -3635,10 +3643,14 @@ there, and sets them for a process of its own.
   on every system. On macOS and Windows that file replaces the standard list. On
   Linux it stands in for libcurl's default file, and a folder that libcurl was
   built with, such as Debian's `/etc/ssl/certs`, still counts. The standard list is
-  on macOS the one that Apple ships with the system, `/etc/ssl/cert.pem`, and on
-  Windows the one that comes with R, `etc/curl-ca-bundle.crt` in R's own folder. A
+  on macOS the one that comes with `ssrfr`, the root certificates that Mozilla trusts
+  for websites, as curl.se publishes them, and on Windows the one that comes with R,
+  `etc/curl-ca-bundle.crt` in R's own folder. The list in `ssrfr` is as old as the
+  snapshot in the installed version; `CURL_CA_BUNDLE` can name a newer one. A
   certificate that only the system's own store trusts, the keychain on macOS or the
-  certificate store on Windows, is refused, such as a company's own.
+  certificate store on Windows, is refused, such as a company's own. *Amended and
+  ratified 2027-01-01* (was, on macOS, "the one that Apple ships with the system,
+  `/etc/ssl/cert.pem`"; #97, §8 item 41, ADR 0012).
 - **What passes between the two.** Everything goes through two pipes, the
   helper's standard input and output. Request, response and credentials MUST NOT
   be written to a disk, a command line or an environment variable. The helper's

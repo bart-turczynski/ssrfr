@@ -94,6 +94,11 @@ control: inspecting or saving the object discloses them. Restrict where you
 store it, limit how long you keep it, and keep it out of logs and public
 archives. Of a refusal or failure, pass only \code{\link[=ssrf_public_reason]{ssrf_public_reason()}} to an
 untrusted party.
+
+\code{header_bytes}, \code{failure_bytes}, \code{reports}, \code{errors} and \code{component} take a
+plain value only: one with a name, a class or another attribute is an error.
+From a named vector or a list \code{cfg}, pass \code{cfg[["key"]]}, not \code{cfg["key"]},
+which keeps the name.
 }
 \examples{
 # A refused hop has no binding, so there is nothing to fetch.

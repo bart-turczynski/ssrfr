@@ -13,6 +13,11 @@
 #' archives. Of a refusal or failure, pass only [ssrf_public_reason()] to an
 #' untrusted party.
 #'
+#' `header_bytes`, `failure_bytes`, `reports`, `errors` and `component` take a
+#' plain value only: one with a name, a class or another attribute is an error.
+#' From a named vector or a list `cfg`, pass `cfg[["key"]]`, not `cfg["key"]`,
+#' which keeps the name.
+#'
 #' @param binding An unspent binding from [ssrf_prepare_hop()].
 #' @param header_bytes Whole number from 0 to 65536. Copy at most this many
 #'   bytes of the response header, as libcurl kept it: with any interim `1xx`

@@ -419,17 +419,34 @@ helper_started <- function(helper, ms) {
   TRUE
 }
 
+# The TLS libraries a helper may use on macOS, as libcurl begins their names.
+# Each judges a certificate by the CA file it is given and by what the server
+# sent (§14.1). These are all that libcurl 8.24.0 has for macOS. R's curl from
+# CRAN uses LibreSSL; those of Homebrew, conda, MacPorts and Nix use OpenSSL,
+# and the last two offer others. Secure Transport, which CURL_SSL_BACKEND can
+# choose, judges by more than that.
+helper_tls_macos <- c(
+  "OpenSSL",
+  "LibreSSL",
+  "BoringSSL",
+  "AWS-LC",
+  "quictls",
+  "GnuTLS",
+  "wolfSSL",
+  "mbedTLS",
+  "rustls-ffi"
+)
+
 # Whether the helper that says `hello` checks certificates as it should. A name
-# in brackets is of a library that libcurl has but doesn't use. On macOS
-# CURL_SSL_BACKEND can choose Secure Transport, which judges by more than the CA
-# file and what the server sent, so a helper with that one is not used (§14.1).
+# in brackets is of a library that libcurl has but doesn't use. A version
+# follows a name after a slash; BoringSSL may have none.
 helper_sound <- function(hello) {
   if (!is_string(hello$ssl)) {
     return(FALSE)
   }
   used <- trimws(gsub("\\([^)]*\\)", "", hello$ssl, useBytes = TRUE))
   if (on_macos()) {
-    return(!grepl("SecureTransport", used, fixed = TRUE, useBytes = TRUE))
+    return(sub("/.*", "", used, useBytes = TRUE) %in% helper_tls_macos)
   }
   !on_windows() || grepl("^(OpenSSL|LibreSSL)/", used, useBytes = TRUE)
 }

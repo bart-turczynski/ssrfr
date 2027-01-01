@@ -460,11 +460,52 @@ test_that("a helper with another TLS library than it should have is refused", {
   local_mocked_bindings(on_windows = function() FALSE)
   expect_true(helper_sound(list(ssl = "OpenSSL/3.5.10")))
   expect_false(helper_sound(list(ssl = NULL)))
-  local_mocked_bindings(on_macos = function() TRUE)
-  expect_true(helper_sound(list(ssl = "LibreSSL/3.3.6 (SecureTransport)")))
-  expect_true(helper_sound(list(ssl = "OpenSSL/3.6.1")))
-  expect_false(helper_sound(list(ssl = "(LibreSSL/3.3.6) SecureTransport")))
+})
+
+test_that("on macOS a helper is used only with a TLS library known to fit", {
+  local_mocked_bindings(
+    on_macos = function() TRUE,
+    on_windows = function() FALSE
+  )
+  sound <- function(names) {
+    vapply(names, function(ssl) helper_sound(list(ssl = ssl)), NA)
+  }
+  accepted <- c(
+    # CRAN's curl, and the libcurl that comes with macOS
+    "LibreSSL/3.3.6 (SecureTransport)",
+    "(SecureTransport) LibreSSL/2.8.3",
+    "LibreSSL/2.0.20",
+    # Homebrew, conda, MacPorts and Nix
+    "OpenSSL/4.1.1",
+    "OpenSSL/3.6.1",
+    "OpenSSL/1.1.1w",
+    # a choice of MacPorts or Nix
+    "GnuTLS/3.8.9",
+    "wolfSSL/5.8.2",
+    "mbedTLS/3.6.4",
+    "rustls-ffi/0.15.0/rustls/0.23.27",
+    # the other names libcurl has for what its OpenSSL code was built with
+    "quictls/3.3.0",
+    "AWS-LC/1.52.0",
+    "BoringSSL/20250818",
+    "BoringSSL",
+    "(GnuTLS/3.8.9) OpenSSL/3.6.1"
+  )
+  expect_identical(accepted[!sound(accepted)], character())
+  refused <- c(
+    "(LibreSSL/3.3.6) SecureTransport",
+    "SecureTransport (LibreSSL/3.3.6)",
+    "SecureTransport",
+    "(OpenSSL/3.6.1) Unknown/1.0",
+    "Unknown/1.0 (OpenSSL/3.6.1)",
+    "Unknown/1.0 OpenSSL/3.6.1",
+    "OpenSSLish/1.0",
+    "(OpenSSL/3.6.1)",
+    ""
+  )
+  expect_identical(refused[sound(refused)], character())
   expect_false(helper_sound(list(ssl = NULL)))
+  expect_false(helper_sound(NULL))
 })
 
 test_that("without a helper nothing is fetched, and it is tried once a call", {

@@ -3,11 +3,13 @@
 # plain value (plain(), R/utils.R): the outcome is the same object, so nothing
 # later can take the two for different values. No network I/O.
 
-# `x` with each kind of attribute.
+# `x` with each kind of attribute. Only text gets the class "glue": the methods
+# of that package, once a test has loaded it, make text of anything else.
 dressed <- function(x) {
+  added <- if (is.character(x)) "glue" else "cfg"
   list(
     named = stats::setNames(x, rep("cfg", length(x))),
-    classed = structure(x, class = c("glue", class(x))),
+    classed = structure(x, class = c(added, class(x))),
     asis = I(x),
     matrix = matrix(x, nrow = 1L),
     other = structure(x, comment = "from a file")

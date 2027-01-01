@@ -224,7 +224,7 @@ ssrf_inspect_url <- function(
   bad <- function(message) {
     abort_ssrfr("invalid_argument", message, fn = "ssrf_inspect_url")
   }
-  if (!is_string(url)) {
+  if (missing(url) || !is_string(url)) {
     bad("`url` must be a single string.")
   }
   if (!inherits(policy, "ssrfr_policy")) {

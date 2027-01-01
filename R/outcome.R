@@ -222,7 +222,7 @@ format.ssrfr_outcome <- function(x, ...) {
 #'
 #' @export
 ssrf_public_reason <- function(x) {
-  if (!inherits(x, c("ssrfr_refusal", "ssrfr_failure"))) {
+  if (missing(x) || !inherits(x, c("ssrfr_refusal", "ssrfr_failure"))) {
     abort_ssrfr(
       "invalid_argument",
       "`x` must be a refusal or an operational failure.",

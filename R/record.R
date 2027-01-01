@@ -167,9 +167,12 @@ ssrf_hop_record <- function(
   bad <- function(message) {
     abort_ssrfr("invalid_argument", message, fn = "ssrf_hop_record")
   }
-  kind <- hop_record_kind(outcome)
+  kind <- if (missing(outcome)) NA else hop_record_kind(outcome)
   if (is.na(kind)) {
     bad("`outcome` must be a response, a refusal or an operational failure.")
+  }
+  if (missing(binding)) {
+    bad("`binding` must be a binding returned by ssrf_prepare_hop(), or NULL.")
   }
   if (is.null(binding)) {
     if (!is_prepare_outcome(outcome)) {

@@ -297,7 +297,7 @@ ssrf_fetch <- function(binding) {
 fetch_entry <- function(binding, obs, private = NULL, fn = "ssrf_fetch") {
   # Before `binding` is evaluated: preparing it is part of the call.
   called <- now()
-  if (!inherits(binding, "ssrfr_binding")) {
+  if (missing(binding) || !inherits(binding, "ssrfr_binding")) {
     abort_ssrfr(
       "invalid_argument",
       "`binding` must be a binding returned by ssrf_prepare_hop().",

@@ -149,7 +149,9 @@ private_number <- function(x) {
 #' @export
 ssrf_extract_sensitive <- function(result, component) {
   if (
-    !inherits(result, "ssrfr_private") ||
+    missing(result) ||
+      missing(component) ||
+      !inherits(result, "ssrfr_private") ||
       !is.null(attributes(component)) ||
       !private_component_name(component)
   ) {

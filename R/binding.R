@@ -308,7 +308,7 @@ prepare_entry <- function(url, policy, request, from) {
   bad <- function(message) {
     abort_ssrfr("invalid_argument", message, fn = "ssrf_prepare_hop")
   }
-  if (!is_string(url)) {
+  if (missing(url) || !is_string(url)) {
     bad("`url` must be a single string.")
   }
   url <- plain(url)

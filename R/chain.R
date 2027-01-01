@@ -135,7 +135,19 @@ ssrf_fetch_chain <- function(
   }
   record_query <- fetch_chain_query(record_query)
   chain <- list()
-  result <- ssrf_prepare_hop(url, policy, request = request)
+  # The plan is read where ssrf_prepare_hop() first needs it, after it has
+  # checked `url` and `policy`.
+  result <- ssrf_prepare_hop(
+    url,
+    policy,
+    request = if (missing(request)) {
+      fetch_chain_misuse(
+        "`request` is required: the first hop's plan (`list()` is a plain GET)."
+      )
+    } else {
+      request
+    }
+  )
   repeat {
     if (!inherits(result, "ssrfr_binding")) {
       # Refused or failed at prepare: the record has no binding (§6.8).

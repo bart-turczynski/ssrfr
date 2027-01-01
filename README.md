@@ -51,11 +51,12 @@ loop for you.
 By default only `http` and `https` on ports 80 and 443 are allowed, and
 every address a name resolves to must be public: loopback, private,
 link-local, multicast and reserved addresses, cloud metadata endpoints
-and hostnames, and addresses that embed or translate to such an address
-are refused, as are URLs with credentials and URLs the two parsers read
-differently. One refused address refuses the whole answer.
-`ssrf_policy()` opens or closes schemes, ports, hosts and address
-ranges, and sets the redirect, time and size limits.
+and hostnames, and addresses that embed such an address in a form
+`ssrfr` knows (see `?ssrf_policy`) are refused, as are URLs with
+credentials and URLs the two parsers read differently. One refused
+address refuses the whole answer. `ssrf_policy()` opens or closes
+schemes, ports, hosts and address ranges, and sets the redirect, time
+and size limits.
 
 Parsing comes from [`rurl`](https://gitlab.com/bart-turczynski/rurl) and
 libcurl, address classification from

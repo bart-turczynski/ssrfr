@@ -7,13 +7,15 @@
 # of that package, once a test has loaded it, make text of anything else.
 dressed <- function(x) {
   added <- if (is.character(x)) "glue" else "cfg"
-  list(
+  forms <- list(
     named = stats::setNames(x, rep("cfg", length(x))),
     classed = structure(x, class = c(added, class(x))),
     asis = I(x),
     matrix = matrix(x, nrow = 1L),
     other = structure(x, comment = "from a file")
   )
+  # CRAN's run takes the two a caller is most likely to pass.
+  if (on_cran()) forms[c("named", "classed")] else forms
 }
 
 # Expects `f` to give for `x` in each of those forms what it gives for `x`.
@@ -35,6 +37,7 @@ test_that("plain() drops every attribute and keeps the value", {
 })
 
 test_that("a policy field is stored as the plain value", {
+  skip_on_cran()
   values <- list(
     allow_schemes = "https",
     allow_ports = c(443, 8443),
@@ -116,9 +119,10 @@ test_that("a method with a name is turned into GET by a redirect", {
     hop <- ssrf_prepare_hop(url, ssrf_policy(), from = from)
     list(hop$request, hop$redirect)
   }
-  for (url in c("/b", "http://other.example/b")) {
-    for (status in c(301L, 302L, 303L, 307L)) {
-      for (method in c("POST", "PUT", "HEAD")) {
+  all <- !on_cran()
+  for (url in c("/b", if (all) "http://other.example/b")) {
+    for (status in c(302L, if (all) c(301L, 303L, 307L))) {
+      for (method in c("POST", if (all) c("PUT", "HEAD"))) {
         expect_same(method, after, status, url)
       }
     }
@@ -162,6 +166,7 @@ test_that("a layer with a name resolves the host, as the plain one does", {
 })
 
 test_that("a record's query choice and a domain may carry attributes", {
+  skip_on_cran()
   url <- "http://127.0.0.1/a?token=1"
   record <- function(record_query) {
     refused <- ssrf_prepare_hop(url, ssrf_policy(), list())

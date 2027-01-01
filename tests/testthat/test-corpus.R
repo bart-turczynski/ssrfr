@@ -207,6 +207,7 @@ local({
 })
 
 test_that("every active L0 verdict vector is decided at L0 with its code", {
+  skip_on_cran()
   v <- read_corpus("verdict-vectors.tsv")
   rows <- cran_rows(v[v$layer == "L0" & v$status == "active", ])
   expect_gt(nrow(rows), 0L)
@@ -279,6 +280,7 @@ test_that("L0 reports no code that contradicts a later layer's row", {
 # decides is never resolved (§12: steps 1-6 before step 7); any other name
 # is resolved exactly once (INV-5).
 test_that("every active L1 verdict vector is decided at L1 with its code", {
+  skip_on_cran()
   v <- read_corpus("verdict-vectors.tsv")
   rows <- cran_rows(v[v$layer == "L1" & v$status == "active", ])
   expect_gt(nrow(rows), 0L)
@@ -438,6 +440,9 @@ test_that("every redirect verdict vector is decided through the guarded hop", {
 test_that("every active parse vector meets its expectation, host by value", {
   p <- read_corpus("parse-vectors.tsv")
   rows <- p[p$status == "active", ]
+  if (on_cran()) {
+    rows <- rows[seq(1L, nrow(rows), by = 3L), ]
+  }
   expect_gt(nrow(rows), 0L)
   for (i in seq_len(nrow(rows))) {
     label <- paste(rows$id[i], rows$input[i])

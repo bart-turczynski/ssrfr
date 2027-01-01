@@ -139,6 +139,7 @@ expect_arrives <- function(address, policy, code, gate, label) {
 }
 
 test_that("the forms carry the addresses they are here for", {
+  skip_on_cran()
   for (name in names(forms)) {
     form <- forms[[name]]
     for (address in c("public", "private")) {
@@ -155,6 +156,7 @@ test_that("the forms carry the addresses they are here for", {
 })
 
 test_that("a deny range holds an address that another one carries", {
+  skip_on_cran()
   inner <- c("203.0.114.0/24", "93.184.216.0/24")
   for (name in names(forms)) {
     form <- forms[[name]]
@@ -182,6 +184,7 @@ test_that("a deny range holds an address that another one carries", {
 })
 
 test_that("an allow range opens the address it holds, not one inside it", {
+  skip_on_cran()
   for (name in names(forms)) {
     form <- forms[[name]]
     # The wrapper's range opens the forms of a public address, unless raddr
@@ -260,6 +263,7 @@ test_that("a digit in another spelling is the same address", {
 })
 
 test_that("an answer raddr does not know refuses", {
+  skip_on_cran()
   unknown <- list(
     dep_raddr_reachability = function(x) rep(NA, length(x)),
     dep_raddr_category = function(x) rep(NA_character_, length(x)),

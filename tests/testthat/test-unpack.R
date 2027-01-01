@@ -717,6 +717,7 @@ test_that("the final header block says how a body is coded", {
 })
 
 test_that("one layer of gzip is accepted, and no other coding", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   body <- noise(1000L)
   packed <- gzip_bytes(body)
@@ -781,6 +782,7 @@ test_that("one layer of gzip is accepted, and no other coding", {
 })
 
 test_that("a coding on a response with no body is not consulted", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   for (status in c(200L, 204L, 304L)) {
     for (coding in c("gzip", "br", "gzip, gzip")) {
@@ -1178,6 +1180,7 @@ test_that("a body too large on the wire stays so when its time runs out", {
 })
 
 test_that("a reader closes what it holds when half of it is closed", {
+  skip_on_cran()
   before <- open_connections()
   unpacker <- new_unpacker(gzip_bytes(raw(1000)))
   close(unpacker$con)

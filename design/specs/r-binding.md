@@ -788,8 +788,10 @@ and the release checks set `NOT_CRAN=true` and run all of it. *Added 2026-12-26*
 
 - **What stays.** Every part of the address check, on fewer cases: of the verdict
   vectors, the first row of each layer, group, verdict and code (`cran_rows()`,
-  `helper-corpus.R`), every parse vector, every L2 vector and, for text that is
-  not text, five strings of sixteen (`odd_strings()`, `helper-text.R`). One test
+  `helper-corpus.R`), through the guard alone and not again through
+  `ssrf_inspect_url()`, every third parse vector, every L2 vector and, for text
+  that is not text, five strings of sixteen (`odd_strings()`, `helper-text.R`).
+  Of an argument with a name or a class, two forms of five. One test
   or more of each behavior of the guarded fetch stays too, but for a user's
   interrupt, `Alt-Svc` and the fresh connection, whose options `test-transport.R`
   still checks.
@@ -798,6 +800,10 @@ and the release checks set `NOT_CRAN=true` and run all of it. *Added 2026-12-26*
   that check a helper of the suite.
 - **The column "On CRAN" below** says what a test needs in order to run there,
   not that every case of its row does.
+
+Run as CRAN does, one file at a time, the tests should take under 90 s on a fleet
+server. On 2027-01-01 they took 155 to 190 s, and 86 to 89 s after the core was
+cut.
 
 A new test that takes more than about a second belongs in the second group. Time
 the run with `NOT_CRAN` unset before a release

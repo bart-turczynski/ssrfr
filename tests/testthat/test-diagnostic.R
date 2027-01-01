@@ -187,6 +187,7 @@ test_that("known readings and indeterminate agreement survive", {
 
 # #38: a token ssrfr does not know makes the observations incomplete.
 test_that("a token rurl documents leaves the observations complete", {
+  skip_on_cran()
   policy <- ssrf_policy(allow_ports = c(80, 443, 8080), allow_userinfo = TRUE)
   has <- function(url, token) {
     obs <- ssrf_prepare_hop_diagnostic(url, policy, list())$observations

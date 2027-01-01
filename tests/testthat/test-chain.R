@@ -425,6 +425,7 @@ test_that("an https to http redirect ends the chain as downgrade", {
 })
 
 test_that("a failure on a later hop ends the chain", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -743,6 +744,7 @@ test_that("records = TRUE returns the chain of hop records beside the result", {
 })
 
 test_that("a hop refused at prepare ends the chain with a bare record", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -778,6 +780,7 @@ test_that("a hop refused at prepare ends the chain with a bare record", {
 })
 
 test_that("a failure on a later hop is recorded with its cause and check", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_redirect_server()
   port <- web$get_port()
@@ -804,6 +807,7 @@ test_that("a failure on a later hop is recorded with its cause and check", {
 
 # SSRF-odvnbocc: a record's accept_encoding is the field the server received.
 test_that("a record's accept_encoding is what the hop sent", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()

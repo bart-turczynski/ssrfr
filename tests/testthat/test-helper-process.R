@@ -322,6 +322,7 @@ test_that("a CA file is found whatever folder either process is in", {
 })
 
 test_that("without a list of trusted certificates nothing is fetched", {
+  skip_on_cran()
   local_helper()
   mock_answers("127.0.0.1")
   listener <- local_listener()
@@ -386,6 +387,7 @@ test_that("a helper with another TLS library than it should have is refused", {
 })
 
 test_that("without a helper nothing is fetched, and it is tried once a call", {
+  skip_on_cran()
   local_helper()
   mock_answers("127.0.0.1")
   listener <- local_listener()

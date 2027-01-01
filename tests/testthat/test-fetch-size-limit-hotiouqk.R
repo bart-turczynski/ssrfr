@@ -57,6 +57,7 @@ fetch_large_404 <- function(env = parent.frame()) {
 }
 
 test_that("a 404 whose body passes max_response_size records its status", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   got <- fetch_large_404()
   r <- got$result
@@ -80,6 +81,7 @@ test_that("a 404 whose body passes max_response_size records its status", {
 })
 
 test_that("a size-limit failure's binding is still refused as from", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   got <- fetch_large_404()
   expect_identical(got$result$cause, "response-too-large")
@@ -95,6 +97,7 @@ test_that("a size-limit failure's binding is still refused as from", {
 })
 
 test_that("a header-limit failure records no status", {
+  skip_on_cran()
   mock_answers("127.0.0.1")
   fields <- paste0("X-Field-", 1:30, ": v\r\n", collapse = "")
   server <- local_raw_server(large_body(

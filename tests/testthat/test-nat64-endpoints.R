@@ -111,6 +111,7 @@ test_that("no allow rule reopens an address that carries an endpoint", {
 })
 
 test_that("a table row is judged as itself, and tier 1 keeps its codes", {
+  skip_on_cran()
   # Both have 169.254.169.254 in their last 32 bits.
   for (row in c("fe80::a9fe:a9fe", "fd00:c1::a9fe:a9fe")) {
     res <- inspect_address(row)
@@ -139,6 +140,7 @@ test_that("a table row is judged as itself, and tier 1 keeps its codes", {
 
 # INV-11: a reading that fails refuses, and is never "no endpoint".
 test_that("raddr failing on the reading refuses as malformed-address", {
+  skip_on_cran()
   failure_modes <- list(
     stop = function(...) stop("dependency failed"),
     null = function(...) NULL,
@@ -176,6 +178,7 @@ test_that("raddr failing on the reading refuses as malformed-address", {
 # A record of the right class whose address is none, or no IPv4 one, is a
 # failed reading as well.
 test_that("an answer that is no IPv4 address refuses as malformed-address", {
+  skip_on_cran()
   address <- carrying("169.254.169.254", 96L, fills$zero)
   record <- raddr::addr_embeddings(raddr::addr_pton("64:ff9b::a9fe:a9fe"))[[1L]]
   answer <- function(value) {

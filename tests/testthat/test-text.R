@@ -155,6 +155,7 @@ test_that("as_utf8() converts text and keeps the bytes of the rest", {
 })
 
 test_that("an address that is not text is a parse refusal, silently", {
+  skip_on_cran()
   local_mocked_bindings(
     dep_nslookup = function(query) stop("resolver called")
   )
@@ -213,6 +214,7 @@ test_that("a host that is not text is a parse refusal", {
 })
 
 test_that("a base or a reference that is not text is a parse refusal", {
+  skip_on_cran()
   base <- "http://93.184.216.34/"
   each_odd_string(function(x, name, text) {
     code <- if (text) NA_character_ else "parse"
@@ -269,6 +271,7 @@ test_that("no parser reads a string that is not text", {
 # The Location a binding recorded is prepared as it was recorded: text, or
 # marked "bytes" and refused.
 test_that("a recorded Location that is not text is a parse refusal", {
+  skip_on_cran()
   policy <- ssrf_policy()
   recorded <- function(location) {
     b <- ssrf_prepare_hop("http://93.184.216.34/", policy, request = list())

@@ -265,6 +265,7 @@ test_that("the lookup reports which answer decided it", {
 # each takes time to check. The clock here moves by itself, by `step` seconds
 # at every reading.
 test_that("an answer with thousands of addresses ends at total_timeout", {
+  skip_on_cran()
   before <- as.list(session_clock)
   withr::defer(list2env(before, session_clock))
   clock <- new.env(parent = emptyenv())
@@ -323,6 +324,7 @@ test_that("an answer with thousands of addresses ends at total_timeout", {
 })
 
 test_that("a long answer checked in time is used whole", {
+  skip_on_cran()
   many <- sprintf("93.184.216.%d", 1:80)
   mock_answers(many)
   hop <- ssrf_prepare_hop("http://many.example/", ssrf_policy(), list())
@@ -499,6 +501,7 @@ test_that("an answer raddr cannot report missing or not is malformed", {
 # address and then what it is. A first call that fails refuses the set, even
 # when the second would succeed.
 test_that("an answer raddr failed to check once is refused", {
+  skip_on_cran()
   pton <- dep_raddr_pton
   calls <- new.env(parent = emptyenv())
   modes <- list(

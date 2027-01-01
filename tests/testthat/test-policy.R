@@ -84,6 +84,7 @@ test_that("an entry joining several values is a construction error", {
 })
 
 test_that("an invalid hostname rule is a construction error", {
+  skip_on_cran()
   expect_invalid_policy(deny_hosts = "*.corp")
   expect_invalid_policy(deny_hosts = "api.*.corp")
   # Nor is one that is a star only once the name is read.
@@ -150,6 +151,7 @@ test_that("a rule whose host is only the root dot has no A-label form", {
 # with an empty label, or an `xn--` label that is not a genuine A-label (§5.0),
 # is a construction error. One trailing root dot is not an empty label.
 test_that("a rule with an empty label is a construction error", {
+  skip_on_cran()
   # U+3002, U+FF0E and U+FF61 map to `.` (UTS #46), as `%2e` decodes to it.
   rules <- c(
     "evil.com..",
@@ -444,6 +446,7 @@ ruled <- function(...) {
 }
 
 test_that("a rule in a list does what it does alone", {
+  skip_on_cran()
   for (rule in mixed_rules) {
     rurl::rurl_clear_caches()
     alone <- ruled(deny_hosts = rule)

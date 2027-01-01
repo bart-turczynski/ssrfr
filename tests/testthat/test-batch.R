@@ -891,6 +891,7 @@ test_that("the pools of ended transfers do not pile up", {
 # written: a round of two redirects and a response, then a round of what the
 # redirects led to, one of them a refusal.
 test_that("the documented rounds end on each chain's final outcome", {
+  skip_on_cran()
   codes <- list(example = interactive_example("ssrf_fetch_batch"))
   source_rmd <- test_path("..", "..", "vignettes", "introduction.Rmd")
   rmd_file <- if (file.exists(source_rmd)) {

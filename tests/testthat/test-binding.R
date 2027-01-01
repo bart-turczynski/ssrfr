@@ -162,6 +162,7 @@ test_that("a failed resolution is an operational failure, not a refusal", {
 })
 
 test_that("resolution that uses up total_timeout is a timeout", {
+  skip_on_cran()
   mock_answers(function(q) {
     Sys.sleep(1.2)
     "93.184.216.34"
@@ -288,6 +289,7 @@ test_that("a U-label URL's refusal and binding carry the A-label host", {
 # edit to the caller's policy, or to any copy of it, reaches the binding's or
 # changes a decision already made, and the binding refuses edits to its own.
 test_that("a policy edited after prepare changes nothing already decided", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()
@@ -388,6 +390,7 @@ state_fields <- c(
 # §2.4: a caller cannot write a binding's state, fetchable or spent, while
 # ssrf_fetch() records what it observed there.
 test_that("a caller cannot write the binding's state, but a fetch does", {
+  skip_on_cran()
   skip_if_no_webfakes()
   web <- local_test_server()
   port <- web$get_port()

@@ -243,7 +243,7 @@ test_that("a printed binding speaks of a certificate for https alone", {
   shown <- function(url) {
     format(ssrf_prepare_hop(url, ssrf_policy(), request = list()))
   }
-  tls <- "  tls: certificate and hostname verified"
+  tls <- "  tls: certificate and hostname verification required"
   expect_true(tls %in% shown("https://example.com/"))
   expect_false(any(startsWith(shown("http://example.com/"), "  tls:")))
 })

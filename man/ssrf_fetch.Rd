@@ -30,11 +30,12 @@ itself and withholds nothing.
 Under a policy with \code{truncate_body = TRUE}, a response also carries
 \code{truncated}, \code{TRUE} when \code{body} holds only the first
 \code{max_response_size} decoded bytes of a longer \verb{2xx} body, and
-\code{observed_bytes}, the decoded body bytes reached: for a truncated body,
-those read when it passed the limit, so more than \code{max_response_size} but
-not the full size, which is never read; otherwise the body's size. The
-cut falls at a byte, so text may end inside a multi-byte character. Under
-the default policy a response has neither field.
+\code{observed_bytes}, the decoded body bytes reached. For a truncated body,
+those are the bytes read when it passed the limit: more than
+\code{max_response_size}, and a lower bound of the full size, which they may
+equal. Otherwise they are the body's size. The cut falls at a byte, so text
+may end inside a multi-byte character. Under the default policy a response
+has neither field.
 
 A failure carries \code{cause}, from \code{ssrf_vocabulary("causes")}:
 \code{"connect-failed"}, \code{"timeout"}, \code{"tls-failed"}, \code{"pin-mismatch"},

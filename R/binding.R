@@ -600,7 +600,7 @@ format.ssrfr_binding <- function(x, ...) {
     format_ssrfr_binding_request(x$request),
     format_ssrfr_binding_redirect(x$redirect),
     if (identical(origin$scheme, "https")) {
-      "  tls: certificate and hostname verified"
+      "  tls: certificate and hostname verification required"
     },
     if (!is.null(state$status)) paste0("  status: ", state$status),
     if (!is.null(state$outcome)) paste0("  outcome: ", state$outcome)

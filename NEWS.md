@@ -52,6 +52,7 @@
 * An `IPv6` address for which the system gives libcurl no socket, as without `IPv6`, now counts as a failed connection, so the next address is tried, with libcurl 7.88 to 8.20 (#61).
 * A `Transfer-Encoding` with a stray byte now fails as `"protocol-error"` with every libcurl, not as `"pin-mismatch"` (#54).
 * A redirect to a path written with its scheme, such as `https:/2024/05/post`, is no longer refused as a numeric host (#57).
+* A redirect to `//host\@1.2.3/path` is no longer refused as `"numeric-literal"`: it is read as `host`, with every check, and the path `/@1.2.3/path` (#103).
 * A string with a name or class, such as `cfg["method"]`, is read as the plain value; a named `"POST"` was sent again after a `302`. Only `ssrf_extract_sensitive()` refuses such a string (#50).
 * A printed binding says `certificate and hostname verification required`, and says it only for `https` (#95).
 * A header value of only spaces or tabs is sent as an empty field; it was left out of the request (#58).

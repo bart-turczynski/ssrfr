@@ -2271,3 +2271,51 @@ test_that("a scheme-relative Location keeps the numeric-literal check", {
     }
   }
 })
+
+# §12 step 6 (ssrfr#103): a `\` ends the host as a `/` does, so what follows it
+# is the path, also with an `@` and a numeric host in it. The host in front gets
+# every check.
+test_that("a scheme-relative Location ends its host at a backslash", {
+  queries <- mock_answers(function(query) {
+    if (startsWith(query, "inside.example")) "10.1.2.3" else "8.8.8.8"
+  })
+  policy <- ssrf_policy(deny_hosts = "denied.example")
+  hosts <- c(
+    "b.example" = NA,
+    "denied.example" = "host-denied",
+    "inside.example" = "private",
+    "10.1.2.3" = "private",
+    "169.254.169.254" = "cloud-metadata",
+    "134744072" = "numeric-literal"
+  )
+  for (host in names(hosts)) {
+    for (slashes in c("//", "/\\")) {
+      to <- paste0(slashes, host, "\\@1.2.3/path")
+      local_fake_transfer(transfer_script(
+        headers = charToRaw(paste0(
+          "HTTP/1.1 302 F\r\nLocation: ",
+          to,
+          "\r\n\r\n"
+        )),
+        status = 302L
+      ))
+      b <- ssrf_prepare_hop("https://a.example/", policy, list())
+      expect_identical(ssrf_fetch(b)$status, 302L, label = to)
+      r <- ssrf_prepare_hop(b$state$location, policy, from = b)
+      if (is.na(hosts[[host]])) {
+        expect_s3_class(r, "ssrfr_binding")
+        expect_identical(r$url, "https://b.example/@1.2.3/path", label = to)
+        expect_identical(r$origin$host, "b.example", label = to)
+        expect_identical(r$validated, "8.8.8.8", label = to)
+      } else {
+        expect_s3_class(r, "ssrfr_refusal")
+        expect_identical(r$code, hosts[[host]], label = to)
+      }
+    }
+  }
+  # No name was read out of the path.
+  expect_setequal(
+    sub("[.]$", "", queries$queries),
+    c("a.example", "b.example", "inside.example")
+  )
+})

@@ -79,7 +79,7 @@ policy, and fetches it through a connection pinned to an address it validated.
   curl and the TLS library read them as in any other program. They move no
   connection, and whoever sets them controls the R process. On Windows `ssrfr`
   chooses the TLS library itself. On macOS an `https` fetch fails when
-  its helper process starts with `CURL_SSL_BACKEND` set to Secure Transport.
+  `CURL_SSL_BACKEND` makes its helper process use Secure Transport.
 - An IPv6 address under a NAT64 prefix that a network operator chose, which
   shows nothing of the IPv4 address in it, unless that is the address of a
   provider endpoint. `?ssrf_policy` says more.

@@ -173,20 +173,24 @@ test_that("gate 5 matches no declined name and no near-miss", {
 # dot, so no search domain applies; the host itself keeps libcurl's spelling,
 # which the Host header, SNI and the pin key use.
 test_that("a name is resolved as absolute, with one trailing root dot", {
+  # Each is a URL, its query and its host. The last URL is a value, not a name,
+  # and has no letter outside ASCII in this file: a C session can keep neither.
   cases <- list(
-    "http://intranet/" = c(query = "intranet.", host = "intranet"),
-    "http://Example.COM/" = c(query = "example.com.", host = "example.com"),
-    "http://LoCalHost./" = c(query = "localhost.", host = "localhost."),
-    "http://bücher.example/" = c(
-      query = "xn--bcher-kva.example.",
-      host = "xn--bcher-kva.example"
+    c("http://intranet/", "intranet.", "intranet"),
+    c("http://Example.COM/", "example.com.", "example.com"),
+    c("http://LoCalHost./", "localhost.", "localhost."),
+    c(
+      paste0("http://b", intToUtf8(0xfc), "cher.example/"),
+      "xn--bcher-kva.example.",
+      "xn--bcher-kva.example"
     )
   )
-  for (url in names(cases)) {
+  for (case in cases) {
+    url <- case[[1L]]
     seen <- mock_resolver("93.184.216.34")
     res <- inspect_l1(url)
-    expect_identical(seen$queries, cases[[url]][["query"]], label = url)
-    expect_identical(res$host, cases[[url]][["host"]], label = url)
+    expect_identical(seen$queries, case[[2L]], label = url)
+    expect_identical(res$host, case[[3L]], label = url)
   }
   hop <- parse_hop("http://intranet/", ssrf_policy())
   expect_identical(

@@ -495,7 +495,7 @@ test_that("a refusal opens no connection, whatever refused it", {
 
   # Positive control: the listener does see a bare TCP connect.
   control <- local_listener()
-  h <- curl::new_handle(connect_only = TRUE, timeout = 3)
+  h <- curl::new_handle(connect_only = TRUE, timeout = 3, noproxy = "*")
   curl::curl_fetch_memory(
     paste0("http://127.0.0.1:", control$port, "/"),
     handle = h

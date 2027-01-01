@@ -5,6 +5,13 @@ url: https://bart-turczynski.gitlab.io/ssrfr/
 template:
   bootstrap: 5
 
+# No `issue:` on purpose: without it, numbers such as #46 stay plain text.
+repo:
+  url:
+    home: https://gitlab.com/bart-turczynski/ssrfr/
+    source: https://gitlab.com/bart-turczynski/ssrfr/-/blob/HEAD/
+    user: https://gitlab.com/
+
 home:
   title: "ssrfr"
   links:

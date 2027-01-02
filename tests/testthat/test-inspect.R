@@ -711,15 +711,16 @@ test_that("a scheme-relative reference keeps the numeric-literal check", {
     "//example.com/" = NA,
     "///example.com/x" = NA,
     "//example.com//134744072/" = NA,
-    "//example.com/\u00e9" = NA,
     "/a//134744072/" = NA,
     "/ /134744072/" = NA,
     "/134744072" = NA,
     "//127.0.0.1/" = "loopback",
     "//u:p@134744072/" = "userinfo"
   )
+  # Not as a name in c(): R cannot parse that escape in a C locale.
   expected <- c(
     stats::setNames(rep("numeric-literal", length(numeric)), numeric),
+    stats::setNames(NA, "//example.com/\u00e9"),
     other
   )
   read <- dep_rurl_diagnostics
